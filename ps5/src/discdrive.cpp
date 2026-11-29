@@ -1691,12 +1691,19 @@ std::string destinationFolder(int destination, std::string *why)
 		folder = rootDir + "games/";
 	else if (destination == ToUsb)
 	{
-		const std::vector<std::string> dirs = platform::usbGameDirs();
+		// USB drives only: the console's /mnt/ext0 and M.2 storage are in
+		// the lists too.
+		std::vector<std::string> dirs, drives;
+		for (const std::string& dir : platform::usbGameDirs())
+			if (!platform::onConsoleDrive(dir))
+				dirs.push_back(dir);
+		for (const std::string& drive : platform::usbDrives())
+			if (!platform::onConsoleDrive(drive))
+				drives.push_back(drive);
 		if (!dirs.empty())
 			folder = dirs.front() + "/";
 		else
 		{
-			const std::vector<std::string> drives = platform::usbDrives();
 			if (!drives.empty())
 				folder = drives.front() + "/psx/";
 			else

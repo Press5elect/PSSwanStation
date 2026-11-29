@@ -211,7 +211,8 @@ std::vector<std::pair<std::string, std::string>> places()
 	if (dirExists("/data"))
 		list.emplace_back("The console's storage (/data)", "/data/");
 	for (const std::string& drive : platform::usbDrives())
-		list.emplace_back("USB drive (" + drive + ")", withSlash(drive));
+		list.emplace_back((drive == "/mnt/ext1" ? "M.2 storage (" : platform::onConsoleDrive(drive) ? "Internal storage ("
+				: "USB drive (") + drive + ")", withSlash(drive));
 	return list;
 }
 
@@ -244,5 +245,19 @@ void load()
 	std::lock_guard<std::mutex> lock(mutex);
 	loaded = false;
 	readLocked();
+}
+
+bool outsideSandbox()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	readLocked();
+	const auto outside = [](const std::string& path) { return !path.empty() && path.compare(0, 6, "/app0/") != 0; };
+	for (const std::string& path : chosenPath)
+		if (outside(path))
+			return true;
+	for (const std::string& path : games)
+		if (outside(path))
+			return true;
+	return false;
 }
 }

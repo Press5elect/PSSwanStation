@@ -190,9 +190,15 @@ bool usbAvailable();
 // elevator), in sentences for the screen; empty when nothing stood in the way.
 std::string drivesProblem();
 std::vector<std::string> usbGameDirs();
-// The top of each USB drive that is plugged in and can be read (/mnt/usb0),
-// without a trailing '/'.
+// The top of each drive that is plugged in and can be read, without a
+// trailing '/': the USB drives (/mnt/usb0-7), then the console's internal
+// storage's /mnt/ext0 and its M.2 storage, /mnt/ext1. usbGameDirs() is the
+// game folders at their tops.
 std::vector<std::string> usbDrives();
+// Whether a path is on a USB drive, or on the console's /mnt/ext0 or its M.2
+// storage (/mnt/ext1), whose games the library lists with the console's.
+inline bool onUsbDrive(const std::string& path) { return path.compare(0, 8, "/mnt/usb") == 0; }
+inline bool onConsoleDrive(const std::string& path) { return path.compare(0, 8, "/mnt/ext") == 0; }
 // PSSwanStation's folder on a USB drive that can be written to (the first
 // drive that has one, else the first that can be written to), with a
 // trailing '/', made if needed; empty when there is none. For the files kept

@@ -93,6 +93,12 @@ After build 27 (not in a test build yet):
 
 After build 28 (not in a test build yet):
 
+- The M.2 storage (`/mnt/ext1`) and `/mnt/ext0` as drives (after Crux2 v1.0.23): compiled, the PC tests
+  pass; the PC cannot have those paths. On the console: the boot log's `storage: /mnt holds ...` and
+  `storage: M.2 storage /mnt/ext1: there, read`; a `psx` folder at its top listed under Internal; the folder
+  browser offering it; a BIOS or cover folder chosen there used. And a folder chosen outside the title's folder
+  with every USB setting off: `sandbox: folders.cfg names a folder outside the title's folder`, then the
+  elevator's line.
 - RADV `78291895cd54` (PS5_Mesa main of 2026-11-17, Crux2's 0021-0024): compiled, not run. On the console:
   games start and play as on build 28. Crux2 turns `RADV_PS5_STREAM_ZERO` and `RADV_PS5_TOP_DOWN` on by default
   (its `StreamZero`, `GraphicsMemoryFromTop`); the title sets neither until a measurement here shows a gain.

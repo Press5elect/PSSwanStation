@@ -29,9 +29,11 @@
 */
 #include "fe.h"
 #include "sinden.h"
+#include "folders.h"
 
 #include <algorithm>
 #include <cctype>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -187,9 +189,58 @@ void redirectLogs(const std::string& root)
 	}).detach();
 }
 
-// The game folders on USB drives: a folder named psx, ps1, playstation,
-// psone or swanstation (any case) at the top of /mnt/usb0-7. Only those are
-// scanned, not whole drives.
+// The drives a game folder or a folder of your choice may be on, out of the
+// sandbox: the USB drives (/mnt/usb0-7), then the console's other storage,
+// as Crux2 (v1.0.23) and OGBox list it: /mnt/ext0, part of the internal
+// storage, and /mnt/ext1, the M.2 SSD in the expansion slot.
+std::vector<std::string> driveRoots()
+{
+	std::vector<std::string> roots;
+	for (int i = 0; i < 8; i++)
+		roots.push_back("/mnt/usb" + std::to_string(i));
+	roots.push_back("/mnt/ext0");
+	roots.push_back("/mnt/ext1");
+	return roots;
+}
+
+// Whether the M.2 storage and ext0 are there and can be read, and what /mnt
+// holds (where a drive the console has is mounted, when it is not where it
+// is looked for): told once a start, out of the sandbox.
+void tellStorage()
+{
+	static bool told;
+	if (told)
+		return;
+	told = true;
+	std::string names;
+	if (DIR *mnt = opendir("/mnt"))
+	{
+		while (const dirent *entry = readdir(mnt))
+			if (entry->d_name[0] != '.')
+				names += std::string(names.empty() ? "" : " ") + entry->d_name;
+		closedir(mnt);
+	}
+	diag::mark("storage: /mnt holds %s", names.empty() ? "nothing" : names.c_str());
+	for (const char *ext : { "/mnt/ext0", "/mnt/ext1" })
+	{
+		struct stat st = {};
+		const char *what = strcmp(ext, "/mnt/ext1") == 0 ? "M.2 storage" : "internal storage";
+		if (stat(ext, &st) != 0)
+			diag::mark("storage: %s %s: not there (%s)", what, ext, strerror(errno));
+		else if (DIR *dir = opendir(ext))
+		{
+			closedir(dir);
+			diag::mark("storage: %s %s: there, read", what, ext);
+		}
+		else
+			diag::mark("storage: %s %s: there, but it cannot be read: %s (mode %o, owner %u)", what, ext,
+					strerror(errno), (unsigned)(st.st_mode & 07777), (unsigned)st.st_uid);
+	}
+}
+
+// The game folders on the drives: a folder named psx, ps1, playstation,
+// psone or swanstation (any case) at the top of each (driveRoots). Only those
+// are scanned, not whole drives.
 std::string usbDataFolder()
 {
 	if (!elevated)
@@ -217,9 +268,9 @@ void findUsbDirs()
 	static std::string toldBefore;
 	std::string told;
 	usbDirs.clear();
-	for (int i = 0; i < 8; i++)
+	tellStorage();
+	for (const std::string& drive : driveRoots())
 	{
-		const std::string drive = "/mnt/usb" + std::to_string(i);
 		DIR *dir = opendir(drive.c_str());
 		if (dir == nullptr)
 			continue;
@@ -237,7 +288,7 @@ void findUsbDirs()
 		closedir(dir);
 		told += format("usb: %s has %d entries\n", drive.c_str(), entries);
 	}
-	told += format("usb: %d game folder(s)", (int)usbDirs.size());
+	told += format("usb: %d game folder(s) on the drives", (int)usbDirs.size());
 	if (told != toldBefore)
 	{
 		toldBefore = told;
@@ -292,9 +343,15 @@ void earlyInit()
 	const int filesAt = options::frontend().filesAt;
 	// The Sinden Lightgun too: its camera, buttons and serial port are read
 	// over USB, as USB controllers are.
+	// And a folder of your choice outside the title's folder (Settings,
+	// Library, Folders): the console's storage, a USB drive or the M.2
+	// storage, none of which the sandbox shows.
+	const bool foldersOut = folders::outsideSandbox();
+	if (foldersOut)
+		diag::mark("sandbox: folders.cfg names a folder outside the title's folder");
 	const bool wantOut = (options::frontend().usb || options::frontend().discDrive || options::frontend().usbPads != 0
 			|| options::frontend().sinden != 0 || filesAt == 1 || filesAt == 2
-			|| filesAt == 3) && !safeStart;
+			|| filesAt == 3 || foldersOut) && !safeStart;
 	if (wantOut)
 	{
 		// Before any other thread exists, as the helper's protocol asks: the
@@ -563,12 +620,9 @@ std::vector<std::string> usbDrives()
 	std::vector<std::string> drives;
 	if (!elevated)
 		return drives;
-	for (int i = 0; i < 8; i++)
-	{
-		const std::string drive = "/mnt/usb" + std::to_string(i);
+	for (const std::string& drive : driveRoots())
 		if (dirExists(drive))
 			drives.push_back(drive);
-	}
 	return drives;
 }
 

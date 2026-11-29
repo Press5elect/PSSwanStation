@@ -53,4 +53,8 @@ std::vector<std::string> subFolders(const std::string& path);
 
 // Reads folders.cfg (once; again after a change).
 void load();
+// Whether folders.cfg names a folder the sandbox does not show (anything but
+// /app0/...: the console's storage, a USB drive, the M.2 storage), so that
+// PSSwanStation leaves its sandbox to reach it. Read as the title starts.
+bool outsideSandbox();
 }

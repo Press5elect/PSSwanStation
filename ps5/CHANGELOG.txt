@@ -3,6 +3,12 @@ PSSwanStation - what changed
 
 Build 29
   Added
+  - The console's M.2 storage (/mnt/ext1) and /mnt/ext0, as Crux2 has
+    them: a psx, ps1 or playstation folder at the top of either is found as
+    on a USB drive (its games listed under Internal), both are places in
+    the folder browser for game folders and for the BIOS, memory card,
+    save state, cheat, cover and texture pack folders, and PSSwanStation/
+    there is searched for shaders, themes, mods and texture packs.
   - LibCrypt games without an .sbi: a protected disc with no .sbi beside
     it gets one made from its magic word, so most of these games start
     from a plain .bin/.cue or .chd (225 discs; the words from pop-fe's
@@ -13,6 +19,9 @@ Build 29
     Japanese games, told by a file only each has, as the PS2's PS1DRV
     does): their own settings, cheats, covers and achievements now work.
   Fixed
+  - A folder of your choice outside the title's folder (Settings,
+    Library, Folders) was read only when another setting had taken
+    PSSwanStation out of its sandbox; such a folder now does so itself.
   - Covers by serial did not reach every game: a game the libretro
     collection had no cover for in an earlier build was remembered as
     having none and never asked for again, so psx-covers was not tried for

@@ -369,15 +369,21 @@ void run(int source, bool force)
 		// The game folders added on the console (Settings, Library, Folders);
 		// those on a USB drive are the USB tab's.
 		for (const std::string& folder : folders::gameFolders())
-			if (folder.compare(0, 8, "/mnt/usb") != 0)
+			if (!platform::onUsbDrive(folder))
 				walkLocal(folder, 0, found);
+		// A psx (ps1, playstation...) folder at the top of the M.2 storage or
+		// /mnt/ext0: the console's own storage, so listed here.
+		for (const std::string& dir : platform::usbGameDirs())
+			if (platform::onConsoleDrive(dir))
+				walkLocal(dir, 0, found);
 	}
 	else if (source == Usb)
 	{
 		for (const std::string& dir : platform::usbGameDirs())
-			walkLocal(dir, 0, found);
+			if (!platform::onConsoleDrive(dir))
+				walkLocal(dir, 0, found);
 		for (const std::string& folder : folders::gameFolders())
-			if (folder.compare(0, 8, "/mnt/usb") == 0 && platform::usbAvailable())
+			if (platform::onUsbDrive(folder) && platform::usbAvailable())
 				walkLocal(folder, 0, found);
 	}
 	else

@@ -25,7 +25,7 @@
 { "swanstation_CDROM_LoadImagePatches", Console, "Disc", nullptr, nullptr, -1 },
 { "USB disc drive", Console, "Disc", "USB Disc Drive (Restart)",
 	"Plays discs from a USB CD or DVD drive connected to the console. Requires PSSwanStation to leave its sandbox "
-	"at startup (Lapy, or the ELF loader on port 9021).", 0 },
+	"at startup (the ELF loader on port 9021).", 0 },
 { "Drive speed", Console, "Disc", "USB Disc Drive Speed",
 	"Sets the speed requested from the USB disc drive. Quiet is 8x, Normal is 24x, Max is the fastest the drive "
 	"supports. A drive that fails a read twice is slowed down for the rest of the session.", 2 },
@@ -253,8 +253,8 @@
 	"Games go in {root}games, BIOS files in bios, covers in covers, cheats in cheats, texture packs in "
 	"textures/<serial>. Memory cards, save states and settings are kept in data.", -2 },
 { "USB drives", Library, "Sources", "Scan USB Drives (Restart)",
-	"Scans USB drives for games in a psx, ps1 or playstation folder. Requires PSSwanStation to leave its sandbox "
-	"at startup (Lapy, or the ELF loader on port 9021).", 0 },
+	"Scans USB drives, the M.2 storage (/mnt/ext1) and /mnt/ext0 for games in a psx, ps1 or playstation folder. "
+	"Requires PSSwanStation to leave its sandbox at startup (the ELF loader on port 9021).", 0 },
 { "Network shares", Library, "Sources", "Network Shares",
 	"Adds folders of games on SMB or NFS shares or FTP servers, and the folder for your files. Servers on the "
 	"network are found automatically.", -2 },

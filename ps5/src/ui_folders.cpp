@@ -66,7 +66,7 @@ void folderBrowsePage(Frame& f)
 		for (const auto& place : folders::places())
 		{
 			const std::string to = place.second;
-			Item item = action(place.second.compare(0, 8, "/mnt/usb") == 0 ? icon::Drive : icon::Folder, place.first,
+			Item item = action(platform::onUsbDrive(place.second) || platform::onConsoleDrive(place.second) ? icon::Drive : icon::Folder, place.first,
 					"", [to] {
 						if (!stack.empty())
 						{
@@ -79,9 +79,10 @@ void folderBrowsePage(Frame& f)
 			items.push_back(std::move(item));
 		}
 		if (!platform::usbAvailable())
-			items.push_back(fact("USB drives", "Not available",
-					"USB drives are listed when PSSwanStation has left its sandbox: enable Scan USB Drives (Settings, "
-					"Library) and restart."));
+			items.push_back(fact("USB drives and M.2 storage", "Not available",
+					"USB drives, the M.2 storage and /mnt/ext0 are listed when PSSwanStation has left its sandbox: "
+					"enable Scan USB Drives (Settings, Library), or choose a folder on the console's storage, and "
+					"restart."));
 	}
 	else
 	{
@@ -123,7 +124,7 @@ void gameFoldersPage(Frame& f)
 {
 	std::vector<Item> items;
 	items.push_back(action(icon::Download, "Add Game Folder",
-			"Adds a folder of games from the console's storage or a USB drive. The folder and the folders inside it "
+			"Adds a folder of games from the console's storage, the M.2 storage or a USB drive. The folder and the folders inside it "
 			"are searched for games, which stay where they are.",
 			[] {
 				browseFolder("Add Game Folder", [](const std::string& path) {
@@ -151,8 +152,9 @@ void gameFoldersPage(Frame& f)
 	}
 	items.push_back(header("Found by PSSwanStation"));
 	items.push_back(fact(shownRoot() + "games", "", "The title's own games folder, always searched."));
-	items.push_back(fact("psx, ps1 or playstation on a USB drive", "", "A folder by one of these names at the top of a "
-			"USB drive, searched with Scan USB Drives on."));
+	items.push_back(fact("psx, ps1 or playstation on a drive", "", "A folder by one of these names at the top of a "
+			"USB drive, the M.2 storage (/mnt/ext1) or /mnt/ext0, searched with Scan USB Drives on. Games on the M.2 "
+			"storage and /mnt/ext0 are listed under Internal."));
 	standardHints(menuPage(f, "Game Folders", "", items, 1000));
 }
 
