@@ -2,7 +2,7 @@
 
 This fork is SwanStation with a PS5 frontend of its own in [`ps5/`](ps5/): a native title (`PPSA99248`) for a jailbroken PS5, drawing with Vulkan through the RADV driver, with a library for the controller, every setting of the emulator, save states, cheats, RetroAchievements and more. The work is on the branch `ps5-port`.
 
-- **Latest release: [build 28](https://github.com/Press5elect/PSSwanStation/releases/latest)** (the ZIP to copy to the console and its SHA-256; the release names the public revision of every part's source)
+- **Latest release: [build 29](https://github.com/Press5elect/PSSwanStation/releases/latest)** (the ZIP to copy to the console and its SHA-256; the release names the public revision of every part's source)
 - The manual, every screen and setting: [`ps5/MANUAL.md`](ps5/MANUAL.md)
 - What it does and how to use it: [`ps5/README.txt`](ps5/README.txt)
 - What changed in each build: [`ps5/CHANGELOG.txt`](ps5/CHANGELOG.txt)
@@ -11,28 +11,22 @@ This fork is SwanStation with a PS5 frontend of its own in [`ps5/`](ps5/): a nat
 - Licences of every part: [`ps5/licenses/README.txt`](ps5/licenses/README.txt)
 - Working on it (building, testing, releasing, open work): [`ps5/docs/README.md`](ps5/docs/README.md)
 
-### Build 28
+### Build 29
 
 #### Added
 
-- **Settings redesigned as one board**: Console, Graphics, Display, Audio, Controllers, Library, Saving, Interface, Network and System, each a tile with a light for every setting, lit when it is not at its default. Nothing is hidden behind another page. Inside an area the sections follow the path of the picture, the sound or a press (L2/R2 between sections, L1/R1 between areas), and beside the list each setting shows what it does, its current and default value, whether it applies at once or after a restart, and whether it is SwanStation's or PSSwanStation's. Over a running game, Graphics and Display leave a window on the game that shows each change live.
-- **SwanStation's options in SwanStation's own words**, word for word; PSSwanStation's own settings named and described the same way.
-- **Search** (Triangle in Settings), **Undo** (L3) and **Quick Settings**: R3 pins a setting, and the menu over a game shows the pinned ones beside its actions (R1).
-- **Folders of your choice** (Settings, Library, Folders): game folders anywhere on the console's storage or a USB drive, and a folder of your own for the BIOS, memory cards, save states, cheats, covers and texture packs, picked with a folder browser.
-- **Covers by serial**: a game the libretro thumbnails collection has no box art for is looked up in xlenore's psx-covers collection by its disc's serial.
+- **The M.2 storage and /mnt/ext0**: a `psx`, `ps1` or `playstation` folder at the top of the console's M.2 storage (`/mnt/ext1`) or `/mnt/ext0` is found as on a USB drive (its games under Internal), and both are places in the folder browser for game folders and for the BIOS, memory card, save state, cheat, cover and texture pack folders.
+- **LibCrypt games without an .sbi**: a protected disc with no `.sbi` beside it gets one made from its magic word (225 discs), so most of these games start from a plain `.bin`/`.cue` or `.chd`.
+- **A serial for early discs with only a PSX.EXE** (28 Japanese games): their own settings, cheats, covers and achievements now work.
 
 #### Changed
 
-- **The menu over a game** keeps the game in view, with its newest save states' pictures and the quick settings.
-- **A game's details** show its save states and how many settings are its own; its Game Settings follow the board.
-- **GPU On Separate Core** (Settings, Graphics, Renderer; on): the graphics driver's thread and the software renderer's each run on a processor core of their own.
-- **The touch pad**: Select or Start is the half of the finger that touched last, so a thumb resting on the other half no longer decides it.
-- Newer libsmb2 and libnfs.
+- **The graphics driver** is PS5_Mesa main of 17 November 2026 with Crux2's newer patches: memory of buffers the GPU is done with is given back before a new one is made.
 
 #### Fixed
 
-- **The console could still go down after PSSwanStation was closed a number of times**: a Lapy service already running on the console was asked first, and an older one leaves the sandbox without counting the console root's references. PSSwanStation now leaves its sandbox only with its own helper, as Crux2 and OGBox do.
-- **An update made from inside PSSwanStation did not replace its sandbox helper**, so build 27's fix only reached consoles where the folder was copied over by hand. The updater now replaces it.
+- **Covers by serial did not reach every game**: a game remembered as having no libretro cover was never tried at psx-covers, and a game not named as Redump names it had no serial until it was played. Serials written in file names are used, and GoodTools and other names are tried as Redump would have them.
+- **A folder of your choice outside the title's folder** was read only when another setting had taken PSSwanStation out of its sandbox; it now does so itself.
 
 **Author and credit.** The PS5 title (everything in `ps5/` and the changes to SwanStation for it) is Copyright (C) 2026 [Press5elect](https://github.com/Press5elect), under the GNU General Public License, version 3 or later, with one additional term under its section 7(b): anyone who passes on this work or a work based on it, in source or binary form, must keep its author's attributions and credit "PSSwanStation by Press5elect" wherever the work shows its credits. That holds however a copy or an adaptation is made, AI tools included. The term is in [`ps5/licenses/ADDITIONAL-TERMS.txt`](ps5/licenses/ADDITIONAL-TERMS.txt). SwanStation and the libraries keep their own licences and authors.
 

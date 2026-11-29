@@ -195,7 +195,13 @@ USB: off until "Scan USB Drives" is switched on in Settings, Library; it
 takes effect at the next start and needs the ELF loader listening on port
 9021 (the title leaves its sandbox with its own
 helper, sandbox-elevator.elf beside eboot.bin). Games are read from a folder named psx, ps1 or
-playstation at the top of the drive.
+playstation at the top of the drive. The same folder at the top of the
+console's M.2 storage (/mnt/ext1) or of /mnt/ext0 is read too; its games are
+listed under Internal.
+
+LibCrypt: a protected disc with no .sbi beside it gets one made from its
+magic word (225 discs), so most of these games start from a plain .bin/.cue
+or .chd. An .sbi beside the game is still used first.
 
 Network: an SMB share (Windows sharing), an NFS export or an FTP server, or
 several of them. Settings, Library, "Network Shares" adds, changes
