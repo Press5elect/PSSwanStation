@@ -7,6 +7,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
+#include <cstdint>
 
 class ByteStream;
 class CDImage;
@@ -120,6 +122,12 @@ void UpdateMultitaps(void);
 bool HasMedia();
 std::string GetMediaFileName();
 bool InsertMedia(const char* path);
+
+/// PSSwanStation: gives a LibCrypt game's .sbi bytes for its serial (made
+/// from its magic word), or false. Asked when a disc without replacement
+/// subchannel data is booted, inserted or switched to.
+using SBIProvider = bool (*)(const std::string& code, std::vector<uint8_t>* sbi);
+void SetSBIProvider(SBIProvider provider);
 void RemoveMedia();
 void SetMediaTrayOpen(bool opened);
 bool IsMediaTrayOpen();

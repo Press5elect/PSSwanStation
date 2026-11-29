@@ -22,6 +22,10 @@ public:
 
   bool ReadSubChannelQ(SubChannelQ* subq, const Index& index, LBA lba_in_index) override;
   bool HasNonStandardSubchannel() const override;
+  bool SetReplacementSubChannelQ(const std::vector<uint8_t>& sbi) override
+  {
+    return m_parent_image && m_parent_image->SetReplacementSubChannelQ(sbi);
+  }
 
   std::string GetMetadata(const std::string_view& type) const override;
   std::string GetSubImageMetadata(uint32_t index, const std::string_view& type) const override;

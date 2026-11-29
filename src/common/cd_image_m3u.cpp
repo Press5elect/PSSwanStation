@@ -18,6 +18,10 @@ public:
 
   bool ReadSubChannelQ(SubChannelQ* subq, const Index& index, LBA lba_in_index) override;
   bool HasNonStandardSubchannel() const override;
+  bool SetReplacementSubChannelQ(const std::vector<uint8_t>& sbi) override
+  {
+    return m_current_image && m_current_image->SetReplacementSubChannelQ(sbi);
+  }
 
   bool HasSubImages() const override;
   uint32_t GetSubImageCount() const override;

@@ -91,6 +91,8 @@ static bool Initialize(bool force_software_renderer);
 
 static void UpdateRunningGame(const char* path, CDImage* image);
 static bool CheckForSBIFile(CDImage* image);
+static void ApplyGeneratedSBI(CDImage* image, const std::string& code);
+static SBIProvider s_sbi_provider = nullptr;
 
 static State s_state = State::Shutdown;
 
@@ -208,9 +210,66 @@ ConsoleRegion GetConsoleRegionForDiscRegion(DiscRegion region)
   return ConsoleRegion::NTSC_U;
 }
 
+// PSSwanStation: a disc with no SYSTEM.CNF, or one that boots PSX.EXE, has no
+// serial of its own. The PS2's PS1DRV tells about 30 early games apart by a
+// file only each has, and so does this, from DKWDRV's table of PS1DRV's
+// (github.com/DKWDRV/DKWDRV, docs/files/psx_exe.md): the file and the serial.
+static std::string GetGameCodeFromKnownFile(CDImage* cdi)
+{
+  static const struct
+  {
+    const char* path;
+    const char* code;
+  } known[] = {
+	{ "LADIES.DA", "SLPS-00023" },
+	{ "OP/A4OP.STR", "SLPS-00004" },
+	{ "NP_ISHI0.SPL", "SLPS-00113" },
+	{ "G9_100L.DA", "SLPS-00038" },
+	{ "PSXMYST/MYST.CCS", "SLPS-00024" },
+	{ "BOZU/BG0B.BIN", "SLPS-00104" },
+	{ "PDATA/ATKDAT.CFL", "SCPS-10002" },
+	{ "TMD/RX78.TMD", "SLPS-00035" },
+	{ "_HA30.STR", "SCPS-10016" },
+	{ "SOUND/TOMASON.STR", "SCPS-10087" },
+	{ "STORY4_1/4S05B.MKO", "SLPS-00085" },
+	{ "FLT/ENTSTAR.STR", "SLPS-00022" },
+	{ "XA/TEST3.XAP", "SLPS-00089" },
+	{ "STR/DEGI3.STR", "SLPS-00549" },
+	{ "THATSPON/LOG.BAK", "SLPS-00051" },
+	{ "EISEI/KOMAGUMI.BIN", "SLPS-00090" },
+	{ "TITLE/PACHI2BG.TIM", "SLPS-00021" },
+	{ "SIM/DAT/RDATWI.BIN", "SLPS-00037" },
+	{ "AH1/AH1MAP.MAP", "SLPS-00060" },
+	{ "TPC/TORNYA.TPC", "SLPS-00092" },
+	{ "zzzzzzzz.dum", "SLPS-01383" },
+	{ "EPI_MCH.STR", "SCPS-10009" },
+	{ "FJTCERE/H_TAISOH.VHB", "SLPS-00137" },
+	{ "OBJ.RRO", "SLPS-00001" },
+	{ "MOVIE/VTENNIS.STR", "SLPS-00103" },
+	{ "DATA2/QUE184.TIM", "SLPS-00007" },
+	{ "DT_GO/GOACC.TIM", "SLPS-00048" },
+	{ "CDROM/LASTPHOT/ALL_C.NBN", "SLPS-00065" },
+  };
+  ISOReader iso;
+  if (!iso.Open(cdi, 1))
+    return {};
+  for (const auto& k : known)
+  {
+    if (iso.FileExists(k.path))
+      return k.code;
+  }
+  return {};
+}
+
 std::string GetGameCodeForImage(CDImage* cdi, bool fallback_to_hash)
 {
   std::string code(GetExecutableNameForImage(cdi));
+  if (code.empty() || StringUtil::Strcasecmp(code.c_str(), "PSX.EXE") == 0)
+  {
+    std::string known(GetGameCodeFromKnownFile(cdi));
+    if (!known.empty())
+      return known;
+  }
   if (!code.empty())
   {
     // SCES_123.45 -> SCES-12345
@@ -1607,6 +1666,7 @@ bool InsertMedia(const char* path)
   }
 
   UpdateRunningGame(path, image.get());
+  ApplyGeneratedSBI(image.get(), s_running_game_code);
   g_cdrom.InsertMedia(std::move(image));
   Log_InfoPrintf("Inserted media from %s (%s, %s)", s_running_game_path.c_str(), s_running_game_code.c_str(),
                  s_running_game_title.c_str());
@@ -1674,8 +1734,28 @@ void UpdateRunningGame(const char* path, CDImage* image)
   g_host_interface->OnRunningGameChanged(s_running_game_path, image, s_running_game_code, s_running_game_title);
 }
 
+void SetSBIProvider(SBIProvider provider)
+{
+  s_sbi_provider = provider;
+}
+
+// A disc with no .sbi beside it: one made from its LibCrypt magic word, when
+// the frontend knows it for the disc's serial.
+void ApplyGeneratedSBI(CDImage* image, const std::string& code)
+{
+  if (!s_sbi_provider || !image || code.empty() || image->HasNonStandardSubchannel())
+    return;
+  std::vector<uint8_t> sbi;
+  if (!s_sbi_provider(code, &sbi))
+    return;
+  if (image->SetReplacementSubChannelQ(sbi) && image->HasNonStandardSubchannel())
+    Log_InfoPrintf("Replacement subchannel for %s made from its LibCrypt magic word", code.c_str());
+}
+
 bool CheckForSBIFile(CDImage* image)
 {
+  ApplyGeneratedSBI(image, s_running_game_code);
+
   if (s_running_game_code.empty() || !LibcryptGameList::IsLibcryptGameCode(s_running_game_code) || !image ||
       image->HasNonStandardSubchannel())
   {
@@ -1766,6 +1846,8 @@ bool SwitchMediaSubImage(uint32_t index)
     return false;
   }
 
+  // The disc switched to has its own serial, and its own magic word.
+  ApplyGeneratedSBI(image.get(), GetGameCodeForImage(image.get(), false));
   g_host_interface->AddFormattedOSDMessage(
     20.0f, g_host_interface->TranslateString("OSDMessage", "Switched to sub-image %s (%u) in '%s'."),
     image->GetSubImageMetadata(index, "title").c_str(), index + 1u, image->GetMetadata("title").c_str());

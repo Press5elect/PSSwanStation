@@ -129,6 +129,9 @@ public:
 
   bool ReadFile(const char* path, std::vector<uint8_t>* data);
 
+  // PSSwanStation: whether the disc has a file or folder by that path.
+  bool FileExists(const char* path) { return LocateFile(path).has_value(); }
+
 private:
   bool ReadPVD();
 

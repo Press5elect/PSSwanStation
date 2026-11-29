@@ -41,6 +41,7 @@ Each folder has a `run.sh`; most build a small test program against the front en
 | `esde` | The ES-DE theme reader (`esde.cpp`), with AddressSanitizer and UndefinedBehaviorSanitizer |
 | `gpu` | `gpu_scenes.c` drawn by the software and the hardware renderer, video memory compared cell by cell |
 | `hdr` | HDR output: `hdr.frag` and the 10-bit copy on lavapipe, every pixel against the maths in double precision (needs libvulkan-dev, vulkan-validationlayers) |
+| `libcrypt` | A LibCrypt game's .sbi made from its magic word (`src/libcrypt_sbi.cpp`): the layout, the table, and with `SBI_DIR=<folder of redump.org's .sbi files named by serial without '-'>` (kept outside the repository) that every made .sbi lists the same sectors; the table itself is made by `ps5/tools/make-libcrypt-table.py`, which checks each word against its disc's .sbi |
 | `library` | The library's disc grouping (`src/library_names.h`) |
 | `memcard` | Memory cards |
 | `netplay` | Sessions between two copies of a test program on 127.0.0.1, their outputs compared |
@@ -63,6 +64,7 @@ Switches for a run by hand:
   table from one or more dumps (one on a fresh root, one with frame generation, Sinden, USB
   controllers and tilt on and "GPU on a separate core" off, so their rows show); paste it into
   `ps5/MANUAL.md` whenever the board's table changes.
+- `ps5/tools/make-test-disc.py --psx-exe FILE`: an early disc, no SYSTEM.CNF, the program as PSX.EXE, and FILE beside it (OBJ.RRO gives SLPS-00001).
 - `SWANSTATION_SETTINGS_SEARCH=<words>`: opens the settings board's search with those words.
 - `SWANSTATION_HDR_PAGE=1`: opens Adjust HDR brightness once the start-up animation is over (a PC
   has no HDR output to open it from); script Left/Right/Cross presses and check `hdr test: saved:`

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstring>
 #include <memory>
+#include <vector>
 Log_SetChannel(CDSubChannelReplacement);
 
 #pragma pack(push, 1)
@@ -36,38 +37,44 @@ bool CDSubChannelReplacement::LoadSBI(const char* path)
   if (!fp)
     return false;
 
-  char header[4];
-  if (rfread(header, sizeof(header), 1, fp) != 1)
-  {
-    Log_ErrorPrintf("Failed to read header for '%s'", path);
-    rfclose(fp);
-    return true;
-  }
+  std::vector<uint8_t> data;
+  uint8_t chunk[4096];
+  int64_t got;
+  while ((got = rfread(chunk, 1, sizeof(chunk), fp)) > 0)
+    data.insert(data.end(), chunk, chunk + got);
+  rfclose(fp);
+  return LoadSBIData(data.data(), data.size(), path);
+}
 
+bool CDSubChannelReplacement::LoadSBIData(const uint8_t* data, size_t size, const char* what)
+{
   static constexpr char expected_header[] = {'S', 'B', 'I', '\0'};
-  if (std::memcmp(header, expected_header, sizeof(header)) != 0)
+  if (size < sizeof(expected_header))
   {
-    Log_ErrorPrintf("Invalid header in '%s'", path);
-    rfclose(fp);
+    Log_ErrorPrintf("Failed to read header for '%s'", what);
+    return true;
+  }
+  if (std::memcmp(data, expected_header, sizeof(expected_header)) != 0)
+  {
+    Log_ErrorPrintf("Invalid header in '%s'", what);
     return true;
   }
 
-  SBIFileEntry entry;
-  while (rfread(&entry, sizeof(entry), 1, fp) == 1)
+  for (size_t at = sizeof(expected_header); at + sizeof(SBIFileEntry) <= size; at += sizeof(SBIFileEntry))
   {
+    SBIFileEntry entry;
+    std::memcpy(&entry, data + at, sizeof(entry));
     if (!IsValidPackedBCD(entry.minute_bcd) || !IsValidPackedBCD(entry.second_bcd) ||
         !IsValidPackedBCD(entry.frame_bcd))
     {
       Log_ErrorPrintf("Invalid position [%02x:%02x:%02x] in '%s'", entry.minute_bcd, entry.second_bcd, entry.frame_bcd,
-                      path);
-      rfclose(fp);
+                      what);
       return false;
     }
 
     if (entry.type != 1)
     {
-      Log_ErrorPrintf("Invalid type 0x%02X in '%s'", entry.type, path);
-      rfclose(fp);
+      Log_ErrorPrintf("Invalid type 0x%02X in '%s'", entry.type, what);
       return false;
     }
 
@@ -84,8 +91,7 @@ bool CDSubChannelReplacement::LoadSBI(const char* path)
     m_replacement_subq.emplace(lba, subq);
   }
 
-  Log_InfoPrintf("Loaded %zu replacement sectors from '%s'", m_replacement_subq.size(), path);
-  rfclose(fp);
+  Log_InfoPrintf("Loaded %zu replacement sectors from '%s'", m_replacement_subq.size(), what);
   return true;
 }
 

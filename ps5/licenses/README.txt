@@ -21,6 +21,12 @@ The PS5 frontend (ps5/)      GPL-3.0-or-later GPL-3.0.txt,             Copyright
                                                                        attributions (ADDITIONAL-TERMS.txt)
   runtime, libc, threads,    GPL-2.0-or-later GPL-3.0.txt (as later    PSFlyCast (shell/ps5), used under the
   network share reader                        version)                 later version
+  LibCrypt magic words       LGPL-2.1         LGPL-2.1.txt             sahlberg's pop-fe (gamedb.py), as data in
+  (ps5/src/libcrypt_magic.inc)                                        eboot.bin; the .sbi made from them after its
+                                                                       create_sbi, the sectors checked against
+                                                                       redump.org's .sbi of each disc
+  PSX.EXE-only discs' IDs    -                -                        the file each is told by, from DKWDRV's
+  (src/core/system.cpp)                                                documentation of the PS2's PS1DRV
   sandbox elevation client   GPL-3.0-or-later GPL-3.0.txt              ps5-native-app-boilerplate (BlackBearReloaded)
   sandbox elevator           GPL-3.0-or-later GPL-3.0.txt              ps5-native-app-boilerplate's one-request
   (sandbox-elevator.elf)                                               helper (BlackBearReloaded), as Crux2 carries

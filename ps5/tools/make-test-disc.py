@@ -159,13 +159,25 @@ def executable(code, data=()):
     return bytes(header) + text
 
 
-def iso(serial, colour, moving=0, exe=None, cuts=0):
+def iso(serial, colour, moving=0, exe=None, cuts=0, psx_exe=None):
     name = serial.replace("-", "_")
     name = name[:8] + "." + name[8:]					# SLUS_005.94
     system = ("BOOT = cdrom:\\%s;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n" % name).encode()
     exe = exe if exe is not None else program(colour, moving, cuts)
     disc = pycdlib.PyCdlib()
     disc.new(interchange_level=1, sys_ident="PLAYSTATION", vol_ident="SWANTEST")
+    if psx_exe is not None:
+        # An early disc: no SYSTEM.CNF, the program as PSX.EXE, and a file of
+        # the game's own (the title tells it by that, as PS1DRV does).
+        disc.add_fp(io.BytesIO(exe), len(exe), "/PSX.EXE;1")
+        parts = psx_exe.upper().strip("/").split("/")
+        for depth in range(1, len(parts)):
+            disc.add_directory("/" + "/".join(parts[:depth]))
+        disc.add_fp(io.BytesIO(b"\0" * 16), 16, "/" + "/".join(parts) + ";1")
+        out = io.BytesIO()
+        disc.write_fp(out)
+        disc.close()
+        return out.getvalue()
     disc.add_fp(io.BytesIO(system), len(system), "/SYSTEM.CNF;1")
     disc.add_fp(io.BytesIO(exe), len(exe), "/%s;1" % name)
     out = io.BytesIO()
@@ -210,8 +222,11 @@ def main():
                         help="a moving picture, a new one every so many vertical blanks (2: 30 pictures a second)")
     parser.add_argument("--cuts", type=int, default=0, metavar="PICTURES", choices=(0, 8, 16, 32, 64),
                         help="with --moving: a cut every so many pictures (another colour, the posts elsewhere)")
+    parser.add_argument("--psx-exe", metavar="FILE",
+                        help="no SYSTEM.CNF: the program is PSX.EXE, and FILE (OBJ.RRO, OP/A4OP.STR) is on the disc too")
     args = parser.parse_args()
-    write(args.cue, raw(iso(args.serial, int(args.colour, 16), args.moving, cuts=args.cuts)), args.serial)
+    write(args.cue, raw(iso(args.serial, int(args.colour, 16), args.moving, cuts=args.cuts, psx_exe=args.psx_exe)),
+          args.serial if args.psx_exe is None else "PSX.EXE")
     return 0
 
 

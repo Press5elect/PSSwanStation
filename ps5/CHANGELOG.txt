@@ -2,6 +2,16 @@ PSSwanStation - what changed
 ============================
 
 Build 29
+  Added
+  - LibCrypt games without an .sbi: a protected disc with no .sbi beside
+    it gets one made from its magic word, so most of these games start
+    from a plain .bin/.cue or .chd (225 discs; the words from pop-fe's
+    list, as DKWDRV uses them; each made .sbi lists the very sectors of
+    redump.org's for that disc). Also when a disc of such a game is changed
+    to. The boot log says when one was made ("libcrypt: ...").
+  - A serial for early discs with only a PSX.EXE and no SYSTEM.CNF (28
+    Japanese games, told by a file only each has, as the PS2's PS1DRV
+    does): their own settings, cheats, covers and achievements now work.
   Fixed
   - Covers by serial did not reach every game: a game the libretro
     collection had no cover for in an earlier build was remembered as

@@ -235,6 +235,7 @@ set(frontend_sources
 	src/ui_board.cpp
 	src/ui_folders.cpp
 	src/folders.cpp
+	src/libcrypt_sbi.cpp
 	src/ui_flow.cpp
 	src/ui_esde.cpp
 	src/video.cpp

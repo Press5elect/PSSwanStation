@@ -38,6 +38,7 @@
 */
 #include "fe.h"
 #include "folders.h"
+#include "libcrypt_sbi.h"
 #include "sinden.h"
 #include "achievements.h"
 #include "display.h"
@@ -1454,6 +1455,9 @@ bool init()
 {
 	// The memory cards' and the BIOS's folders: as chosen (Settings, Library,
 	// Folders), else their usual places; the emulator takes them at its start.
+	// A LibCrypt game whose image has no .sbi beside it: one made from its
+	// magic word (libcrypt_sbi.h).
+	System::SetSBIProvider(&libcrypt::provide);
 	saveDir = folders::folder(folders::MemoryCards);
 	saveDir.pop_back();
 	systemDir = folders::folder(folders::Bios);

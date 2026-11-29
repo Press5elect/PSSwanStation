@@ -259,6 +259,11 @@ public:
   // Returns true if the image has replacement subchannel data.
   virtual bool HasNonStandardSubchannel() const;
 
+  // PSSwanStation: replacement subchannel data given as the bytes of an .sbi
+  // file (a LibCrypt game's, made from its magic word when the image has none
+  // beside it). False for an image that cannot take it.
+  virtual bool SetReplacementSubChannelQ(const std::vector<uint8_t>& sbi) { return false; }
+
   // False for an image that is a drive, or already in memory, of its own
   // (PSSwanStation's discs in USB drives): "load the image into memory" leaves
   // it as it is.

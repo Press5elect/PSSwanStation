@@ -91,6 +91,13 @@ After build 27 (not in a test build yet):
 - The touch pad's halves by the finger that touched last (`touch_click.h`): the boot log's `pad: 1:
   touch pad click N:` lines, with a thumb resting on one half and a click on the other.
 
+After build 28 (not in a test build yet):
+
+- LibCrypt games without an .sbi (`libcrypt_sbi.cpp`): checked on the PC with a test disc carrying a
+  protected serial (it starts, 16 sectors made); every made .sbi matches redump.org's sectors. Not
+  run with a real protected game: whether the game passes its check (boot log `libcrypt: ...`).
+- PSX.EXE-only discs' serials: checked with test discs only.
+
 ## Known limits, by how the emulator is built
 
 - **A share that stalls during play**: the panel ("Waiting for the network share (N s)",

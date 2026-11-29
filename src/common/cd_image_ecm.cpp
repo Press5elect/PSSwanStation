@@ -165,6 +165,10 @@ public:
 
   bool ReadSubChannelQ(SubChannelQ* subq, const Index& index, LBA lba_in_index) override;
   bool HasNonStandardSubchannel() const override;
+  bool SetReplacementSubChannelQ(const std::vector<uint8_t>& sbi) override
+  {
+    return m_sbi.LoadSBIData(sbi.data(), sbi.size(), "an .sbi made from a LibCrypt magic word");
+  }
 
 protected:
   bool ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_in_index) override;
