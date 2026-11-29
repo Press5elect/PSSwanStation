@@ -1,7 +1,7 @@
 From fb97929542a4667875944170348c8bbf39781164 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 6 Nov 2026 02:54:10 +0000
-Subject: [PATCH 4/5] build-radv: PS5 Mesa 8f2964be1e6 (PS5_Mesa main of
+Subject: [PATCH 4/6] build-radv: PS5 Mesa 8f2964be1e6 (PS5_Mesa main of
  2026-11-03 with Crux2's RADV patches); payload SDK e105cf6
 
 - Mesa: PS5_Mesa main f5610fe2709 (a freed buffer keeps its memory until

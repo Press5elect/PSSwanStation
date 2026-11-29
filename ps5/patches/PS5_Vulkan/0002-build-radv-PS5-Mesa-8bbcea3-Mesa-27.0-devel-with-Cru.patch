@@ -1,7 +1,7 @@
 From 25b84da3a7b5c28bfa65d1e0d9936f09c76ccfb2 Mon Sep 17 00:00:00 2001
 From: Press5elect <noreply@anthropic.com>
 Date: Sat, 24 Oct 2026 20:58:29 +0000
-Subject: [PATCH 2/5] build-radv: PS5 Mesa 8bbcea3, Mesa 27.0-devel with
+Subject: [PATCH 2/6] build-radv: PS5 Mesa 8bbcea3, Mesa 27.0-devel with
  Crux2's RADV patches
 
 PS5 Mesa branch ps5-mesa-27: main (1ba9874) with Crux2's ps5/patches/mesa-27 applied

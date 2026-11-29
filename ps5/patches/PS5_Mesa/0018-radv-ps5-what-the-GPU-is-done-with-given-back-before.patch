@@ -1,0 +1,37 @@
+From 78291895cd54ee80f96f4ca1751d21d3f14cbee6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 29 Nov 2026 12:19:09 +0000
+Subject: [PATCH 18/18] radv/ps5: what the GPU is done with given back before a
+ buffer is made
+
+A destroyed buffer's memory is held until the GPU has run every submission made before the
+destroy, and was given back only when a later buffer was destroyed, or, once an allocation had
+failed, after waiting for the GPU. Crux2 saw a game at 8x freeing and remaking render targets of
+72-93 MB in bursts leave gigabytes held while new ones were being made.
+radv_ps5_buffer_create now gives back what the GPU has finished with (radv_ps5_retired_free, a
+poll of the queue) before it allocates. The wait after a failed allocation is as it was. After
+Crux2's "radv/ps5: destroyed buffers freed before an allocation, and waited for when it fails",
+whose second half this tree already has.
+---
+ src/amd/vulkan/winsys/ps5/radv_ps5_bo.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_bo.c b/src/amd/vulkan/winsys/ps5/radv_ps5_bo.c
+index a3900db4bc1..e8e0e2e1424 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_bo.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_bo.c
+@@ -161,6 +161,11 @@ radv_ps5_buffer_create(struct radeon_winsys *rws, uint64_t size, unsigned alignm
+    struct radv_ps5_bo *const bo = calloc(1, sizeof(*bo));
+    if (!bo)
+       return VK_ERROR_OUT_OF_HOST_MEMORY;
++   /* What the GPU is done with is given back before more is taken; held
++    * memory was otherwise given back only when another buffer was destroyed
++    * (radv_ps5_memory_retire), and waited for only once an allocation failed
++    * (radv_ps5_retired_wait). */
++   radv_ps5_retired_free(ws->queue);
+    bool allocated;
+    do {
+       allocated = replayable ? radv_ps5_memory_alloc_replayable(size, alignment, window32, replay_address, &bo->memory)
+-- 
+2.43.0
+

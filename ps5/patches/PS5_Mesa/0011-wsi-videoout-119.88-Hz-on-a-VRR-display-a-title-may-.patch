@@ -1,7 +1,7 @@
-From f102da91690bc13c4efe16eb7285285cf3c9ac50 Mon Sep 17 00:00:00 2001
+From ff8e60ff09313cb479f267b572933dc644d36710 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 2 Oct 2026 08:08:35 +0000
-Subject: [PATCH 11/14] wsi/videoout: 119.88 Hz on a VRR display; a title may
+Subject: [PATCH 11/18] wsi/videoout: 119.88 Hz on a VRR display; a title may
  ask for 59.94 Hz
 
 With the high-frame-rate mode taken and nothing flipped yet, a VRR display's

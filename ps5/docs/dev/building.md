@@ -14,12 +14,12 @@ PS5_VKHomebrewUI/    mihawk-99/PS5_VKHomebrewUI + ps5/patches/PS5_VKHomebrewUI
 deps-src/            the libraries below
 ```
 
-## The pins (build 27)
+## The pins (build 29)
 
 | Part | Revision | From |
 | --- | --- | --- |
-| PS5_Mesa | `0f86253f674c` + 14 patches = `ead4d0f93427` | PS5_Mesa main of 2026-11-10, Crux2's RADV patches, OGBox's HDR10 framebuffers |
-| PS5_Vulkan | `7f492b4c6f67` + 5 patches = `f274af151e40` | Its Mesa pin is the revision above; the payload SDK at `3345cde` (upstream's v0.45) |
+| PS5_Mesa | `75238ae4db32` + 18 patches = `78291895cd54` | PS5_Mesa main of 2026-11-17, Crux2's RADV patches (to its 0024), OGBox's HDR10 framebuffers |
+| PS5_Vulkan | `7f492b4c6f67` + 6 patches = `bb6ac5005456` | Its Mesa pin is the revision above; the payload SDK at `3345cde` (upstream's v0.45) |
 | PS5_VKHomebrewUI | `2188642afbcc` + 1 patch = `b05fe83e74f4` | `ps5/tools/build.sh` checks this revision |
 | libsmb2 | `161b89e` | sahlberg/libsmb2 master |
 | libnfs | `e5a697b` | sahlberg/libnfs master |

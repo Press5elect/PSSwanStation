@@ -1,7 +1,7 @@
 From 681139295ef3f34bec48354ef834f0e04413b4e2 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 18 Oct 2026 11:11:33 +0000
-Subject: [PATCH 1/5] build-radv: PS5 Mesa 14c2f44, the 120 Hz settling and
+Subject: [PATCH 1/6] build-radv: PS5 Mesa 14c2f44, the 120 Hz settling and
  timed waits on the barycentrics pin
 
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>

@@ -29,6 +29,13 @@ Build 29
     GoodTools' "(U)", "(E)" and "(J)" read as "(USA)", "(Europe)" and
     "(Japan)", and version and translation tags ("(v1.1)", "(English v1.0)")
     dropped, for the libretro collection and the game database alike.
+  Changed
+  - The graphics driver: PS5_Mesa main of 2026-11-17 (the memory budget a
+    title reads counts what the whole process holds) with Crux2's newer
+    patches: memory of destroyed buffers the GPU is done with is given back
+    before a new buffer is made; streamed clearing of new buffers, memory
+    from the top of the pool and acquire wait statistics, which the title
+    does not turn on.
 
 Build 28
   Added

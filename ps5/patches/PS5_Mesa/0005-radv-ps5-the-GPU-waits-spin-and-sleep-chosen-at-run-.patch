@@ -1,7 +1,7 @@
-From f4ffa37650adb532437fbac8d68e9a7708fd3a64 Mon Sep 17 00:00:00 2001
+From 082e2b582b1780b9387a76800ae15fcb8c58cae4 Mon Sep 17 00:00:00 2001
 From: ps5cemu <ps5cemu@localhost>
 Date: Tue, 13 Oct 2026 18:52:14 +0000
-Subject: [PATCH 05/14] radv/ps5: the GPU waits' spin and sleep chosen at run
+Subject: [PATCH 05/18] radv/ps5: the GPU waits' spin and sleep chosen at run
  time, and fence status without the clock
 
 A wait for the GPU checks the marker in a loop for 1.5 ms, then sleeps a
@@ -41,7 +41,7 @@ index 065db71920a..46d823b325c 100644
        if (now >= abs_timeout_ns) {
           mtx_unlock(&queue->sync_lock);
 diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
-index 1141aff00c2..d642799fbcf 100644
+index 5db6893fe2f..d9da4f85c84 100644
 --- a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
 +++ b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
 @@ -20,6 +20,7 @@ extern void ps5_title_breadcrumb(const char *text) __attribute__((weak));

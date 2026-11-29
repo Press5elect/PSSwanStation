@@ -1,0 +1,36 @@
+From bb6ac50054568e187182b3dd0bcba600e3aa64e4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 29 Nov 2026 12:22:02 +0000
+Subject: [PATCH 6/6] build-radv: PS5 Mesa 78291895cd5 (PS5_Mesa main of
+ 2026-11-17 with Crux2's newer RADV patches)
+
+- Mesa: PS5_Mesa main 75238ae4db3 (VK_EXT_memory_budget counts what the
+  whole process holds of the pool, available memory as every free range's
+  2 MiB pieces, the pool walk kept for a second, the driver's memory counted
+  once) with the patches of ead4d0f9342 and Crux2's 0021-0024: new buffers
+  zeroed with non-temporal stores on request (RADV_PS5_STREAM_ZERO), the
+  acquire wait statistics, direct memory from the top of the pool on request
+  (RADV_PS5_TOP_DOWN), and what the GPU is done with given back before a
+  buffer is made.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tools/build-radv.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tools/build-radv.sh b/tools/build-radv.sh
+index ecf4753..a245e1f 100644
+--- a/tools/build-radv.sh
++++ b/tools/build-radv.sh
+@@ -26,7 +26,7 @@ set -euo pipefail
+ 
+ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ mesa_fork="${PS5_MESA_FORK:-$root/../PS5_Mesa}"
+-mesa_revision=${PS5_MESA_REVISION:-ead4d0f93427cb40c7a3540ed6c4bca911247c31}
++mesa_revision=${PS5_MESA_REVISION:-78291895cd54ee80f96f4ca1751d21d3f14cbee6}
+ variant=${1:-debug}
+ sdk="$root/.deps/native/ps5-payload-sdk"
+ source_tree="$root/.deps/work/radv-src"
+-- 
+2.43.0
+

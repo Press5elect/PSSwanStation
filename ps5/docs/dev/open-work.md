@@ -93,6 +93,9 @@ After build 27 (not in a test build yet):
 
 After build 28 (not in a test build yet):
 
+- RADV `78291895cd54` (PS5_Mesa main of 2026-11-17, Crux2's 0021-0024): compiled, not run. On the console:
+  games start and play as on build 28. Crux2 turns `RADV_PS5_STREAM_ZERO` and `RADV_PS5_TOP_DOWN` on by default
+  (its `StreamZero`, `GraphicsMemoryFromTop`); the title sets neither until a measurement here shows a gain.
 - LibCrypt games without an .sbi (`libcrypt_sbi.cpp`): checked on the PC with a test disc carrying a
   protected serial (it starts, 16 sectors made); every made .sbi matches redump.org's sectors. Not
   run with a real protected game: whether the game passes its check (boot log `libcrypt: ...`).

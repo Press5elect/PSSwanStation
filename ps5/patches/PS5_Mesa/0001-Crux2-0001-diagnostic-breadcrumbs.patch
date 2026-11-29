@@ -1,7 +1,7 @@
-From 888eda363a43722c45dc58ff90fd41a164af1864 Mon Sep 17 00:00:00 2001
+From 9bbe8f0c3c035199f59776749a3f337569e95786 Mon Sep 17 00:00:00 2001
 From: Crux2 <noreply@anthropic.com>
 Date: Sat, 31 Oct 2026 20:01:01 +0000
-Subject: [PATCH 01/14] Crux2: 0001-diagnostic-breadcrumbs
+Subject: [PATCH 01/18] Crux2: 0001-diagnostic-breadcrumbs
 
 ---
  src/amd/vulkan/radv_physical_device.c         | 22 +++++++++++++++++++
@@ -10,7 +10,7 @@ Subject: [PATCH 01/14] Crux2: 0001-diagnostic-breadcrumbs
  3 files changed, 46 insertions(+), 1 deletion(-)
 
 diff --git a/src/amd/vulkan/radv_physical_device.c b/src/amd/vulkan/radv_physical_device.c
-index c0826e5ec9e..ca22cfb267e 100644
+index 869bce23634..a7f1d5bd67a 100644
 --- a/src/amd/vulkan/radv_physical_device.c
 +++ b/src/amd/vulkan/radv_physical_device.c
 @@ -43,6 +43,10 @@ typedef void *drmDevicePtr;
@@ -124,7 +124,7 @@ index c0826e5ec9e..ca22cfb267e 100644
        return VK_SUCCESS;
     if (result != VK_SUCCESS)
 diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
-index 1e56791ab39..916f6abea7a 100644
+index 8da2d687237..42292770bb6 100644
 --- a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
 +++ b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
 @@ -6,6 +6,10 @@
@@ -158,7 +158,7 @@ index 1e56791ab39..916f6abea7a 100644
  }
  
  bool
-@@ -300,8 +308,10 @@ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct
+@@ -347,8 +355,10 @@ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct
  
     int64_t physical = -1;
     if (sceKernelAllocateDirectMemory(0, sceKernelGetDirectMemorySize(), bytes, alignment,
@@ -170,7 +170,7 @@ index 1e56791ab39..916f6abea7a 100644
  
     /* A window buffer goes where the kernel puts a mapping it is given no
      * address for, which is the window (PS5_Vulkan R86); anything else goes in
-@@ -336,6 +346,10 @@ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct
+@@ -383,6 +393,10 @@ radv_ps5_memory_alloc(uint64_t bytes, uint64_t alignment, bool window32, struct
                         (window32 ? radv_ps5_window_contains(va, bytes)
                                   : va < RADV_PS5_GPU_ADDRESS_LIMIT && bytes <= RADV_PS5_GPU_ADDRESS_LIMIT - va);
     if (!placed) {
@@ -182,7 +182,7 @@ index 1e56791ab39..916f6abea7a 100644
           sceKernelMunmap(address, bytes);
        radv_ps5_granules_give(&radv_ps5_region, granule, granules);
 diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
-index ba3e1816529..1141aff00c2 100644
+index 0d0382ce29d..5db6893fe2f 100644
 --- a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
 +++ b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
 @@ -6,6 +6,10 @@

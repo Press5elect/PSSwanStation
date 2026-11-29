@@ -1,7 +1,7 @@
-From a0c36f2a59d7327f28a24f5cd47c7739d67d58fa Mon Sep 17 00:00:00 2001
+From 9087fc8268770db17f9a7669e830248d45c3acf6 Mon Sep 17 00:00:00 2001
 From: Press5elect <Press5elect@users.noreply.github.com>
 Date: Sat, 31 Oct 2026 02:10:27 +0000
-Subject: [PATCH 13/14] wsi/videoout: variable refresh found while the title
+Subject: [PATCH 13/18] wsi/videoout: variable refresh found while the title
  runs, not imported
 
 sceVideoOutVrrUnpegFromFixedRate is not exported by every firmware's

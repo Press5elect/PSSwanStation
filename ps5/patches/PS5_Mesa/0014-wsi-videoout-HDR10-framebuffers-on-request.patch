@@ -1,7 +1,7 @@
-From ead4d0f93427cb40c7a3540ed6c4bca911247c31 Mon Sep 17 00:00:00 2001
+From 83f5288d80d0d206a8f8e367ae90b2e3bae9515f Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Wed, 11 Nov 2026 23:40:33 +0000
-Subject: [PATCH 14/14] wsi/videoout: HDR10 framebuffers on request
+Subject: [PATCH 14/18] wsi/videoout: HDR10 framebuffers on request
 
 wsi_videoout_set_hdr10(1) retypes every registered set of framebuffers in
 place as HDR10 (pixel format 0x8100070400000000: 10:10:10:2 in the buffers'

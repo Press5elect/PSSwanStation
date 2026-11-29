@@ -1,7 +1,7 @@
 From f274af151e40a6e677f6d66eb713bcf9df699078 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sun, 15 Nov 2026 07:31:03 +0000
-Subject: [PATCH 5/5] build-radv: PS5 Mesa ead4d0f9342 (PS5_Mesa main of
+Subject: [PATCH 5/6] build-radv: PS5 Mesa ead4d0f9342 (PS5_Mesa main of
  2026-11-10 with Crux2's RADV patches and HDR10 framebuffers); payload SDK
  3345cde
 
