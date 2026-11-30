@@ -137,6 +137,25 @@ Offered to the owner and not asked for, or found in OGBox and not ported:
     27), for both sticks.
   - The rumble strength's test buzz (05f29b3): the strength is there (build 27), without it.
 
+To do (the owner, 2026-11-30), the Sinden Lightgun after issue #1: the tester, who cannot send a
+boot log, saw the console announce a keyboard and then "disconnected" (most likely the gun's
+keyboard and mouse taken from the system by `sinden_ps5.cpp`, as designed) and took it for a
+failure; whether the aim works is not known. From Sinden's wiki page for DuckStation (2025-04-28):
+on a PC its own software tracks the border and moves the mouse; the trigger is the left mouse
+button, the pump the right one, and DuckStation's setup has Front Left and Front Right send the keys
+a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
+- A Sinden status page on screen (Settings, Controllers, Sinden Lightgun) in place of the boot
+  log's `sinden:` lines: the gun found (its USB numbers), the camera's pictures coming, the border
+  found, where it points, the buttons as pressed (mouse buttons and keys), what failed and why.
+- In the manual and the setting's text: the console's keyboard and "disconnected" notices are
+  expected; then the player's port on GunCon, a GunCon game, and aim.
+- The pump fires off-screen (the GunCon's reload) instead of being A (`sinden_aim.cpp`).
+- Keyboard keys as buttons: a and b (c and d) as the GunCon's A and B, so a gun set up for
+  DuckStation works unchanged (`sinden_aim.cpp` reads only mouse and joystick buttons now).
+- The Konami Justifier (about half the lightgun games on that page need it; SwanStation's core
+  has only the GunCon and the mouse): written from the hardware's documentation, not DuckStation's
+  code. The largest of these.
+
 ## Decisions on record
 
 - **Settings are one board of ten areas, nothing behind an "advanced" page** (the owner's choice of
