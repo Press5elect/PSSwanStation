@@ -1552,6 +1552,11 @@ void HostInterface::UpdateSettings()
   LoadSettings();
   ApplyGameSettings();
 
+  // The hardware context was asked for below: the frontend's context_reset
+  // switches to it, and nothing here may switch first (a second switch would
+  // destroy the first hardware display and the shader cache with it).
+  bool hw_context_requested = false;
+
   if (System::IsValid())
   {
     if (g_settings.gpu_renderer != old_settings.gpu_renderer)
@@ -1582,7 +1587,10 @@ void HostInterface::UpdateSettings()
         }
       }
       else if (!m_hw_render_callback_valid && RequestHardwareRendererContext())
+      {
+        hw_context_requested = true;
         UpdateSystemAVInfo(true);
+      }
       else
       {
         ReportFormattedMessage("Renderer switch pending, please restart the core to apply.");
@@ -1632,7 +1640,7 @@ void HostInterface::UpdateSettings()
         {
           if (!m_hw_render_callback_valid)
             RequestHardwareRendererContext();
-          else if (!m_using_hardware_renderer)
+          else if (!m_using_hardware_renderer && !hw_context_requested)
             SwitchToHardwareRenderer();
         }
       }
@@ -2319,6 +2327,17 @@ void HostInterface::HardwareRendererContextReset()
                  static_cast<unsigned>(g_host_interface_storage.m_hw_render_callback.context_type));
 
   g_host_interface_storage.m_hw_render_callback_valid = true;
+#if defined(SWANSTATION_STANDALONE)
+  // The standalone title keeps one Vulkan device for its whole run, so a
+  // display already on it stays valid. Switching again would make a second
+  // display and destroy the first, and with it the shader cache the running
+  // renderer still uses (build 29's crash at exit, fault address 0x18).
+  if (g_host_interface_storage.m_using_hardware_renderer)
+  {
+    Log_WarningPrintf("Hardware context reset while already on the hardware renderer; kept as it is");
+    return;
+  }
+#endif
   g_host_interface_storage.SwitchToHardwareRenderer();
 }
 
