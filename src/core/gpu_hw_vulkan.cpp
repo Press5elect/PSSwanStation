@@ -17,6 +17,24 @@
 #include <cstring>
 Log_SetChannel(GPU_HW_Vulkan);
 
+// The shared pipeline cache, or none when the shader cache is gone: a display
+// destroyed while another still renders (a renderer switched to twice) takes
+// the global shader cache with it. A null cache is valid for every pipeline
+// creation, so the renderer goes on without one instead of crashing.
+static VkPipelineCache MainPipelineCache()
+{
+  if (g_vulkan_shader_cache)
+    return g_vulkan_shader_cache->GetPipelineCache();
+
+  static bool warned = false;
+  if (!warned)
+  {
+    warned = true;
+    Log_WarningPrintf("Vulkan shader cache is gone; pipelines are compiled without it");
+  }
+  return VK_NULL_HANDLE;
+}
+
 class LibretroVulkanHostDisplayTexture : public HostDisplayTexture
 {
 public:
@@ -348,7 +366,7 @@ bool LibretroVulkanHostDisplay::CreateResources()
   // image sampler at set 0 / binding 0) is unchanged.
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   m_frame_render_pass = g_vulkan_context->GetRenderPass(FRAMEBUFFER_FORMAT, VK_FORMAT_UNDEFINED, VK_SAMPLE_COUNT_1_BIT,
                                                         VK_ATTACHMENT_LOAD_OP_CLEAR);
@@ -1326,7 +1344,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchBlendPipeline(GPUTextureFilter filter, bool tr
   gpbuilder.SetMultisamples(1, false);
   gpbuilder.SetDynamicViewportAndScissorState();
 
-  const VkPipeline pipeline = gpbuilder.Create(g_vulkan_context->GetDevice(), g_vulkan_shader_cache->GetPipelineCache());
+  const VkPipeline pipeline = gpbuilder.Create(g_vulkan_context->GetDevice(), MainPipelineCache());
   if (pipeline == VK_NULL_HANDLE)
   {
     Log_ErrorPrintf("Accurate blending pipeline failed (filter %u, texture mode %u)", static_cast<unsigned>(filter),
@@ -1865,7 +1883,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
   StopShaderCompileThread();
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   // Three-mode precompile control - see GPUShaderPrecompileMode in
   // core/types.h.
@@ -2267,14 +2285,27 @@ bool GPU_HW_Vulkan::CompilePipelines()
 void GPU_HW_Vulkan::StartShaderCompileThread()
 {
   retro_atomic_store_release_int(&m_shader_compile_thread_quit, 0);
-  m_worker_pipeline_cache = g_vulkan_shader_cache->CreateWorkerPipelineCache();
+  // Without the shader cache the worker compiles with no cache (VK_NULL_HANDLE).
+  m_worker_pipeline_cache =
+    g_vulkan_shader_cache ? g_vulkan_shader_cache->CreateWorkerPipelineCache() : VK_NULL_HANDLE;
   m_shader_compile_thread = sthread_create(
     [](void* self) { static_cast<GPU_HW_Vulkan*>(self)->ShaderCompileThreadEntryPoint(); }, this);
   if (!m_shader_compile_thread)
-  {
+    ReleaseWorkerPipelineCache();
+}
+
+void GPU_HW_Vulkan::ReleaseWorkerPipelineCache()
+{
+  if (m_worker_pipeline_cache == VK_NULL_HANDLE)
+    return;
+
+  // Merged into the shader cache; or destroyed, when the cache went away
+  // while the worker ran (exit crash at fault address 0x18 in build 29).
+  if (g_vulkan_shader_cache)
     g_vulkan_shader_cache->MergeWorkerPipelineCache(m_worker_pipeline_cache);
-    m_worker_pipeline_cache = VK_NULL_HANDLE;
-  }
+  else
+    vkDestroyPipelineCache(g_vulkan_context->GetDevice(), m_worker_pipeline_cache, nullptr);
+  m_worker_pipeline_cache = VK_NULL_HANDLE;
 }
 
 void GPU_HW_Vulkan::StopShaderCompileThread()
@@ -2287,8 +2318,7 @@ void GPU_HW_Vulkan::StopShaderCompileThread()
   m_shader_compile_thread = nullptr;
   retro_atomic_store_release_int(&m_shader_compile_thread_quit, 0);
 
-  g_vulkan_shader_cache->MergeWorkerPipelineCache(m_worker_pipeline_cache);
-  m_worker_pipeline_cache = VK_NULL_HANDLE;
+  ReleaseWorkerPipelineCache();
 }
 
 void GPU_HW_Vulkan::ShaderCompileThreadEntryPoint()
@@ -2682,7 +2712,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
   // externally-synchronised parameter list, so the worker uses a
   // cache of its own.
   const VkPipelineCache pipeline_cache =
-    on_worker ? m_worker_pipeline_cache : g_vulkan_shader_cache->GetPipelineCache();
+    on_worker ? m_worker_pipeline_cache : MainPipelineCache();
   const VkPipeline fresh = gpbuilder.Create(g_vulkan_context->GetDevice(), pipeline_cache);
   if (fresh == VK_NULL_HANDLE)
   {
@@ -2773,7 +2803,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMFillPipeline(uint8_t wrapped, uint8_t interlace
   fs_spec.AddBool(101, wrapped    != 0);                // WRAPPED
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_render_pass, 0);
@@ -2814,7 +2844,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMCopyPipeline(uint8_t depth_test)
   fs_spec.AddBool(3, m_pgxp_depth_buffer);                        // PGXP_DEPTH
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_render_pass, 0);
@@ -2869,7 +2899,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMWritePipeline(uint8_t depth_test)
   fs_spec.AddBool(3, m_pgxp_depth_buffer);                        // PGXP_DEPTH
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_render_pass, 0);
@@ -2914,7 +2944,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMUpdateDepthPipeline()
     return VK_NULL_HANDLE;
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_update_depth_render_pass, 0);
@@ -2962,7 +2992,7 @@ VkPipeline GPU_HW_Vulkan::GetVRAMReadbackPipeline()
     fs_spec.AddUInt(1, static_cast<uint32_t>(m_multisamples));     // MULTISAMPLES
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_vram_readback_render_pass, 0);
@@ -3019,7 +3049,7 @@ VkPipeline GPU_HW_Vulkan::GetDisplayPipeline(uint8_t depth_24, uint8_t interlace
   fs_spec.AddBool(103, static_cast<bool>(m_chroma_smoothing));        // SMOOTH_CHROMA
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_display_load_render_pass, 0);
@@ -3053,7 +3083,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleFirstPassPipeline()
   // RESOLUTION_SCALE at constant_id=0). m_shadergen is not needed here.
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   if (m_downsample_mode == GPUDownsampleMode::Adaptive)
   {
@@ -3140,7 +3170,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleMidPassPipeline()
   fs_spec.AddBool(100, /*FIRST_PASS=*/false);
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_downsample_render_pass, 0);
@@ -3176,7 +3206,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleBlurPassPipeline()
     return VK_NULL_HANDLE;
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_downsample_weight_render_pass, 0);
@@ -3216,7 +3246,7 @@ VkPipeline GPU_HW_Vulkan::GetDownsampleCompositePassPipeline()
   fs_spec.AddUInt(0, m_resolution_scale);
 
   VkDevice device = g_vulkan_context->GetDevice();
-  VkPipelineCache pipeline_cache = g_vulkan_shader_cache->GetPipelineCache();
+  VkPipelineCache pipeline_cache = MainPipelineCache();
 
   Vulkan::GraphicsPipelineBuilder gpbuilder;
   gpbuilder.SetRenderPass(m_display_load_render_pass, 0);

@@ -11,9 +11,10 @@
 //
 // To hash a block the renderer needs its texels as the CPU sees them, so it
 // keeps a copy of video memory beside the GPU's: CPU uploads, fills, copies
-// and read backs go into it, and what the GPU draws marks the 32x32 tiles it
-// touches as unknown until the CPU writes them again. A block in an unknown
-// tile (a texture the game rendered) is never replaced.
+// and read backs go into it, and what the GPU draws marks the rows it touches
+// (in segments of 16 halfwords) as unknown until the CPU writes them again. A
+// block or palette in unknown rows (a texture the game rendered) is never
+// replaced.
 //
 // A primitive reading at most 2 x 2 blocks gets the pictures' atlas slots in
 // its vertices (BatchVertex::replacement, replacement_slots), and the
@@ -36,6 +37,7 @@
 #include "texture_replacements.h"
 #include "xxhash.h"
 #include <algorithm>
+#include <cinttypes>
 #include <cstring>
 Log_SetChannel(GPU_HW);
 
@@ -106,10 +108,33 @@ void GPU_HW::UpdateTextureBlocksActive()
 }
 
 namespace {
-// Marks the tiles a rectangle (wrapping at the edges of video memory)
-// touches as changed; those it covers whole get known (or unknown) as asked.
+// The segments of a row a span (wrapping at the right edge of video memory)
+// touches, and those it covers whole, a bit each (either may be null).
 template<typename State>
-void TouchTiles(State& s, uint32_t x, uint32_t y, uint32_t width, uint32_t height, int whole_known)
+void SpanSegments(uint32_t x, uint32_t width, uint64_t* touched, uint64_t* whole)
+{
+  const uint32_t S = State::SEGMENT;
+  uint64_t touched_bits = 0, whole_bits = 0;
+  for (uint32_t sx = x / S; sx <= (x + width - 1) / S; sx++)
+  {
+    const uint32_t x0 = std::max(x, sx * S), x1 = std::min(x + width, sx * S + S);
+    const uint64_t bit = uint64_t(1) << (sx % State::SEGMENTS_X);
+    touched_bits |= bit;
+    if ((x1 - x0) == S)
+      whole_bits |= bit;
+  }
+  if (touched)
+    *touched = touched_bits;
+  if (whole)
+    *whole = whole_bits;
+}
+
+// Marks the tiles a rectangle (wrapping at the edges of video memory)
+// touches as changed; with whole_known >= 0, the segments it covers whole in
+// each of its rows are known again (a CPU write, or a read back).
+template<typename State>
+void TouchTiles(State& s, uint32_t x, uint32_t y, uint32_t width, uint32_t height, int whole_known,
+                bool read_back = false)
 {
   if (width == 0 || height == 0)
     return;
@@ -117,15 +142,33 @@ void TouchTiles(State& s, uint32_t x, uint32_t y, uint32_t width, uint32_t heigh
   const uint32_t epoch = ++s.epoch;
   for (uint32_t ty = y / T; ty <= (y + height - 1) / T; ty++)
   {
-    const uint32_t y0 = std::max(y, ty * T), y1 = std::min(y + height, ty * T + T);
     for (uint32_t tx = x / T; tx <= (x + width - 1) / T; tx++)
     {
-      const uint32_t x0 = std::max(x, tx * T), x1 = std::min(x + width, tx * T + T);
       const uint32_t index = (ty % State::TILES_Y) * State::TILES_X + (tx % State::TILES_X);
       s.tile_epoch[index] = epoch;
-      if (whole_known >= 0 && (x1 - x0) == T && (y1 - y0) == T)
-        s.tile_drawn[index] = (whole_known == 0);
     }
+  }
+  if (whole_known < 0)
+    return;
+
+  uint64_t whole;
+  SpanSegments<State>(x, width, nullptr, &whole);
+  for (uint32_t row = 0; row < height; row++)
+  {
+    uint64_t& drawn = s.row_drawn[(y + row) % VRAM_HEIGHT];
+    // Known again by rows: a palette's upload (one row) makes its row known,
+    // where a write once had to cover a whole 32 x 32 tile.
+    const uint64_t cleared = drawn & whole;
+    if (cleared != 0 && height < T && !read_back && !s.logged_relearned)
+    {
+      s.logged_relearned = true;
+      uint32_t sx = 0;
+      while (((cleared >> sx) & 1) == 0)
+        sx++;
+      Log_InfoPrintf("Texture blocks: video memory the GPU drew at %u,%u known again from a %ux%u write",
+                     sx * State::SEGMENT, (y + row) % VRAM_HEIGHT, width, height);
+    }
+    drawn &= ~whole;
   }
 }
 } // namespace
@@ -145,9 +188,12 @@ void GPU_HW::MarkTextureBlockTilesDrawnSlow(uint32_t left, uint32_t right, uint3
     {
       const uint32_t index = ty * TextureBlockState::TILES_X + tx;
       s.tile_epoch[index] = epoch;
-      s.tile_drawn[index] = true;
     }
   }
+  uint64_t touched;
+  SpanSegments<TextureBlockState>(left, right - left, &touched, nullptr);
+  for (uint32_t row = top; row < bottom; row++)
+    s.row_drawn[row] |= touched;
 }
 
 void GPU_HW::TextureBlocksFill(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
@@ -202,23 +248,17 @@ void GPU_HW::TextureBlocksCopy(uint32_t src_x, uint32_t src_y, uint32_t dst_x, u
   }
 
   // The copy is known where its source was.
+  uint64_t touched;
+  SpanSegments<TextureBlockState>(src_x, width, &touched, nullptr);
   bool source_drawn = false;
-  const uint32_t T = TextureBlockState::TILE;
-  for (uint32_t ty = src_y / T; ty <= (src_y + height - 1) / T && !source_drawn; ty++)
-  {
-    for (uint32_t tx = src_x / T; tx <= (src_x + width - 1) / T && !source_drawn; tx++)
-      source_drawn = s.tile_drawn[(ty % TextureBlockState::TILES_Y) * TextureBlockState::TILES_X +
-                                  (tx % TextureBlockState::TILES_X)];
-  }
+  for (uint32_t row = 0; row < height && !source_drawn; row++)
+    source_drawn = (s.row_drawn[(src_y + row) % VRAM_HEIGHT] & touched) != 0;
   if (source_drawn)
   {
-    // Every tile it touches is unknown now, not only those it covers.
-    for (uint32_t ty = dst_y / T; ty <= (dst_y + height - 1) / T; ty++)
-    {
-      for (uint32_t tx = dst_x / T; tx <= (dst_x + width - 1) / T; tx++)
-        s.tile_drawn[(ty % TextureBlockState::TILES_Y) * TextureBlockState::TILES_X + (tx % TextureBlockState::TILES_X)] =
-          true;
-    }
+    // Every segment it touches is unknown now, not only those it covers.
+    SpanSegments<TextureBlockState>(dst_x, width, &touched, nullptr);
+    for (uint32_t row = 0; row < height; row++)
+      s.row_drawn[(dst_y + row) % VRAM_HEIGHT] |= touched;
     TouchTiles(s, dst_x, dst_y, width, height, -1);
   }
   else
@@ -238,7 +278,7 @@ void GPU_HW::TextureBlocksReadBack(const Common::Rectangle<uint32_t>& rect)
   for (uint32_t y = rect.top; y < bottom; y++)
     std::memcpy(&s.vram[y * VRAM_WIDTH + rect.left], &m_vram_ptr[y * VRAM_WIDTH + rect.left],
                 (right - rect.left) * sizeof(uint16_t));
-  TouchTiles(s, rect.left, rect.top, right - rect.left, bottom - rect.top, 1);
+  TouchTiles(s, rect.left, rect.top, right - rect.left, bottom - rect.top, 1, true);
 }
 
 bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v,
@@ -274,14 +314,12 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
       if (vy + shape.texels_y > VRAM_HEIGHT)
         continue;
 
-      // Where the block and its palette lie; when they last changed; known?
+      // Where the block and its palette lie; when they last changed.
       uint32_t latest = 0;
-      bool drawn = false;
       for (uint32_t ty = vy / T; ty <= (vy + shape.texels_y - 1) / T; ty++)
       {
         const uint32_t index = ty * TextureBlockState::TILES_X + vx / T;
         latest = std::max(latest, s.tile_epoch[index]);
-        drawn |= s.tile_drawn[index];
       }
       if (shape.palette)
       {
@@ -289,7 +327,6 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
         {
           const uint32_t index = (clut_y / T) * TextureBlockState::TILES_X + (tx % TextureBlockState::TILES_X);
           latest = std::max(latest, s.tile_epoch[index]);
-          drawn |= s.tile_drawn[index];
         }
       }
 
@@ -298,6 +335,18 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
       TextureBlockState::Block& block = s.blocks[key];
       if (block.epoch == 0 || block.epoch < latest)
       {
+        // Known? Its rows' segments and its palette's, none drawn by the GPU.
+        uint64_t touched;
+        SpanSegments<TextureBlockState>(vx, shape.halfwords, &touched, nullptr);
+        bool drawn = false;
+        for (uint32_t row = vy; row < vy + shape.texels_y && !drawn; row++)
+          drawn = (s.row_drawn[row] & touched) != 0;
+        if (shape.palette && !drawn)
+        {
+          SpanSegments<TextureBlockState>(clut_x, shape.palette, &touched, nullptr);
+          drawn = (s.row_drawn[clut_y] & touched) != 0;
+        }
+
         block.epoch = s.epoch;
         block.valid = !drawn;
         block.has_pack = false;
@@ -411,6 +460,12 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
       }
       s.slots[slot].last_use = ++s.use_counter;
       s.slots[slot].flush_serial = m_flush_serial;
+      if (!s.logged_replaced)
+      {
+        s.logged_replaced = true;
+        Log_InfoPrintf("Texture block replaced: block-%u-%016" PRIx64 " (video memory %u,%u, palette %u,%u)",
+                       shape.bits, block.hash, vx, vy, clut_x, clut_y);
+      }
 
       const uint32_t index = (bx - bx0) + 2 * (by - by0);
       slots = (slots & ~(0xFFu << (index * 8))) | (slot << (index * 8));

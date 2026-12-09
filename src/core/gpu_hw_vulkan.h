@@ -248,6 +248,7 @@ private:
   void ShaderCompileThreadEntryPoint();
   void StartShaderCompileThread();
   void StopShaderCompileThread();
+  void ReleaseWorkerPipelineCache();
 
   bool CreateTextureReplacementStreamBuffer();
   bool SupportsTextureBlocks() const override { return true; }
