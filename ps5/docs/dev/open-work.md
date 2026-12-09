@@ -91,6 +91,19 @@ After build 27 (not in a test build yet):
 - The touch pad's halves by the finger that touched last (`touch_click.h`): the boot log's `pad: 1:
   touch pad click N:` lines, with a thumb resting on one half and a click on the other.
 
+After build 29 (merged 2026-12-09, not in a test build of ours yet):
+
+- Pull request 7 (Anostraca): a renderer switched to twice no longer destroys the shader cache in
+  use (the crash closing a game whose own settings take the hardware renderer above 1x while the
+  global one is Software). Reproduced on the PC before the merge (fault address 0x20) and gone
+  after; the contributor's console run of SLUS-00748 closed without a crash. Its second and third
+  parts (a second context reset ignored; no shader cache, a warning instead of a crash) were never
+  reached in a run: guards only.
+- Pull request 8 (Anostraca): texture blocks whose palette shares a 32 x 32 tile with drawn video
+  memory are replaced after a plain start (drawing followed by rows in pieces of 16 halfwords).
+  The GPU and block tests unchanged; the contributor's console run replaced them at 59.9 fps. On
+  the console: start and room-change times with a pack not measured.
+
 After build 28 (not in a test build yet):
 
 - The M.2 storage (`/mnt/ext1`) and `/mnt/ext0` as drives (after Crux2 v1.0.23): compiled, the PC tests
