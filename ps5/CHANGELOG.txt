@@ -51,6 +51,9 @@ Build 30 (not yet released)
     had it open. Everything is then brought up to date, not only the cards.
   - A motor running when the game closes, or when Vibration is turned off,
     stops (it went on; the next game could start with it on).
+  - The interface no longer stands still while the cloud's sign-in is
+    renewed (up to the 30 seconds the service is given to answer), with
+    Settings, Saving or the cloud's page open.
   - Deleting a save in the card manager deletes nothing when the copy of
     the card to keep first cannot be written (the save went all the same),
     and two copies kept in the same second no longer write one over the

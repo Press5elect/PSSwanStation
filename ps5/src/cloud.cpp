@@ -260,12 +260,15 @@ void save()
 }
 
 // A new access token from the refresh token. With the mutex held.
-bool refreshAccess(std::string& why)
+// A new access token for `service` from its refresh token: a request to the
+// service, made without the mutex (the interface asks service() every frame).
+bool refreshAccess(Service service, const std::string& refreshToken, std::string& accessToken, double& accessUntil,
+		std::string& why)
 {
 	const Keys k = keys();
 	std::vector<uint8_t> answer;
 	int status;
-	if (signedService == GoogleDrive)
+	if (service == GoogleDrive)
 		status = tls::send("POST", googleAuth() + "/token", { { "Content-Type", "application/x-www-form-urlencoded" } },
 				form({ { "client_id", k.googleId }, { "client_secret", k.googleSecret }, { "refresh_token", refreshToken },
 					{ "grant_type", "refresh_token" } }),
@@ -293,18 +296,42 @@ bool refreshAccess(std::string& why)
 	return false;
 }
 
+std::mutex refreshMutex;	// one refresh at a time
+
 bool access(std::string& token, std::string& why)
 {
-	std::lock_guard<std::mutex> lock(mutex);
-	load();
-	if (signedService == None)
+	std::lock_guard<std::mutex> refreshing(refreshMutex);
+	Service service;
+	std::string refresh;
 	{
-		why = "not signed in";
+		std::lock_guard<std::mutex> lock(mutex);
+		load();
+		if (signedService == None)
+		{
+			why = "not signed in";
+			return false;
+		}
+		if (!accessToken.empty() && now() <= accessUntil)
+		{
+			token = accessToken;
+			return true;
+		}
+		service = signedService;
+		refresh = refreshToken;
+	}
+	std::string fresh;
+	double until = 0;
+	if (!refreshAccess(service, refresh, fresh, until, why))
+		return false;
+	std::lock_guard<std::mutex> lock(mutex);
+	// Signed out, or into another account, meanwhile: this token is not for it.
+	if (signedService != service || refreshToken != refresh)
+	{
+		why = "the sign-in changed";
 		return false;
 	}
-	if (accessToken.empty() || now() > accessUntil)
-		if (!refreshAccess(why))
-			return false;
+	accessToken = fresh;
+	accessUntil = until;
 	token = accessToken;
 	return true;
 }
