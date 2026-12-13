@@ -57,6 +57,13 @@ Build 30 (not yet released)
     and Right changed the general value, which the game's own kept from
     taking effect, so nothing seemed to happen (an Internal Resolution
     Scale of the game's own at 9x stayed 9x).
+  - A setting held for now under the value chosen (Internal Resolution
+    Scale lowered by Adaptive Resolution, frame generation's run-ahead)
+    shows the value chosen, with a note of the one held, and Left and Right
+    step from it. Before, the row showed the scale held, so a step from 9x
+    could seem to do nothing or land below the scale held. A scale chosen
+    while one is held is now taken at once: the hold is let go (it used to
+    stay, even above a scale chosen lower).
   - The general settings show the general value while a game with its own
     value runs, not the game's.
   - Play Input Recording has its place on the board (Settings, System,

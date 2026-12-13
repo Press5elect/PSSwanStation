@@ -2757,14 +2757,18 @@ void optionItems(const std::string& category, bool uncategorised, bool forGame, 
 		Item item;
 		item.label = option.name;
 		item.key = option.key;
-		// A general row shows the general value, the one it changes: the value
-		// in effect may be the running game's own, which a step of the general
-		// value would leave as it is (it looked as if Left and Right did
-		// nothing).
+		// A row shows the value it changes: a general row the general value
+		// (the value in effect may be the running game's own), a game's row
+		// its own, neither a value held for now (Adaptive Resolution under
+		// the scale chosen, frame generation's run-ahead). Showing those, a
+		// step of the value chosen left the row as it was: it looked as if
+		// Left and Right did nothing.
 		const bool ownValue = options::hasGameValue(option.key);
-		const char *set = !forGame && ownValue && !options::hasOverride(option.key) ? options::general(option.key)
-				: options::get(option.key);
+		const bool overridden = options::hasOverride(option.key);
+		const char *set = overridden ? options::get(option.key)
+				: !forGame && ownValue ? options::general(option.key) : options::own(option.key);
 		const std::string value = set != nullptr ? set : option.defaultValue;
+		const char *inEffect = options::get(option.key);
 		for (size_t i = 0; i < option.values.size(); i++)
 		{
 			item.choices.push_back(option.values[i].label);
@@ -2795,6 +2799,11 @@ void optionItems(const std::string& category, bool uncategorised, bool forGame, 
 			item.mark = 1;
 		else if (!forGame && own)
 			addNote("The running game has its own value for this (Game Settings).");
+		if (!overridden && (forGame || !own) && inEffect != nullptr && value != inEffect)
+			addNote("Held at " + options::label(option, inEffect) + " for now by " +
+					(option.key == "swanstation_GPU_ResolutionScale" ? std::string("Adaptive Resolution")
+					: option.key == "swanstation_Main_RunaheadFrameCount" ? std::string("frame generation")
+					: std::string("this title")) + "; the value chosen here is used again when it lets go.");
 		std::vector<std::string> values;
 		for (const options::Value& v : option.values)
 			values.push_back(v.value);

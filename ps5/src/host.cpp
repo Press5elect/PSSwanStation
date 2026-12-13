@@ -2316,6 +2316,7 @@ struct Adaptive
 	int scale = 0;			// held now; 0: the user's own
 	int slow = 0, good = 0;	// seconds in a row
 	int cap = 0;			// the highest that held, after a raise did not; 0: none
+	int chosen = 0;			// the scale chosen when the hold was made
 	double changedAt = 0, raisedAt = -100;
 	std::string game;
 } adaptive;
@@ -2334,6 +2335,20 @@ void adaptResolution()
 	const options::Frontend& settings = options::frontend();
 	const char *own = options::own("swanstation_GPU_ResolutionScale");
 	const int chosen = own != nullptr ? atoi(own) : 1;
+	// A scale chosen since (Settings, Quick Settings) is taken at once: the
+	// hold and its cap were made under the old one, and a hold could even be
+	// above a scale chosen lower.
+	if ((adaptive.scale != 0 || adaptive.cap != 0) && adaptive.chosen != 0 && adaptive.chosen != chosen
+			&& adaptive.game == current.path)
+	{
+		if (adaptive.scale != 0)
+			diag::mark("resolution: %dx chosen; the %dx held is let go", chosen, adaptive.scale);
+		adaptive = Adaptive();
+		adaptive.game = current.path;
+		adaptive.changedAt = now();
+		options::hold("swanstation_GPU_ResolutionScale", "");
+	}
+	adaptive.chosen = chosen;
 	if (!settings.dynamicResolution || !isRunning || !frameIsHardware || chosen <= 2 || adaptive.game != current.path)
 	{
 		if (adaptive.scale != 0 || adaptive.game != current.path)
@@ -2349,7 +2364,12 @@ void adaptResolution()
 	if (isPaused || ffOn || rewindOn || netplay::active() || now() - adaptive.changedAt < 4.0 || coreFps() <= 0)
 		return;
 	const int current = adaptive.scale != 0 ? adaptive.scale : chosen;
-	const float speed = fpsMeasured / coreFps();
+	float speed = fpsMeasured / coreFps();
+#if defined(SWANSTATION_HOST)
+	// A PC test: a game that runs at half its speed (the PC never is slow).
+	if (getenv("SWANSTATION_SLOW_TEST") != nullptr)
+		speed = 0.5f;
+#endif
 	if (speed < 0.95f)
 	{
 		adaptive.good = 0;
