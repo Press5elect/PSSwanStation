@@ -94,5 +94,23 @@ grep -h "files: \|cannot list" "$work/boot-B.log" || true
 check "a folder that cannot be listed stops the sync" "$(grep -q "could not be listed" "$work/boot-B.log" && echo 1 || echo 0)"
 check "and the card stays on this console" "$([[ -f "$cards/Card Test.mcd" ]] && echo 1 || echo 0)"
 check "and nothing goes to data/sync/removed" "$([[ -z $(find "$root" -path "*sync/removed*" -type f) ]] && echo 1 || echo 0)"
+# Two consoles, each with its own change to the card: the one changed last is
+# kept, the other beside it as .conflict-<date> on this console.
+root2="$work/root2"
+mkdir -p "$root2/data/saves"
+cp -- "$root/frontend.cfg" "$root2/"
+SWANSTATION_ROOT="$root2" SWANSTATION_FRAMES=30 timeout 60 "$src/build-host/swanstation" >/dev/null 2>&1 || true
+printf 'user = guest\npassword = \nfiles = 127.0.0.1/test/B\n' > "$root2/network.cfg"
+SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root2" SWANSTATION_FRAMES=600 timeout 120 "$src/build-host/swanstation" >/dev/null 2>&1 || true
+head -c 131072 /dev/urandom > "$root2/data/saves/Card Test.mcd"
+touch -d '-1 hour' "$root2/data/saves/Card Test.mcd"
+SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root2" SWANSTATION_FRAMES=600 timeout 120 "$src/build-host/swanstation" >/dev/null 2>&1 || true
+head -c 131072 /dev/urandom > "$cards/Card Test.mcd"
+start B
+grep -h "files: " "$work/boot-B.log" || true
+check "a card changed on both: this console's, changed last, is on the share" \
+    "$(cmp -s "$cards/Card Test.mcd" "$work/share/B/memory cards/Card Test.mcd" && echo 1 || echo 0)"
+check "and the other console's is kept beside it here" \
+    "$(ls "$cards" | grep -q '^Card Test.mcd.conflict-' && cmp -s "$root2/data/saves/Card Test.mcd" "$cards"/Card\ Test.mcd.conflict-* && echo 1 || echo 0)"
 [[ $fail == 0 ]] && echo "sync-place: passed"
 exit $fail

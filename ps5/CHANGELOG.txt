@@ -40,6 +40,11 @@ Build 30 (not yet released)
     stops the sync instead of being taken for an empty one, which also
     sent every card not changed since to data/sync/removed. A folder not
     there yet is still an empty one.
+  - A card changed both here and on the share is sent only once the share's
+    copy is kept beside it on this console; when that copy cannot be read
+    or kept, the sync stops and the share's stays (it used to be replaced
+    all the same). The same the other way: this console's copy is kept
+    before the share's is brought.
   - A file on an SMB or NFS share whose name is empty, "." or "..", or has
     a slash or a control character, is left out of the share's listing
     instead of being read under a different name.

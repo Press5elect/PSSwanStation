@@ -653,18 +653,38 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 				copying(rel, onShare->second);
 				if (localTime >= remoteTime)
 				{
+					// The other copy is kept first: when it cannot be, the
+					// share's stays as it is (a push would lose it).
 					std::vector<uint8_t> theirs;
-					if (store.read(remote + "/" + rel, theirs))
-						writeFile(aside, theirs.data(), theirs.size());
-					ok = push();
+					if (!store.read(remote + "/" + rel, theirs))
+					{
+						report.failed = true;
+						report.error = rel + " could not be read from " + store.name() + " to keep it beside this one";
+						ok = false;
+					}
+					else if (!writeFile(aside, theirs.data(), theirs.size()))
+					{
+						report.failed = true;
+						report.error = aside + " could not be written";
+						ok = false;
+					}
+					else
+						ok = push();
 				}
 				else
 				{
-					rename((local + rel).c_str(), aside.c_str());
-					ok = pull();
+					if (rename((local + rel).c_str(), aside.c_str()) != 0)
+					{
+						report.failed = true;
+						report.error = local + rel + " could not be kept beside the share's copy";
+						ok = false;
+					}
+					else if (!(ok = pull()))
+						rename(aside.c_str(), (local + rel).c_str());	// this one stays in use
 				}
-				diag::mark("files: %s changed here and on the share: the newer kept, the other as %s", rel.c_str(),
-						aside.c_str());
+				if (ok)
+					diag::mark("files: %s changed here and on the share: the newer kept, the other as %s", rel.c_str(),
+							aside.c_str());
 			}
 		}
 		else if (!lh.empty())
