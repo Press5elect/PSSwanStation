@@ -1,6 +1,6 @@
 /*
 	PSSwanStation - the Sinden Lightgun's camera pictures in MJPEG, decoded to
-	brightness with FFmpeg's MJPEG decoder (libavcodec 9.0.2,
+	brightness with FFmpeg's MJPEG decoder (libavcodec 9.0.3,
 	LGPL-2.1-or-later, built by ps5/tools/build-ffmpeg.sh).
 
 	SPDX-FileCopyrightText: 2026 Press5elect

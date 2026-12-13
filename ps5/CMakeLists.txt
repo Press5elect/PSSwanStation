@@ -117,7 +117,7 @@ target_compile_options(smb2 PRIVATE -w)
 # the console's own client cannot be used (after the sandbox elevator). Its
 # library/ as it is, with src/mbedtls_config_fe.h over the default
 # configuration.
-set(MBEDTLS_DIR "${ROOT}/../deps-src/mbedtls-3.6.7" CACHE PATH "mbedTLS 3.6.7")
+set(MBEDTLS_DIR "${ROOT}/../deps-src/mbedtls-3.6.8" CACHE PATH "mbedTLS 3.6.8")
 file(GLOB MBEDTLS_SOURCES "${MBEDTLS_DIR}/library/*.c")
 add_library(mbedtls_fe STATIC ${MBEDTLS_SOURCES})
 target_include_directories(mbedtls_fe PUBLIC "${MBEDTLS_DIR}/include" PRIVATE "${MBEDTLS_DIR}/library")
@@ -186,7 +186,7 @@ target_include_directories(rcheevos PUBLIC "${RCHEEVOS_DIR}/include")
 # glslang: a shader preset brought in from a USB drive is compiled on the
 # console (src/slangimport.cpp). Its library alone: GLSL to SPIR-V, no HLSL,
 # no optimiser, no programs.
-set(GLSLANG_DIR "${ROOT}/../deps-src/glslang" CACHE PATH "glslang (16.6.0)")
+set(GLSLANG_DIR "${ROOT}/../deps-src/glslang" CACHE PATH "glslang (16.7.0)")
 set(ENABLE_GLSLANG_BINARIES OFF CACHE BOOL "" FORCE)
 set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
 set(ENABLE_OPT OFF CACHE BOOL "" FORCE)

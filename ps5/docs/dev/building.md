@@ -24,9 +24,9 @@ deps-src/            the libraries below
 | libsmb2 | `161b89e` | sahlberg/libsmb2 master |
 | libnfs | `3043455` | sahlberg/libnfs master (2026-12-10) |
 | rcheevos | `v12.5.0` | RetroAchievements/rcheevos |
-| glslang | `16.6.0` | KhronosGroup/glslang (the in-title compiler for shader presets) |
-| mbedTLS | `v3.6.7`, folder `mbedtls-3.6.7`, with submodules | Mbed-TLS/mbedtls (3.6 LTS; 4.x changes the API) |
-| FFmpeg | `n9.0.2`, folder `ffmpeg-n9.0.2` | github.com/FFmpeg/FFmpeg |
+| glslang | `16.7.0` | KhronosGroup/glslang (the in-title compiler for shader presets) |
+| mbedTLS | `v3.6.8`, folder `mbedtls-3.6.8`, with submodules | Mbed-TLS/mbedtls (3.6 LTS; 4.x changes the API) |
+| FFmpeg | `n9.0.3`, folder `ffmpeg-n9.0.3` | github.com/FFmpeg/FFmpeg |
 | slang-shaders | master | libretro/slang-shaders (crt-guest-advanced) |
 | libretro-database | master, sparse: `metadat/developer metadat/redump "cht/Sony - PlayStation"` (cone mode keeps `metadat/`'s own files, where the PS1 details list is since 2026-11-07) | libretro/libretro-database |
 

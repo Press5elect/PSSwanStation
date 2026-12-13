@@ -57,6 +57,12 @@ Build 30
     from the server refused, an absolute symbolic link followed from the
     share's root, a path too long for one request walked in parts, and
     other fixes; its own tests pass on the PC.
+  - mbedTLS (the title's own HTTPS: updates, covers, RetroAchievements,
+    cloud saves) at 3.6.8, the 3.6 line's security release: among its
+    fixes, a TLS 1.2 server answer carrying TLS 1.3's version is refused
+    instead of letting the server skip part of the handshake. FFmpeg (ES-DE
+    themes' videos, the Sinden Lightgun's camera) at 9.0.3 and glslang
+    (shader presets from a USB drive) at 16.7.0, their newest releases.
   - Frame generation (PSSwanStation's own method): the still guard from
     OGBox (PSGopher's). Where the two frames differ by 6/255 or less around
     a pixel and the movement found is two pixels or less, the made picture

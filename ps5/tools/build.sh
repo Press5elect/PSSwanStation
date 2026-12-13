@@ -17,10 +17,10 @@
 #                     revision below (default: ../PS5_VKHomebrewUI)
 #   LIBSMB2_DIR       libsmb2 (default: ../deps-src/libsmb2)
 #   RCHEEVOS_DIR      rcheevos v12 (default: ../deps-src/rcheevos)
-#   GLSLANG_DIR       glslang 16.6.0 (default: ../deps-src/glslang)
-#   MBEDTLS_DIR       mbedTLS 3.6.7 (default: ../deps-src/mbedtls-3.6.7), the
+#   GLSLANG_DIR       glslang 16.7.0 (default: ../deps-src/glslang)
+#   MBEDTLS_DIR       mbedTLS 3.6.8 (default: ../deps-src/mbedtls-3.6.8), the
 #                     TLS of the title's own HTTPS client
-#   FFMPEG_DIR        FFmpeg n9.0.2 (default: ../deps-src/ffmpeg-n9.0.2), whose
+#   FFMPEG_DIR        FFmpeg n9.0.3 (default: ../deps-src/ffmpeg-n9.0.3), whose
 #                     decoders play ES-DE themes' videos (tools/build-ffmpeg.sh)
 # and, optionally:
 #   CHTDB_DIR         a folder holding cheats.zip and patches.zip from the
@@ -228,7 +228,7 @@ cp -- "$ps5/licenses/"* "$app/licenses/"
     echo "slang-shaders: $(git -C "$slang" rev-parse HEAD 2>/dev/null || echo unknown)"
     echo "rcheevos:    $(git -C "$rcheevos" describe --tags --always 2>/dev/null || echo unknown)"
     echo "glslang:     $(git -C "${GLSLANG_DIR:-$src/../deps-src/glslang}" describe --tags --always 2>/dev/null || echo unknown)"
-    echo "mbedTLS:     $(git -C "${MBEDTLS_DIR:-$src/../deps-src/mbedtls-3.6.7}" describe --tags --always 2>/dev/null || echo unknown)"
+    echo "mbedTLS:     $(git -C "${MBEDTLS_DIR:-$src/../deps-src/mbedtls-3.6.8}" describe --tags --always 2>/dev/null || echo unknown)"
     echo "sandbox-elevator.elf sha256: $(sha256sum "$app/sandbox-elevator.elf" | cut -d' ' -f1)"
     echo "notify-relay.elf sha256: $(sha256sum "$app/notify-relay.elf" | cut -d' ' -f1)"
     echo "eboot.bin sha256: $(sha256sum "$app/eboot.bin" | cut -d' ' -f1)"
@@ -236,8 +236,8 @@ cp -- "$ps5/licenses/"* "$app/licenses/"
 # Every part as data, with the revision it was built from.
 python3 "$ps5/tools/stage-notices.py" "$app" "$src" "$vk" "$PS5_PAYLOAD_SDK" "$hui" "$libsmb2" "$rcheevos" "-" \
     "${LIBRETRO_DATABASE_DIR:-$src/../deps-src/libretro-database}" "${LIBNFS_DIR:-$src/../deps-src/libnfs}" "$slang" \
-    "${GLSLANG_DIR:-$src/../deps-src/glslang}" "${MBEDTLS_DIR:-$src/../deps-src/mbedtls-3.6.7}" \
-    "${FFMPEG_DIR:-$src/../deps-src/ffmpeg-n9.0.2}"
+    "${GLSLANG_DIR:-$src/../deps-src/glslang}" "${MBEDTLS_DIR:-$src/../deps-src/mbedtls-3.6.8}" \
+    "${FFMPEG_DIR:-$src/../deps-src/ffmpeg-n9.0.3}"
 # Everything is readable and writable over FTP; the program's own files as the
 # console wants a title's (and as the updater leaves them).
 find "$app" -type d -exec chmod 0777 {} +

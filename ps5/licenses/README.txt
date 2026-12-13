@@ -54,7 +54,7 @@ libsmb2                      LGPL-2.1         LGPL-2.1.txt             github.co
 libnfs                       LGPL-2.1;        LGPL-2.1.txt,            github.com/sahlberg/libnfs
                              protocol files   BSD-2-Clause.txt
                              BSD-2-Clause
-FFmpeg 9.0.2 (ES-DE themes' LGPL-2.1         LGPL-2.1.txt             github.com/FFmpeg/FFmpeg at n9.0.2: libavformat
+FFmpeg 9.0.3 (ES-DE themes' LGPL-2.1         LGPL-2.1.txt             github.com/FFmpeg/FFmpeg at n9.0.3: libavformat
 videos, the Sinden                                                     (the MP4 demuxer), libavcodec (the H.264, AAC
 Lightgun's camera):                                                    and MP3 decoders and their parsers, and the
 libavformat, libavcodec,                                               MJPEG decoder) and libavutil, unmodified,
@@ -80,7 +80,7 @@ libretro-common              MIT              MIT.txt                  github.co
 Vulkan headers               Apache-2.0       Apache-2.0.txt           github.com/KhronosGroup/Vulkan-Headers
                                                                        v1.4.360 (dep/vulkan-loader/include)
 rcheevos (RetroAchievements) MIT              rcheevos-LICENSE.txt     github.com/RetroAchievements/rcheevos
-glslang (compiles the shader BSD-3-Clause,    glslang-LICENSE.txt      github.com/KhronosGroup/glslang 16.6.0:
+glslang (compiles the shader BSD-3-Clause,    glslang-LICENSE.txt      github.com/KhronosGroup/glslang 16.7.0:
 presets brought in from USB) parts BSD-2,                              the library alone (no HLSL, no optimiser)
                              MIT, Apache-2.0,
                              GPL-3.0+Bison
@@ -108,7 +108,7 @@ generation): Mihawk's                                                  (Mihawk):
 trained network                                                        compute shaders and network.fgw
                                                                        (ps5/third_party/mihawkgen); the weights hold
                                                                        no image, clip or game
-mbedTLS 3.6.7 (HTTPS after   Apache-2.0       Apache-2.0.txt           github.com/Mbed-TLS/mbedtls at mbedtls-3.6.7
+mbedTLS 3.6.8 (HTTPS after   Apache-2.0       Apache-2.0.txt           github.com/Mbed-TLS/mbedtls at mbedtls-3.6.8
 the sandbox elevator)                                                  (The Mbed TLS Contributors): library/
                                                                        unmodified, configured by
                                                                        ps5/src/mbedtls_config_fe.h; the client

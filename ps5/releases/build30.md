@@ -13,6 +13,7 @@
 
 - **The graphics driver** takes Mesa main of 20 November 2026 and 20 later upstream fixes, as OGBox carries them.
 - **Frame generation**: a still, dithered picture no longer shimmers (the still guard, from OGBox). Real movement is drawn as before.
+- **Secure downloads** use mbedTLS 3.6.8, its security release (among its fixes, a server can no longer have part of the TLS handshake skipped). FFmpeg 9.0.3 and glslang 16.7.0, their newest releases.
 - **NFS shares**: libnfs of 10 December 2026, with its fixes for empty file handles, absolute links and long paths.
 - **Sinden Lightgun**: the pump is the GunCon's reload (a shot off the screen), and the gun's front buttons are the GunCon's A and B.
 
@@ -65,5 +66,5 @@ PS5_PayloadSDK | `3345cde` (upstream's v0.45)
 PS5_VKHomebrewUI | `2188642afbcc` with `ps5/patches/PS5_VKHomebrewUI`: `b05fe83e74f4`
 libsmb2 | `161b89e`
 libnfs | `3043455`
-FFmpeg | n9.0.2
-mbedTLS | v3.6.7
+FFmpeg | n9.0.3
+mbedTLS | v3.6.8

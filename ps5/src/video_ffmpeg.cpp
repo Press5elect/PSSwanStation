@@ -6,7 +6,7 @@
 	SPDX-FileCopyrightText: 2026 Press5elect
 	SPDX-License-Identifier: GPL-3.0-or-later
 
-	FFmpeg (libavformat, libavcodec, libavutil 9.0.2, LGPL-2.1-or-later) is
+	FFmpeg (libavformat, libavcodec, libavutil 9.0.3, LGPL-2.1-or-later) is
 	built by ps5/tools/build-ffmpeg.sh with only the MP4 demuxer, the H.264,
 	AAC and MP3 decoders and their parsers. The console has a player of its
 	own (libSceAvPlayer) but refuses it to a title like this one, so the

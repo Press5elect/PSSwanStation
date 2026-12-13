@@ -24,6 +24,7 @@ This fork is SwanStation with a PS5 frontend of its own in [`ps5/`](ps5/): a nat
 
 - **The graphics driver** takes Mesa main of 20 November 2026 and 20 later upstream fixes, as OGBox carries them.
 - **Frame generation**: a still, dithered picture no longer shimmers (the still guard, from OGBox). Real movement is drawn as before.
+- **Secure downloads** use mbedTLS 3.6.8, its security release (among its fixes, a server can no longer have part of the TLS handshake skipped). FFmpeg 9.0.3 and glslang 16.7.0, their newest releases.
 - **NFS shares**: libnfs of 10 December 2026, with its fixes for empty file handles, absolute links and long paths.
 - **Sinden Lightgun**: the pump is the GunCon's reload (a shot off the screen), and the gun's front buttons are the GunCon's A and B.
 

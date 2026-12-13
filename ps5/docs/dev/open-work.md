@@ -180,9 +180,7 @@ After build 28 (not in a test build yet):
 
 Offered to the owner and not asked for, or found in OGBox and not ported:
 
-- Newer dependencies found while preparing build 30, left for the build after it (2026-12-13):
-  mbedTLS v3.6.8 (TLS client fixes, among them a TLS 1.2 ServerHello carrying 1.3's version),
-  FFmpeg n9.0.3, glslang 16.7.0, and libsmb2 `3284118` (82 commits). That libsmb2 refuses
+- libsmb2 `3284118` (82 commits after our `161b89e`; found 2026-12-13) refuses
   SMB authentication without a system random source, and none of its sources is chosen by
   `ps5/smb/config.h`: taking it needs a source of ours (`smb2_set_random_provider()` or the
   console's random service) and a console test of a share.
@@ -258,4 +256,4 @@ a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
 
 - The pushed history of `ps5-port` (69 commits up to build 26) still carries `Claude-Session:`
   trailers. Removing them means rewriting published commits and a force-push: only on his word.
-- mbedTLS is on 3.6.7 (the 3.6 LTS line); 4.x exists and has not been tried.
+- mbedTLS is on 3.6.8 (the 3.6 LTS line); 4.x exists and has not been tried.

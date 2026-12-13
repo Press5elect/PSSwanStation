@@ -76,8 +76,8 @@ LOCAL = {
     "libretro-cheats": ("LIBRETRO_DATABASE_DIR", SRC.parent / "deps-src/libretro-database"),
     "libnfs": ("LIBNFS_DIR", SRC.parent / "deps-src/libnfs"),
     "glslang": ("GLSLANG_DIR", SRC.parent / "deps-src/glslang"),
-    "mbedtls": ("MBEDTLS_DIR", SRC.parent / "deps-src/mbedtls-3.6.7"),
-    "ffmpeg": ("FFMPEG_DIR", SRC.parent / "deps-src/ffmpeg-n9.0.2"),
+    "mbedtls": ("MBEDTLS_DIR", SRC.parent / "deps-src/mbedtls-3.6.8"),
+    "ffmpeg": ("FFMPEG_DIR", SRC.parent / "deps-src/ffmpeg-n9.0.3"),
     "slang-shaders": ("SLANG_SHADERS_DIR", SRC.parent / "deps-src/slang-shaders"),
 }
 # Folders of the title that are the user's: a release has them empty.
