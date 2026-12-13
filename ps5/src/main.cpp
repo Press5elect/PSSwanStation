@@ -288,6 +288,9 @@ int main(int argc, char **argv)
 		setup.build = BuildNumber;
 		setup.titleId = TitleId;
 		setup.latestUrl = ReleasesUrl;
+		// Where "Skip this build" is remembered: the data folder, beside the
+		// title's other lists (build 30).
+		setup.skipFile = rootDir + "data/update-skipped.txt";
 #if defined(SWANSTATION_HOST)
 		if (const char *url = getenv("SWANSTATION_UPDATE_URL"))
 			setup.latestUrl = url;

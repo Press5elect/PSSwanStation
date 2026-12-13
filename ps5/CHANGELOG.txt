@@ -25,6 +25,22 @@ Build 30 (not yet released)
     loader (notify-relay.elf); without either, the title's own notice as
     before. From Crux2 (Crux2 by Press5elect), whose approach is Porpoise's
     and PS5SX2's. Not yet tried on a console.
+  - Updates keep the build they replace, and can go back to it (after
+    OGBox's, OGBox by Press5elect; the idea after ProsperoEden): after an
+    update the old program files are kept in the title's folder
+    (.previous), with their sizes and checksums, unless the drive would be
+    left with less than 256 MB free; they make way when a download needs
+    the room. While the build that update put in runs, Triangle on the
+    Update page ("Go back to build N") checks them and puts them back with
+    the same journal as an update, taking away the files the update added,
+    and PSSwanStation closes. A kept copy that is not whole is not offered;
+    one whose checksums are wrong is refused and removed, the title
+    untouched. Not yet tried on a console.
+  - Skip this build (Square on the Update page, where a newer build is
+    offered with its notes): remembered in data/update-skipped.txt; the
+    library's header and the menu no longer say that build is out, the
+    Update page still offers it, and a newer build is shown again. Not yet
+    tried on a console.
   Changed
   - Frame generation (PSSwanStation's own method): the still guard from
     OGBox (PSGopher's). Where the two frames differ by 6/255 or less around

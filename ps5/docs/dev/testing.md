@@ -64,7 +64,7 @@ Each folder has a `run.sh`; most build a small test program against the front en
 | `touch` | Which half of the touch pad a click is on (`src/touch_click.h`, after Crux2): a resting thumb, a newer finger listed first, a click before its finger, the middle, ids reused |
 | `tls` | The title's own HTTPS client (`src/tls_client.cpp`) |
 | `tuning` | The console tuning (`src/tuning.h`) |
-| `update` | The updater alone against a local stand-in for GitHub's releases (`run.sh plain`) |
+| `update` | The updater alone against a local stand-in for GitHub's releases (`run.sh plain`); also the build kept after an install (`.previous`: not for the same build or too little room, removed for a download's room), going back end to end, a going back cut at every step and in its undo, failed renames, kept copies incomplete or damaged refused, a going back refused while an install's journal is there, and Skip this build. About a minute for all three builds |
 
 Switches for a run by hand:
 

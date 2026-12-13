@@ -40,6 +40,33 @@
 	                  (those end in '/')
 	    journal       the plan again: present from the first rename to the last
 	    backup/       the old files while the journal is there
+	  and, while goBack() puts a kept build back (build 30):
+	    rollback      written first: the stage is .previous/files/, and an undo
+	                  returns it there (returnKept())
+	    remove        the files the update being undone had added, which the
+	                  going back takes away (into backup/, so that an undo can
+	                  put them back)
+	    folders       the folders that update had made, removed when empty
+
+	The build before, kept (build 30; after OGBox (OGBox by Press5elect)
+	4bd791d, 7f8268c, 4564298; the keeping idea after ProsperoEden, which keeps
+	the version its self-update replaces). <title folder>/.previous/ holds,
+	while it exists:
+	    files/        the old files an install replaced, at their paths (they
+	                  were .update/backup/)
+	    manifest      written last, once files/ is whole: "PSSwanStation kept
+	                  build 1", then "build 29", "installed 30" (the build the
+	                  update put in: the copy is offered only while that one
+	                  runs, not after a build copied in by hand), a "file
+	                  <SHA-256> <bytes> <path>" line for each of files/ and an
+	                  "added <path>" line for each file and folder (ending in
+	                  '/') the install added, which a going back takes away
+	Not kept for an install of the build that runs (Install again: the one kept
+	before stays), nor when the drive would be left with less than 256 MB
+	free; removed first when a download or its unpacking needs the room.
+	Without its manifest, or with a file missing or not of its size, it is not
+	offered; one whose digests do not match is refused when it is to be put
+	back, and removed, the title untouched.
 */
 #include "update.h"
 #include "tuning.h"
@@ -60,6 +87,7 @@
 #include <mutex>
 #include <set>
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -81,6 +109,10 @@ constexpr int MaxTreeDepth = 32;
 // The console writes large blocks many times faster than small ones.
 constexpr size_t WriteBlock = 1u << 20;
 constexpr unsigned AnswerSeconds = 20;
+// Room left over on the drive after a download or its unpacking, and what the
+// drive must still have with the build before kept (build 30).
+constexpr uint64_t FreeMargin = 32ull << 20;
+constexpr uint64_t KeepMargin = 256ull << 20;
 
 // The program's files: these folders whole, and these files of the title's
 // folder itself. Nothing else is unpacked, replaced or put back.
@@ -109,6 +141,10 @@ Status current;
 Setup setup;
 Release found;
 bool initialised;
+// The build kept from before the last update (refreshKept()), copied into
+// status()'s answer.
+int keptBuild;
+uint64_t keptBytes;
 
 // callMutex: one of init(), check(), download(), install() and recover() at a
 // time. A state in which the worker runs (Checking, Downloading, Verifying) is
@@ -791,6 +827,14 @@ void runCheck(const Setup& use)
 	{
 		status.notes = plainText(page.string("body"));
 		status.state = State::Available;
+		// Skipped (skip()): this build only; a newer one is offered again.
+		std::vector<uint8_t> skipped;
+		if (!use.skipFile.empty() && isRegularFile(use.skipFile) && readFile(use.skipFile, skipped) && skipped.size() < 256)
+		{
+			status.skipped = buildNumberIn(std::string(skipped.begin(), skipped.end())) == release.build;
+			if (status.skipped)
+				diag::mark("update: build %d was skipped by the user", release.build);
+		}
 		diag::mark("update: build %d is available (%s, %llu bytes%s)", release.build, release.zipName.c_str(),
 				(unsigned long long)release.zipSize,
 				release.checksumUrl.empty() && release.digest.empty() ? "" : ", with a checksum");
@@ -1008,6 +1052,217 @@ bool alreadyInstalled(const std::string& place, const Entry& entry)
 	return read == entry.size && (uint32_t)crc == entry.crc;
 }
 
+// ---------------------------------------------------------- the build kept
+
+// The bytes free on the folder's drive, -1 when not known.
+int64_t freeBytes(const Setup& use, const std::string& folder)
+{
+	if (use.freeBytes)
+		return use.freeBytes(folder);
+	struct statvfs vfs;
+	if (statvfs(folder.c_str(), &vfs) != 0)
+		return -1;
+	const unsigned long long bytes = (unsigned long long)vfs.f_bavail * vfs.f_frsize;
+	return bytes > (unsigned long long)INT64_MAX ? INT64_MAX : (int64_t)bytes;
+}
+
+struct KeptFile
+{
+	std::string path, hash;
+	uint64_t size = 0;
+};
+
+struct Kept
+{
+	int build = 0, installed = 0;
+	std::vector<KeptFile> files;
+	std::vector<std::string> added;
+	uint64_t bytes = 0;
+};
+
+constexpr const char *KeptHeader = "PSSwanStation kept build 1";
+
+bool startsWith(const std::string& text, const char *start)
+{
+	return text.compare(0, strlen(start), start) == 0;
+}
+
+// A build number written by this file: digits only, more than 0.
+int numberOf(const std::string& text)
+{
+	if (text.empty() || text.size() > 9 || text.find_first_not_of("0123456789") != std::string::npos)
+		return 0;
+	return atoi(text.c_str());
+}
+
+// The kept build's manifest, and each of its files at its size (and, with
+// `digests`, with its SHA-256). Empty when it can be put back, else why not.
+std::string readKept(const std::string& appDir, Kept& kept, bool digests)
+{
+	kept = Kept();
+	const std::string dir = appDir + ".previous/";
+	std::vector<std::string> lines;
+	if (!readLines(dir + "manifest", lines))
+		return "No earlier build is kept.";
+	const std::string damaged = "The kept build's list of files is damaged.";
+	if (lines.empty() || lines[0] != KeptHeader)
+		return damaged;
+	std::set<std::string> paths;
+	for (size_t i = 1; i < lines.size(); i++)
+	{
+		const std::string& line = lines[i];
+		if (startsWith(line, "build "))
+			kept.build = numberOf(line.substr(6));
+		else if (startsWith(line, "installed "))
+			kept.installed = numberOf(line.substr(10));
+		else if (startsWith(line, "added "))
+		{
+			const std::string path = line.substr(6);
+			const bool folder = !path.empty() && path.back() == '/';
+			if (pathFault(path, folder) != nullptr || !isManaged(folder ? path + "x" : path))
+				return damaged;
+			kept.added.push_back(path);
+		}
+		else if (startsWith(line, "file ") && line.size() > 5 + 64 + 3 && line[69] == ' '
+				&& line.find_first_not_of("0123456789abcdef", 5) >= 69)
+		{
+			KeptFile file;
+			file.hash = line.substr(5, 64);
+			const size_t space = line.find(' ', 70);
+			if (space == std::string::npos || space == 70 || space - 70 > 15)
+				return damaged;
+			const std::string digits = line.substr(70, space - 70);
+			if (digits.find_first_not_of("0123456789") != std::string::npos)
+				return damaged;
+			file.size = strtoull(digits.c_str(), nullptr, 10);
+			file.path = line.substr(space + 1);
+			if (!isSafeRelative(file.path) || !isManaged(file.path) || !paths.insert(file.path).second)
+				return damaged;
+			kept.bytes += file.size;
+			kept.files.push_back(std::move(file));
+		}
+		else
+			return damaged;
+	}
+	if (kept.build <= 0 || kept.installed <= 0 || kept.files.empty())
+		return damaged;
+	for (const KeptFile& file : kept.files)
+	{
+		struct stat st;
+		const std::string path = dir + "files/" + file.path;
+		if (!lookAt(path, st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != file.size)
+			return format("The kept copy of build %d is incomplete (%s).", kept.build, file.path.c_str());
+		std::string hash;
+		if (digests && (!hashFile(path, hash) || hash != file.hash))
+			return format("The kept copy of build %d is damaged (%s).", kept.build, file.path.c_str());
+	}
+	return "";
+}
+
+// What status() says of the kept build: one that is whole, kept by the update
+// to the build that runs (after OGBox 7f8268c).
+void refreshKept(const Setup& use)
+{
+	Kept kept;
+	const bool usable = readKept(use.appDir, kept, false).empty() && kept.installed == use.build;
+	std::lock_guard<std::mutex> lock(stateMutex);
+	keptBuild = usable ? kept.build : 0;
+	keptBytes = usable ? kept.bytes : 0;
+}
+
+// The bytes free for a step that needs `needed`. When they are too few and a
+// build is kept from before, it is removed first to make room: the next
+// install would replace it anyway.
+void makeRoom(const Setup& use, uint64_t needed)
+{
+	const int64_t free = freeBytes(use, use.appDir);
+	if (free < 0 || (uint64_t)free >= needed || !pathExists(use.appDir + ".previous"))
+		return;
+	diag::mark("update: the build kept from before is removed to make room (%lld MiB free, %llu MiB needed)",
+			(long long)(free >> 20), (unsigned long long)(needed >> 20));
+	removeTree(use.appDir + ".previous");
+	refreshKept(use);
+}
+
+// After an install, once its journal is gone: the old files of .update/backup/
+// kept as the build before, in place of the one kept before. Not for an
+// install of the build that runs (Install again: the one kept before stays),
+// nor when the drive would be left with less than KeepMargin free; then
+// backup/ goes with the rest of .update/.
+void keepPrevious(const Setup& use, int installed, const std::vector<std::string>& plan,
+		const std::vector<std::string>& added)
+{
+	const std::string dir = use.appDir + ".update/";
+	const std::string keptDir = use.appDir + ".previous/";
+	if (installed == use.build)
+	{
+		diag::mark("update: build %d was put in place again: the build kept before stays", installed);
+		return;
+	}
+	// A copy kept by an earlier update is of no use from here on.
+	removeTree(keptDir);
+	std::string manifest = format("%s\nbuild %d\ninstalled %d\n", KeptHeader, use.build, installed);
+	uint64_t bytes = 0;
+	size_t files = 0;
+	for (const std::string& path : plan)
+	{
+		struct stat st;
+		const std::string old = dir + "backup/" + path;
+		if (!lookAt(old, st) || !S_ISREG(st.st_mode))
+			continue;
+		std::string hash;
+		if (!hashFile(old, hash))
+		{
+			diag::mark("update: the build before is not kept: %s cannot be read", path.c_str());
+			return;
+		}
+		manifest += format("file %s %llu %s\n", hash.c_str(), (unsigned long long)st.st_size, path.c_str());
+		bytes += (uint64_t)st.st_size;
+		files++;
+	}
+	for (const std::string& path : added)
+		manifest += "added " + path + "\n";
+	if (use.build <= 0 || files == 0)
+	{
+		diag::mark("update: the build before is not kept (%s)", use.build <= 0 ? "its number is not known"
+				: "no file was replaced");
+		return;
+	}
+	const int64_t free = freeBytes(use, use.appDir);
+	if (free >= 0 && (uint64_t)free < KeepMargin)
+	{
+		diag::mark("update: the build before is not kept: %lld MiB free, %llu MiB wanted beside it",
+				(long long)(free >> 20), (unsigned long long)(KeepMargin >> 20));
+		return;
+	}
+	// The manifest is written only once files/ is whole.
+	makeDir(use.appDir + ".previous");
+	if (rename((dir + "backup").c_str(), (keptDir + "files").c_str()) != 0 || pathExists(dir + "backup")
+			|| !dirExists(keptDir + "files") || !writeDurable(keptDir + "manifest", manifest))
+	{
+		diag::mark("update: the build before could not be kept (errno %d)", errno);
+		removeTree(keptDir);
+		return;
+	}
+	syncDir(keptDir);
+	diag::mark("update: build %d is kept in .previous (%zu files, %llu KiB): the Update page can go back to it",
+			use.build, files, (unsigned long long)(bytes >> 10));
+}
+
+// An undone going back: its stage (the kept files, those it put in place
+// returned to it) goes back to .previous/files/, so that the kept copy is not
+// lost by a going back that did not happen.
+void returnKept(const std::string& appDir)
+{
+	const std::string dir = appDir + ".update/";
+	const std::string files = appDir + ".previous/files";
+	if (!pathExists(dir + "rollback") || !dirExists(dir + "stage") || pathExists(files)
+			|| !isRegularFile(appDir + ".previous/manifest"))
+		return;
+	if (rename((dir + "stage").c_str(), files.c_str()) == 0)
+		syncDir(appDir + ".previous");
+}
+
 // --------------------------------------------------------------- download
 
 enum class Outcome { Done, Stopped, Failed };
@@ -1107,6 +1362,12 @@ Outcome verifyAndUnpack(const Setup& use, const Release& release, const std::str
 	}
 	if (error.empty())
 	{
+		// Room for what is unpacked (at most all of it): the build kept from
+		// before goes first when there is too little.
+		uint64_t unpacked = 0;
+		for (const Entry& file : files)
+			unpacked += file.size;
+		makeRoom(use, unpacked + FreeMargin);
 		std::string plan;
 		size_t same = 0;
 		uint64_t sameBytes = 0;
@@ -1176,8 +1437,13 @@ void runDownload(const Setup& use, const Release& release)
 			return;
 		}
 	}
+	// A going back cut off before its journal: its stage returns to
+	// .previous/files/ first (recover() at the start has done so already).
+	returnKept(use.appDir);
 	removeTree(dir);
 	makeDir(dir);
+	if (release.hasSize)
+		makeRoom(use, release.zipSize + FreeMargin);
 	Outcome outcome = Outcome::Failed;
 	std::string error;
 	if (!dirExists(dir))
@@ -1278,6 +1544,10 @@ constexpr int testNumber(const char *)
 // A file is taken out of the title's folder only when .update/new says the
 // install added it. One with no backup that is not in that list is left
 // where it is, whatever else is missing from .update/.
+//
+// A going back (build 30) also takes files away (.update/remove: those the
+// update it undoes had added); they come back from backup/. Its stage is the
+// kept build's, and goes back to .previous/files/ (returnKept()).
 bool undo(const std::string& appDir, bool& hadJournal, int& restored)
 {
 	const std::string dir = appDir + ".update/";
@@ -1286,6 +1556,7 @@ bool undo(const std::string& appDir, bool& hadJournal, int& restored)
 	restored = 0;
 	if (!hadJournal)
 	{
+		returnKept(appDir);
 		removeTree(dir);
 		return true;
 	}
@@ -1301,6 +1572,9 @@ bool undo(const std::string& appDir, bool& hadJournal, int& restored)
 	std::vector<std::string> added;
 	readLines(dir + "new", added);
 	const std::set<std::string> fresh(added.begin(), added.end());
+	std::vector<std::string> taken;
+	readLines(dir + "remove", taken);
+	const std::set<std::string> gone(taken.begin(), taken.end());
 	bool complete = true;
 	std::set<std::string> folders;
 	for (size_t i = paths.size(); i-- > 0;)
@@ -1311,6 +1585,25 @@ bool undo(const std::string& appDir, bool& hadJournal, int& restored)
 		const std::string place = appDir + path;
 		const std::string staged = dir + "stage/" + path;
 		const std::string backup = dir + "backup/" + path;
+		if (gone.count(path) != 0)
+		{
+			// A file the going back took away: back from backup/ when it went
+			// there.
+			if (pathExists(backup))
+			{
+				if (cut())
+					return false;
+				if (rename(backup.c_str(), place.c_str()) == 0)
+					restored++;
+				else
+				{
+					diag::mark("update: %s could not be put back (errno %d)", path.c_str(), errno);
+					complete = false;
+				}
+			}
+			folders.insert(parentOf(place));
+			continue;
+		}
 		const bool installed = !pathExists(staged) && pathExists(place);
 		if (pathExists(backup))
 		{
@@ -1357,6 +1650,7 @@ bool undo(const std::string& appDir, bool& hadJournal, int& restored)
 		syncDir(folder);
 	unlink(journal.c_str());
 	syncDir(dir);
+	returnKept(appDir);
 	removeTree(dir);
 	return true;
 }
@@ -1398,12 +1692,17 @@ void init(const Setup& given)
 	stopRequested = true;
 	worker.join();
 	stopRequested = false;
-	std::lock_guard<std::mutex> lock(stateMutex);
-	setup = given;
-	setup.appDir = withSlash(setup.appDir);
-	found = Release();
-	current = Status();
-	initialised = true;
+	Setup use;
+	{
+		std::lock_guard<std::mutex> lock(stateMutex);
+		setup = given;
+		setup.appDir = withSlash(setup.appDir);
+		found = Release();
+		current = Status();
+		initialised = true;
+		use = setup;
+	}
+	refreshKept(use);
 }
 
 void check()
@@ -1475,29 +1774,23 @@ void download()
 void cancel()
 {
 	std::lock_guard<std::mutex> lock(stateMutex);
-	if (current.state == State::Downloading || current.state == State::Verifying)
+	if ((current.state == State::Downloading || current.state == State::Verifying) && !current.rollback)
 		stopRequested = true;
 }
 
-bool install()
+namespace
 {
-	std::lock_guard<std::mutex> call(callMutex);
-	Setup use;
-	int build;
-	{
-		std::lock_guard<std::mutex> lock(stateMutex);
-		if (!initialised || current.state != State::Ready)
-			return false;
-		use = setup;
-		build = current.build;
-	}
-	worker.join();
+// What install() does, and goBack() (`rollback`): .update/stage/ put in place
+// by .update/plan, and (a going back) the files of .update/remove taken away,
+// with the journal. `build` is the build put in place.
+bool apply(const Setup& use, int build, bool rollback)
+{
 	const std::string dir = use.appDir + ".update/";
 
 	// Everything that can be known beforehand is looked at before the first
 	// change: the plan, each staged file, what is at each place now.
 	std::string error;
-	std::vector<std::string> plan;
+	std::vector<std::string> plan, removals;
 	std::string planText, addedText;
 	std::set<std::string> made;
 	if (!readLines(dir + "plan", plan) || plan.empty())
@@ -1507,7 +1800,40 @@ bool install()
 		const int byStat = stat((dir + "plan").c_str(), &st) == 0 ? 0 : errno;
 		const int byLstat = lstat((dir + "plan").c_str(), &st) == 0 ? 0 : errno;
 		diag::mark("update: %splan: stat %d, lstat %d, %zu lines", dir.c_str(), byStat, byLstat, plan.size());
-		error = "The unpacked update is no longer there.";
+		error = rollback ? "The kept build is no longer there." : "The unpacked update is no longer there.";
+	}
+	if (rollback && error.empty())
+	{
+		// What a going back takes away: those of them that are there, and not
+		// also put in place. The list is written again as it is done, so that
+		// an undo puts back exactly these.
+		std::vector<std::string> listed;
+		readLines(dir + "remove", listed);
+		const std::set<std::string> planned(plan.begin(), plan.end());
+		std::set<std::string> seen;
+		for (const std::string& path : listed)
+		{
+			struct stat st;
+			if (!isSafeRelative(path) || !isManaged(path))
+			{
+				error = "The list of files to take away is damaged.";
+				break;
+			}
+			if (planned.count(path) != 0 || !seen.insert(path).second || !lookAt(use.appDir + path, st))
+				continue;
+			if (!S_ISREG(st.st_mode))
+			{
+				error = path + " in the title's folder is not a file; it was left alone.";
+				break;
+			}
+			removals.push_back(path);
+			planText += path + "\n";
+		}
+		std::string removeText;
+		for (const std::string& path : removals)
+			removeText += path + "\n";
+		if (error.empty() && !writeDurable(dir + "remove", removeText))
+			error = "The list of files to take away could not be written.";
 	}
 	for (const std::string& path : plan)
 	{
@@ -1517,7 +1843,7 @@ bool install()
 		if (!isSafeRelative(path) || !isManaged(path))
 			error = "The update's list of files is damaged.";
 		else if (!isRegularFile(dir + "stage/" + path))
-			error = "The unpacked update is incomplete (" + path + ").";
+			error = (rollback ? "The kept build is incomplete (" : "The unpacked update is incomplete (") + path + ").";
 		else if (lookAt(use.appDir + path, st) && !S_ISREG(st.st_mode))
 			error = path + " in the title's folder is not a file; it was left alone.";
 		planText += path + "\n";
@@ -1534,12 +1860,18 @@ bool install()
 	}
 	if (!error.empty())
 	{
+		// Nothing was begun: a going back's stage returns to .previous/files/.
+		if (rollback)
+			returnKept(use.appDir);
 		removeTree(dir);
 		finish(State::Failed, error);
 		return false;
 	}
 
-	diag::mark("update: installing build %d (%zu files)", build, plan.size());
+	if (rollback)
+		diag::mark("update: going back to build %d (%zu files, %zu to take away)", build, plan.size(), removals.size());
+	else
+		diag::mark("update: installing build %d (%zu files)", build, plan.size());
 	const int stopAfter = testNumber("PSSWAN_UPDATE_TEST_STOP_AFTER");
 	const int failAt = testNumber("PSSWAN_UPDATE_TEST_FAIL_AT");
 	int renames = 0;
@@ -1566,8 +1898,26 @@ bool install()
 	else
 	{
 		syncDir(dir);
+		// A going back first takes away what the update it undoes added: into
+		// backup/, from where an undo puts it back.
+		for (const std::string& path : removals)
+		{
+			if (cut())
+				return false;
+			const std::string place = use.appDir + path;
+			const std::string backup = dir + "backup/" + path;
+			makeDir(parentOf(backup));
+			folders.insert(parentOf(place));
+			if (!step(place, backup))
+			{
+				error = format("%s could not be moved aside (errno %d).", path.c_str(), errno);
+				break;
+			}
+		}
 		for (const std::string& path : plan)
 		{
+			if (!error.empty())
+				break;
 			if (cut())
 				return false;
 			const std::string place = use.appDir + path;
@@ -1595,7 +1945,7 @@ bool install()
 		int restored = 0;
 		if (!undo(use.appDir, hadJournal, restored))
 			error += " Not every old file could be put back: start the title again.";
-		diag::mark("update: the install was undone (%d old files put back)", restored);
+		diag::mark("update: the %s was undone (%d old files put back)", rollback ? "going back" : "install", restored);
 		finish(State::Failed, error);
 		return false;
 	}
@@ -1608,16 +1958,213 @@ bool install()
 		syncDir(folder);
 	unlink((dir + "journal").c_str());
 	syncDir(dir);
+	if (rollback)
+	{
+		// The kept copy is used up (a check offers the newer build again), and
+		// the folders the update had added go when they are empty, the
+		// deepest first. The marker first: from here an undo has nothing to
+		// return to .previous/.
+		unlink((dir + "rollback").c_str());
+		removeTree(use.appDir + ".previous");
+		std::vector<std::string> foldersAdded;
+		readLines(dir + "folders", foldersAdded);
+		for (size_t i = foldersAdded.size(); i-- > 0;)
+			if (foldersAdded[i].back() == '/' && pathFault(foldersAdded[i], true) == nullptr
+					&& isManaged(foldersAdded[i] + "x"))
+				rmdir((use.appDir + foldersAdded[i].substr(0, foldersAdded[i].size() - 1)).c_str());
+	}
+	else
+	{
+		std::vector<std::string> added;
+		readLines(dir + "new", added);
+		keepPrevious(use, build, plan, added);
+	}
 	removeTree(dir);
-	diag::mark("update: build %d is installed (%zu files); the title closes", build, plan.size());
+	refreshKept(use);
+	if (rollback)
+		diag::mark("update: build %d is back (%zu files); the title closes", build, plan.size());
+	else
+		diag::mark("update: build %d is installed (%zu files); the title closes", build, plan.size());
 	finish(State::Installed);
 	return true;
+}
+
+// goBack()'s worker: the kept copy checked, moved to .update/stage/ with the
+// lists an install reads, then installed (apply()).
+void runGoBack(const Setup& use)
+{
+	const std::string dir = use.appDir + ".update/";
+	const std::string keptDir = use.appDir + ".previous/";
+	Kept kept;
+	std::string error = readKept(use.appDir, kept, true);
+	if (!error.empty() && stopRequested)
+	{
+		// Asked to end (a new set-up) while the digests were read: nothing is
+		// changed, and the kept copy stays.
+		finish(State::Failed, "Going back was stopped.");
+		return;
+	}
+	if (error.empty() && kept.installed != use.build)
+		error = format("The kept copy of build %d was kept by an update to build %d, and this is build %d.", kept.build,
+				kept.installed, use.build);
+	if (!error.empty())
+	{
+		// A kept copy that cannot be put back is not offered again.
+		if (pathExists(keptDir + "manifest"))
+		{
+			diag::mark("update: the kept build is refused, and removed: %s", error.c_str());
+			removeTree(keptDir);
+			error += " It was removed.";
+		}
+		refreshKept(use);
+		finish(State::Failed, error);
+		return;
+	}
+	// An install cut off and not undone yet: its backup/ is the only copy of
+	// the old files, and stays until recover() has put them back.
+	if (pathExists(dir + "journal"))
+	{
+		diag::mark("update: an interrupted install is not undone yet; .update is kept");
+		finish(State::Failed, "An earlier update did not finish and is not undone yet. Restart PSSwanStation and try "
+				"again.");
+		return;
+	}
+	diag::mark("update: the kept copy of build %d is sound (%zu files, %llu KiB)", kept.build, kept.files.size(),
+			(unsigned long long)(kept.bytes >> 10));
+	// eboot.bin last, as an update's plan has it.
+	std::string plan, remove, folders, eboot;
+	for (const KeptFile& file : kept.files)
+		(file.path == "eboot.bin" ? eboot : plan) += file.path + "\n";
+	plan += eboot;
+	for (const std::string& path : kept.added)
+		(path.back() == '/' ? folders : remove) += path + "\n";
+	const int stop = testNumber("PSSWAN_UPDATE_TEST_GOBACK_STOP");
+	returnKept(use.appDir);
+	removeTree(dir);
+	makeDir(dir);
+	// The marker before the move: an undo returns the stage to
+	// .previous/files/ only with it.
+	if (!writeDurable(dir + "rollback", format("build %d\n", kept.build)))
+		error = "The title's folder cannot be written.";
+	else if (stop == 1)
+	{
+		finish(State::Failed, "test: stopped as by a power cut");
+		return;
+	}
+	else if (rename((keptDir + "files").c_str(), (dir + "stage").c_str()) != 0 || pathExists(keptDir + "files")
+			|| !dirExists(dir + "stage"))
+		error = format("The kept build could not be made ready (errno %d).", errno);
+	else if (stop == 2)
+	{
+		finish(State::Failed, "test: stopped as by a power cut");
+		return;
+	}
+	else if (!writeDurable(dir + "plan", plan) || !writeDurable(dir + "remove", remove)
+			|| !writeDurable(dir + "folders", folders))
+		error = "The list of files to put back could not be written.";
+	if (!error.empty())
+	{
+		bool hadJournal = false;
+		int restored = 0;
+		undo(use.appDir, hadJournal, restored);
+		finish(State::Failed, error);
+		return;
+	}
+	apply(use, kept.build, true);
+}
+} // namespace
+
+bool install()
+{
+	std::lock_guard<std::mutex> call(callMutex);
+	Setup use;
+	int build;
+	{
+		std::lock_guard<std::mutex> lock(stateMutex);
+		if (!initialised || current.state != State::Ready)
+			return false;
+		use = setup;
+		build = current.build;
+	}
+	worker.join();
+	// A stop asked of the download that is over is not this install's (the
+	// old files' digests are read for the kept copy).
+	stopRequested = false;
+	return apply(use, build, false);
+}
+
+void skip()
+{
+	std::lock_guard<std::mutex> call(callMutex);
+	Setup use;
+	int build;
+	{
+		std::lock_guard<std::mutex> lock(stateMutex);
+		if (!initialised || current.state != State::Available)
+			return;
+		current.skipped = true;
+		use = setup;
+		build = current.build;
+	}
+	if (!use.skipFile.empty())
+		makeDir(parentOf(use.skipFile));
+	if (use.skipFile.empty() || !writeDurable(use.skipFile, format("build %d\n", build)))
+		diag::mark("update: build %d is skipped, but that could not be written down", build);
+	else
+		diag::mark("update: build %d is skipped: not shown at a start again; a newer release is", build);
+}
+
+void goBack()
+{
+	std::lock_guard<std::mutex> call(callMutex);
+	{
+		std::lock_guard<std::mutex> lock(stateMutex);
+		if (!initialised)
+			return;
+		switch (current.state)
+		{
+		case State::Checking:
+		case State::Downloading:
+		case State::Verifying:
+		case State::Ready:
+		case State::Installed:
+			return;
+		default:
+			break;
+		}
+	}
+	// A worker that ended (a check) has set its last state; only then is the
+	// stop flag this one's.
+	worker.join();
+	Setup use;
+	int build;
+	{
+		std::lock_guard<std::mutex> lock(stateMutex);
+		stopRequested = false;
+		current = Status();
+		current.rollback = true;
+		if (keptBuild <= 0)
+		{
+			current.state = State::Failed;
+			current.error = "No earlier build is kept.";
+			return;
+		}
+		current.state = State::Verifying;
+		current.build = build = keptBuild;
+		current.name = format("Build %d", keptBuild);
+		use = setup;
+	}
+	diag::mark("update: going back to build %d was asked for", build);
+	startWorker([use] { runGoBack(use); });
 }
 
 Status status()
 {
 	std::lock_guard<std::mutex> lock(stateMutex);
-	return current;
+	Status status = current;
+	status.previous = keptBuild;
+	status.previousBytes = keptBytes;
+	return status;
 }
 
 int buildNumberIn(const std::string& text)

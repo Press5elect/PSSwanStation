@@ -1529,6 +1529,9 @@ void updatePage(Frame& f)
 		line(status.name.empty() ? format("Build %d is out", status.build) : drawable(status.name), t.text, Bold, 30);
 		line(format("You have build %d. Updating replaces the program's files only: your games, saves, states, covers "
 				"and settings stay as they are.", BuildNumber), t.dim, Body, 24);
+		if (status.skipped)
+			line("You chose to skip this build: it is not shown in the library's header. It can still be downloaded "
+					"here, and a newer build is shown again.", t.dim, Body, 22);
 		if (!status.notes.empty())
 		{
 			y += 10;
@@ -1548,6 +1551,14 @@ void updatePage(Frame& f)
 		hints.push_back({ confirmButton, "Download" });
 		if (hit(confirmButton))
 			update::download();
+		// Build 30 (after OGBox 4bd791d): not shown at a start again; a newer
+		// build is.
+		if (!status.skipped)
+		{
+			hints.push_back({ Square, "Skip this build" });
+			if (hit(Square))
+				update::skip();
+		}
 		break;
 	case update::State::Downloading:
 	{
@@ -1568,7 +1579,8 @@ void updatePage(Frame& f)
 		break;
 	}
 	case update::State::Verifying:
-		line(format("Checking and unpacking build %d\xe2\x80\xa6", status.build), t.text, Bold, 30);
+		line(format(status.rollback ? "Checking the kept build %d\xe2\x80\xa6" : "Checking and unpacking build %d\xe2\x80\xa6",
+				status.build), t.text, Bold, 30);
 		progressBar(at(tx, y + 10), at(tx + std::min(tw, 600.f), y + 22), -1.f);
 		leave = false;
 		break;
@@ -1584,7 +1596,8 @@ void updatePage(Frame& f)
 		}
 		break;
 	case update::State::Installed:
-		line(format("Build %d is in place.", status.build), t.text, Bold, 30);
+		line(format(status.rollback ? "Build %d is back in place." : "Build %d is in place.", status.build), t.text, Bold,
+				30);
 		line("Closing. Start PSSwanStation again from the home screen.", t.dim, Body, 24);
 		// The line is on the screen for a moment, then the title closes.
 		if (f.b++ > 90)
@@ -1592,13 +1605,34 @@ void updatePage(Frame& f)
 		leave = false;
 		break;
 	case update::State::Failed:
-		line("The update did not go through", t.text, Bold, 30);
+		line(status.rollback ? "Going back did not go through" : "The update did not go through", t.text, Bold, 30);
 		line(status.error.empty() ? std::string("Nothing was changed.") : status.error + " Nothing was changed.", t.dim,
 				Body, 24);
 		hints.push_back({ confirmButton, "Ask again" });
 		if (hit(confirmButton))
 			update::check();
 		break;
+	}
+	// The build kept from before the last update (build 30, after OGBox
+	// 4bd791d; the keeping idea after ProsperoEden): put back, asked first.
+	if (status.previous > 0 && (status.state == update::State::UpToDate || status.state == update::State::NoRelease
+			|| status.state == update::State::Available || status.state == update::State::Failed))
+	{
+		hints.push_back({ Triangle, format("Go back to build %d", status.previous) });
+		if (hit(Triangle))
+		{
+			const int previous = status.previous;
+			const double megabytes = (double)status.previousBytes / 1048576.0;
+			deferred = [previous, megabytes] {
+				push(Page::Confirm, 0, 0, format("Go back to build %d?", previous),
+						format("PSSwanStation puts back build %d, the build it was before the last update (kept in its "
+								"folder, %.0f MB), and then closes: start it again from the home screen. Your games, "
+								"saves, states, covers and settings stay as they are. The newer build is offered again; "
+								"Skip this build keeps it from the header.", previous, megabytes),
+						[] { update::goBack(); });
+			};
+			consumeInput();
+		}
 	}
 	if (status.state != update::State::Installed && status.state != update::State::Verifying)
 		hints.push_back({ cancelButton, status.state == update::State::Downloading ? "Stop" : "Back" });

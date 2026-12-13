@@ -18,6 +18,16 @@
 	the old files back, and then the title closes. The user's own files (games,
 	BIOS, covers, cheats, data, network.cfg, frontend.cfg) are never in the set
 	that is replaced.
+
+	Build 30 (after OGBox (OGBox by Press5elect) 4bd791d, 7f8268c, 4564298; the
+	keeping idea after ProsperoEden): the old files an install replaced are
+	kept in <title folder>/.previous/ (one build: the next update replaces
+	them), with a manifest of their sizes and SHA-256 digests, when the drive
+	has room for them. goBack() puts them back through the same journaled
+	install and takes away what the update added; it refuses a kept copy that
+	is incomplete or damaged. skip() remembers that the offered build is not
+	wanted (Setup::skipFile): a check then says `skipped` for it, and a newer
+	release is not skipped.
 */
 #pragma once
 
@@ -53,6 +63,13 @@ struct Status
 	uint64_t done = 0, total = 0;
 	double speed = 0;			// bytes a second while downloading
 	bool reinstall = false;		// UpToDate: the newest release can be put in place again
+	bool skipped = false;		// Available: this build was skipped (skip()); a newer one is not
+	bool rollback = false;		// Verifying, Installed, Failed: goBack()'s, not an update's
+	// The build kept from before the last update (goBack() puts it back), and
+	// its files' bytes. 0: none, one that is incomplete, or one kept by an
+	// update to another build than the one that runs.
+	int previous = 0;
+	uint64_t previousBytes = 0;
 };
 
 struct Setup
@@ -68,6 +85,11 @@ struct Setup
 	// Returns the status code or -1.
 	std::function<int(const std::string& url, const std::string& path, uint64_t limit,
 			const std::function<bool(uint64_t done, uint64_t total)>& progress)> httpDownload;
+	// Where skip() remembers the build skipped; empty: not remembered.
+	std::string skipFile;
+	// The bytes free on the drive of a folder, -1 when not known; empty:
+	// statvfs() is asked.
+	std::function<int64_t(const std::string& folder)> freeBytes;
 };
 
 // Once at start-up, before anything else looks at the title's files: an
@@ -89,6 +111,16 @@ void cancel();
 // files are back and status().error says why.
 bool install();
 Status status();
+// Available: this build is not wanted. Remembered (Setup::skipFile); a newer
+// one is offered.
+void skip();
+// Puts the build kept from before the last update back (Status::previous), on
+// the worker's thread: its files are checked against their digests
+// (Verifying, rollback), then put in place as install() puts an update's,
+// with the same journal. Installed: done, close the title. Failed: error says
+// why, and the title's files are as they were. Does nothing while a check, a
+// download or an install is going on or waits.
+void goBack();
 
 // The build number in a release's tag or file name ("build10", "v10",
 // "PSSwanStation-PS5-PPSA99248-build10.zip"): the last run of digits after

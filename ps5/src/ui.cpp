@@ -1294,7 +1294,8 @@ void drawHeader()
 		}
 	}
 	const update::Status newer = update::status();
-	if (newer.state == update::State::Available || newer.state == update::State::Ready)
+	// A build skipped (Update, Square) is not shown; the Update page still has it.
+	if ((newer.state == update::State::Available && !newer.skipped) || newer.state == update::State::Ready)
 	{
 		const std::string label = std::string(icon::Download) + format("   Build %d is out", newer.build);
 		const float w = toUnits(measure(label, Bold, 20).x) + 36;
@@ -2971,7 +2972,7 @@ void mainMenuPage(Frame& f)
 		const update::Status newer = update::status();
 		Item item = action(icon::Download, "Update", "Looks for a newer build and puts it in place of this one. Your "
 				"games, saves and settings are not touched.", [] { push(Page::Update); });
-		if (newer.state == update::State::Available || newer.state == update::State::Ready)
+		if ((newer.state == update::State::Available && !newer.skipped) || newer.state == update::State::Ready)
 			item.value = format("Build %d is out", newer.build);
 		items.push_back(item);
 	}

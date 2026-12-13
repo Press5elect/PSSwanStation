@@ -148,6 +148,15 @@ After build 28 (not in a test build yet):
   Not run on a console. On the console: the boot log's `notify: rich notifications through libSceNotification`
   or `... through the payload loader (notify-relay.elf)`, the notification with the badge and the trophy
   sound at an unlock, the platinum one at a mastery, and the title's own notice with the setting off.
+- The build kept by an update, Go back to build N, and Skip this build (build 30, `update.cpp`, after OGBox
+  4bd791d, 7f8268c, 4564298): checked on the PC (`ps5/tests/update`), not run on a console. On the console,
+  after an update from build 30 to a later one: the boot log's `update: build 30 is kept in .previous (N
+  files, N KiB)`; on the Update page Triangle "Go back to build 30"; after it, `update: the kept copy of build
+  30 is sound`, `update: going back to build 30 (N files, N to take away)`, `update: build 30 is back`, and
+  the title starting as build 30. Also how long the digests take on the console's storage (the install
+  hashes the old files on the interface's thread, just before it closes), and Skip: `update: build N is
+  skipped`, the header without "Build N is out" at the next start. The download's refusal while an
+  install's journal is there was already in place (build 29, after Crux2 3e10c2a: the undo is tried first).
 
 ## Known limits, by how the emulator is built
 

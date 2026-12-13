@@ -359,10 +359,17 @@ int localDownload(const std::string& url, const std::string& path, uint64_t limi
 	return going ? 200 : -1;
 }
 
+// The bytes free the updater is told of (Setup::freeBytes); empty: plenty.
+std::function<int64_t(const std::string& folder)> freeSpace;
+// Where skip() writes (Setup::skipFile).
+std::string skipFile;
+
 update::Setup setupFor(const std::string& release, int build, bool local = false)
 {
 	update::Setup setup;
 	setup.appDir = title;
+	setup.skipFile = skipFile;
+	setup.freeBytes = [](const std::string& folder) { return freeSpace ? freeSpace(folder) : (int64_t)1 << 40; };
 	setup.build = build;
 	setup.titleId = TitleName;
 	setup.latestUrl = (local ? std::string("http://fixtures.invalid") : base) + "/repos/test/" + release
@@ -456,6 +463,14 @@ bool programFile(const std::string& path)
 	return false;
 }
 
+// A tree without the build kept from before (.previous/).
+Tree withoutKept(Tree tree)
+{
+	for (auto it = tree.begin(); it != tree.end();)
+		it = it->first.compare(0, 10, ".previous/") == 0 ? tree.erase(it) : std::next(it);
+	return tree;
+}
+
 // After an install: every program file of the release is in place, whole and
 // 0777; everything else in the folder is as it was, to the byte and the mode.
 void checkInstalled(const std::string& release, const Tree& before)
@@ -486,7 +501,7 @@ void checkInstalled(const std::string& release, const Tree& before)
 		}
 	}
 	CHECK(program >= 9);
-	const Tree after = snapshot(title);
+	const Tree after = withoutKept(snapshot(title));
 	CHECK(after.count(".update/") == 0);
 	for (const auto& [key, value] : before)
 	{
@@ -552,8 +567,11 @@ void testBeforeInit()
 	update::check();
 	update::download();
 	update::cancel();
+	update::skip();
+	update::goBack();
 	CHECK(!update::install());
 	CHECK_STATE(update::status(), State::Idle);
+	CHECK(update::status().previous == 0);
 	CHECK(requests == 0);
 }
 
@@ -756,7 +774,7 @@ void testSameFilesLeftAlone()
 	CHECK(!exists(dir + "stage/sce_sys/param.json"));
 	CHECK(markedWith("the same as now"));
 	CHECK(update::install());
-	CHECK(sameTree(installed, snapshot(title), "the same release again"));
+	CHECK(sameTree(withoutKept(installed), withoutKept(snapshot(title)), "the same release again"));
 	checkInstalled("good", before);
 }
 
@@ -1313,6 +1331,10 @@ void testOddOrders()
 					if (update::status().state == State::Installed)
 						update::init(setupFor("small", 9, true));
 				}
+				else if (pick < 810)
+					update::goBack();
+				else if (pick < 820)
+					update::skip();
 				else
 					usleep(100);
 			}
@@ -1350,6 +1372,486 @@ void testOddOrders()
 	CHECK(eboot.compare(0, 4, "\x7f" "ELF") == 0);
 	CHECK(contentOf(title + "games/x.bin") == std::string(300000, 'g') + "the end");
 	CHECK(contentOf(title + "network.cfg") == "server = nas\nuser = me\npassword = secret\n");
+}
+
+// ------------------------------------------------- the build kept, going back
+
+std::string sha256Of(const std::string& path)
+{
+	FILE *pipe = popen(("sha256sum " + shellQuote(path)).c_str(), "r");
+	if (pipe == nullptr)
+		return "";
+	char text[65] = {};
+	const size_t got = fread(text, 1, 64, pipe);
+	pclose(pipe);
+	return std::string(text, got);
+}
+
+// The title's folder kept aside whole (modes and all), and put back.
+void saveTitle(const std::string& name)
+{
+	removeAll(work + "/" + name);
+	if (system(("cp -a " + shellQuote(title.substr(0, title.size() - 1)) + " " + shellQuote(work + "/" + name)).c_str())
+			!= 0)
+		printf("  could not copy the title to %s\n", name.c_str());
+}
+
+void restoreTitle(const std::string& name)
+{
+	removeAll(title);
+	if (system(("cp -a " + shellQuote(work + "/" + name) + " " + shellQuote(title.substr(0, title.size() - 1))).c_str())
+			!= 0)
+		printf("  could not copy %s to the title\n", name.c_str());
+}
+
+// Build 9's folder updated to `release` (build 10), build 9 kept.
+void installKept(const char *release, Tree& before, Tree& installed)
+{
+	freshTitle();
+	before = snapshot(title);
+	CHECK_STATE(downloadOf(release, true), State::Ready);
+	CHECK(update::install());
+	CHECK(exists(title + ".previous/manifest"));
+	installed = snapshot(title);
+}
+
+void testKeep()
+{
+	freshTitle();
+	const Tree before = snapshot(title);
+	// The drive's own free space (statvfs), as the title asks it.
+	update::Setup setup = setupFor("good", 9, true);
+	setup.freeBytes = nullptr;
+	update::init(setup);
+	update::check();
+	CHECK_STATE(settle(), State::Available);
+	update::download();
+	CHECK_STATE(settle(), State::Ready);
+	const size_t marksBefore = testMarks().size();
+	CHECK(update::install());
+	checkInstalled("good", before);
+	CHECK(markedWith("build 9 is kept in .previous", marksBefore));
+	// Build 9 runs no longer: nothing is offered to this run.
+	CHECK(update::status().previous == 0);
+
+	// The old files the install replaced, as they were (bytes and modes), and
+	// nothing else; the manifest lists each with its size and digest, and
+	// what the install added.
+	const std::string kept = title + ".previous/";
+	const std::string manifest = contentOf(kept + "manifest");
+	CHECK(manifest.rfind("PSSwanStation kept build 1\nbuild 9\ninstalled 10\n", 0) == 0);
+	const std::map<std::string, Listed> release = manifestOf("good");
+	const Tree keptFiles = snapshot(kept + "files/");
+	size_t files = 0;
+	uint64_t bytes = 0;
+	for (const auto& [key, value] : before)
+	{
+		if (key.back() == '/')
+			continue;
+		const bool replaced = programFile(key) && release.count(key) != 0;
+		const auto it = keptFiles.find(key);
+		CHECK((it != keptFiles.end()) == replaced);
+		if (!replaced || it == keptFiles.end())
+			continue;
+		CHECK(it->second == value);
+		files++;
+		const uint64_t size = contentOf(kept + "files/" + key).size();
+		bytes += size;
+		CHECK_TEXT(manifest, format("file %s %llu %s\n", sha256Of(kept + "files/" + key).c_str(),
+				(unsigned long long)size, key.c_str()).c_str());
+	}
+	CHECK(files >= 9);
+	size_t fileLines = 0;
+	for (size_t at = manifest.find("\nfile "); at != std::string::npos; at = manifest.find("\nfile ", at + 1))
+		fileLines++;
+	CHECK(fileLines == files);
+	for (const char *added : { "added assets/new/\n", "added assets/new/deep/\n", "added assets/new/deep/file.bin\n",
+			"added assets/cheats.zip\n", "added licenses/MIT.txt\n" })
+		CHECK_TEXT(manifest, added);
+	CHECK(manifest.find("added assets/patches.zip") == std::string::npos);
+	CHECK(manifest.find("games/") == std::string::npos);
+
+	// Started as build 10, the one the update put in: offered.
+	update::init(setupFor("good", 10, true));
+	update::Status status = update::status();
+	CHECK(status.previous == 9);
+	CHECK(status.previousBytes == bytes);
+	// As a build copied in by hand later: not offered (after OGBox 7f8268c).
+	update::init(setupFor("good", 11, true));
+	CHECK(update::status().previous == 0);
+	update::goBack();
+	status = update::status();
+	CHECK_STATE(status, State::Failed);
+	CHECK(status.rollback);
+	CHECK_TEXT(status.error, "No earlier build is kept");
+	CHECK(exists(kept + "manifest"));
+}
+
+void testNotKept()
+{
+	Tree before, installed;
+	installKept("good", before, installed);
+	const std::string manifest = contentOf(title + ".previous/manifest");
+	// Build 10 put in place again over itself: the build kept before stays.
+	update::init(setupFor("good", 10, true));
+	update::check();
+	update::Status status = settle();
+	CHECK_STATE(status, State::UpToDate);
+	CHECK(status.reinstall);
+	update::reinstall();
+	CHECK_STATE(settle(), State::Ready);
+	size_t marksBefore = testMarks().size();
+	CHECK(update::install());
+	CHECK(markedWith("put in place again: the build kept before stays", marksBefore));
+	CHECK(contentOf(title + ".previous/manifest") == manifest);
+	CHECK(sameTree(installed, snapshot(title), "installed again"));
+	CHECK(update::status().previous == 9);
+
+	// Too little room left: not kept, and a copy kept before goes too.
+	freshTitle();
+	put(title + ".previous/manifest", "PSSwanStation kept build 1\nbuild 8\ninstalled 9\n");
+	put(title + ".previous/files/eboot.bin", "build 8");
+	before = snapshot(title);
+	freeSpace = [](const std::string&) -> int64_t { return 100ll << 20; };
+	CHECK_STATE(downloadOf("good", true), State::Ready);
+	marksBefore = testMarks().size();
+	CHECK(update::install());
+	CHECK(markedWith("is not kept: 100 MiB free", marksBefore));
+	CHECK(!exists(title + ".previous"));
+	CHECK(!exists(title + ".update"));
+	freeSpace = nullptr;
+	checkInstalled("good", withoutKept(before));
+}
+
+void testGoBack()
+{
+	Tree before, installed;
+	installKept("good", before, installed);
+	update::init(setupFor("good", 10, true));
+	CHECK(update::status().previous == 9);
+	// Asked twice: one going back.
+	update::goBack();
+	update::goBack();
+	update::Status status = settle();
+	CHECK_STATE(status, State::Installed);
+	CHECK(status.rollback);
+	CHECK(status.build == 9);
+	CHECK(status.previous == 0);
+	// Build 9's folder to the byte and the mode: the replaced files back, the
+	// files and folders the update added gone, the kept copy used up.
+	CHECK(sameTree(before, snapshot(title), "gone back"));
+	CHECK(markedWith("build 9 is back"));
+	// Installed: the title closes; nothing more happens here.
+	update::goBack();
+	update::check();
+	CHECK(!update::install());
+	CHECK_STATE(update::status(), State::Installed);
+	// The next start, as build 9: nothing to recover or go back to; build 10
+	// is offered again.
+	CHECK(!update::recover(title));
+	CHECK_STATE(checkOf("good", 9, true), State::Available);
+	CHECK(update::status().previous == 0);
+	CHECK(sameTree(before, snapshot(title), "gone back, then a check"));
+}
+
+// A going back cut off before its install (after the marker; after the kept
+// files moved to the stage), and after every possible number of its renames,
+// as by a power cut: recover() makes the folder what it was after the update,
+// the kept copy whole again and offered. With `twice`, the undo itself is cut
+// after every possible number of its renames, and run again.
+void testGoBackInterrupted(const char *release, bool twice)
+{
+	Tree before, installed;
+	installKept(release, before, installed);
+	saveTitle("kept-template");
+	int cases = 0;
+	for (const char *stop : { "1", "2" })
+	{
+		restoreTitle("kept-template");
+		update::init(setupFor(release, 10, true));
+		setenv("PSSWAN_UPDATE_TEST_GOBACK_STOP", stop, 1);
+		update::goBack();
+		const update::Status status = settle();
+		unsetenv("PSSWAN_UPDATE_TEST_GOBACK_STOP");
+		CHECK_STATE(status, State::Failed);
+		CHECK(exists(title + ".update/rollback"));
+		CHECK(!update::recover(title));
+		CHECK(sameTree(installed, snapshot(title), format("going back stopped at %s", stop).c_str()));
+		update::init(setupFor(release, 10, true));
+		CHECK(update::status().previous == 9);
+		cases++;
+	}
+	bool finished = false;
+	for (int k = 0; k < 500 && !finished; k++)
+	{
+		for (int j = twice ? 0 : -1; j < 500; j++)
+		{
+			restoreTitle("kept-template");
+			update::init(setupFor(release, 10, true));
+			setenv("PSSWAN_UPDATE_TEST_STOP_AFTER", std::to_string(k).c_str(), 1);
+			update::goBack();
+			const update::Status status = settle();
+			unsetenv("PSSWAN_UPDATE_TEST_STOP_AFTER");
+			if (status.state == State::Installed)
+			{
+				// k is more than the going back's renames: it went through.
+				finished = true;
+				CHECK(sameTree(before, snapshot(title), "gone back"));
+				break;
+			}
+			CHECK(exists(title + ".update/journal"));
+			cases++;
+			bool cut = false;
+			if (j >= 0)
+			{
+				setenv("PSSWAN_UPDATE_TEST_UNDO_STOP_AFTER", std::to_string(j).c_str(), 1);
+				CHECK(update::recover(title));
+				unsetenv("PSSWAN_UPDATE_TEST_UNDO_STOP_AFTER");
+				cut = exists(title + ".update/journal");
+			}
+			if (j < 0 || cut)
+				CHECK(update::recover(title));
+			if (!sameTree(installed, snapshot(title), format("going back stopped after %d renames, recovery after %d",
+					k, j).c_str()))
+			{
+				CHECK(!"the folder is not what it was");
+				return;
+			}
+			CHECK(!update::recover(title));
+			if (j < 0)
+			{
+				// The kept copy is whole: offered, and going back works.
+				update::init(setupFor(release, 10, true));
+				CHECK(update::status().previous == 9);
+				update::goBack();
+				CHECK_STATE(settle(), State::Installed);
+				CHECK(sameTree(before, snapshot(title), "gone back after a recovery"));
+			}
+			if (j < 0 || !cut)
+				break;
+		}
+	}
+	CHECK(finished);
+	printf("  %s: %d interruptions of a going back, each recovered to the byte\n", release, cases);
+	CHECK(cases >= (twice ? 60 : 15));
+}
+
+// A rename that fails in the middle of a going back: it is undone at once, the
+// kept copy returned.
+void testGoBackFailedRename()
+{
+	Tree before, installed;
+	installKept("good", before, installed);
+	saveTitle("kept-template");
+	int cases = 0;
+	for (int k = 0; k < 500; k++)
+	{
+		restoreTitle("kept-template");
+		update::init(setupFor("good", 10, true));
+		setenv("PSSWAN_UPDATE_TEST_FAIL_AT", std::to_string(k).c_str(), 1);
+		update::goBack();
+		const update::Status status = settle();
+		unsetenv("PSSWAN_UPDATE_TEST_FAIL_AT");
+		if (status.state == State::Installed)
+		{
+			CHECK(sameTree(before, snapshot(title), "gone back"));
+			break;
+		}
+		cases++;
+		CHECK_STATE(status, State::Failed);
+		CHECK(status.rollback);
+		CHECK_TEXT(status.error, "could not be");
+		if (!sameTree(installed, snapshot(title), format("going back, rename %d failed", k).c_str()))
+		{
+			CHECK(!"the folder is not what it was");
+			return;
+		}
+		CHECK(!update::recover(title));
+		CHECK(update::status().previous == 9);
+	}
+	printf("  %d failed renames, each going back undone by itself\n", cases);
+	CHECK(cases >= 20);
+}
+
+// Kept copies that are not whole: not offered (and left); one whose digests
+// are not right: refused and removed, the title untouched.
+void testKeptRefused()
+{
+	Tree before, installed;
+	installKept("good", before, installed);
+	saveTitle("kept-template");
+	const std::string kept = title + ".previous/";
+	const std::string manifest = contentOf(kept + "manifest");
+	const struct
+	{
+		const char *what;
+		std::function<void()> change;
+	} incomplete[] = {
+		{ "a file gone", [&] { unlink((kept + "files/eboot.bin").c_str()); } },
+		{ "a file of another size", [&] { put(kept + "files/README.txt", "shorter"); } },
+		{ "files/ gone", [&] { removeAll(kept + "files"); } },
+		{ "no manifest", [&] { unlink((kept + "manifest").c_str()); } },
+		{ "another header", [&] { put(kept + "manifest", "OGBox previous version 1" + manifest.substr(26)); } },
+		{ "a line not known", [&] { put(kept + "manifest", manifest + "something else\n"); } },
+		{ "no installed build", [&] {
+			std::string text = manifest;
+			text.erase(text.find("installed 10\n"), 13);
+			put(kept + "manifest", text);
+		} },
+		{ "a file not the program's", [&] {
+			put(kept + "manifest", manifest + "file " + std::string(64, 'a') + " 5 games/x.bin\n");
+		} },
+		{ "a path out of the folder", [&] {
+			put(kept + "manifest", manifest + "file " + std::string(64, 'a') + " 5 assets/../../x\n");
+		} },
+		{ "an added file not the program's", [&] { put(kept + "manifest", manifest + "added data/history.txt\n"); } },
+		{ "a size that is not a number", [&] {
+			std::string text = manifest;
+			const size_t at = text.find("\nfile ") + 1 + 5 + 65;
+			text.insert(at, "x");
+			put(kept + "manifest", text);
+		} },
+	};
+	for (const auto& one : incomplete)
+	{
+		restoreTitle("kept-template");
+		one.change();
+		const Tree changed = snapshot(title);
+		update::init(setupFor("good", 10, true));
+		CHECK(update::status().previous == 0);
+		update::goBack();
+		const update::Status status = settle();
+		CHECK_STATE(status, State::Failed);
+		CHECK_TEXT(status.error, "No earlier build is kept");
+		CHECK(sameTree(changed, snapshot(title), one.what));
+	}
+
+	// The same size, other bytes: refused at the digests, and removed.
+	for (const char *file : { "eboot.bin", "sce_sys/param.json" })
+	{
+		restoreTitle("kept-template");
+		std::string bytes = contentOf(kept + "files/" + file);
+		bytes[bytes.size() - 2] ^= 1;
+		put(kept + "files/" + file, bytes);
+		update::init(setupFor("good", 10, true));
+		CHECK(update::status().previous == 9);
+		update::goBack();
+		const update::Status status = settle();
+		CHECK_STATE(status, State::Failed);
+		CHECK(status.rollback);
+		CHECK_TEXT(status.error, (std::string("is damaged (") + file + ")").c_str());
+		CHECK(status.previous == 0);
+		CHECK(!exists(title + ".previous"));
+		CHECK(!exists(title + ".update"));
+		CHECK(sameTree(withoutKept(installed), snapshot(title), file));
+		CHECK(markedWith("the kept build is refused, and removed"));
+	}
+}
+
+// An install cut off and not undone (its journal there): a going back is
+// refused, and the old files stay in .update/ until recover() puts them back.
+// And a going back cut off before its journal: a download returns the kept
+// files to .previous/ before it clears .update/.
+void testGoBackAndCutInstalls()
+{
+	Tree before, installed;
+	installKept("good", before, installed);
+	saveTitle("kept-template");
+	CHECK_STATE(downloadOf("newer", true, 10), State::Ready);
+	setenv("PSSWAN_UPDATE_TEST_STOP_AFTER", "3", 1);
+	CHECK(!update::install());
+	unsetenv("PSSWAN_UPDATE_TEST_STOP_AFTER");
+	CHECK(exists(title + ".update/journal"));
+	const Tree cut = snapshot(title);
+	update::init(setupFor("good", 10, true));
+	update::goBack();
+	update::Status status = settle();
+	CHECK_STATE(status, State::Failed);
+	CHECK_TEXT(status.error, "did not finish");
+	CHECK(sameTree(cut, snapshot(title), "going back refused"));
+	CHECK(update::recover(title));
+	CHECK(sameTree(installed, snapshot(title), "the cut install undone"));
+	update::init(setupFor("good", 10, true));
+	update::goBack();
+	CHECK_STATE(settle(), State::Installed);
+	CHECK(sameTree(before, snapshot(title), "gone back after the undo"));
+
+	restoreTitle("kept-template");
+	update::init(setupFor("good", 10, true));
+	setenv("PSSWAN_UPDATE_TEST_GOBACK_STOP", "2", 1);
+	update::goBack();
+	CHECK_STATE(settle(), State::Failed);
+	unsetenv("PSSWAN_UPDATE_TEST_GOBACK_STOP");
+	CHECK(!exists(title + ".previous/files"));
+	CHECK_STATE(downloadOf("newer", true, 10), State::Ready);
+	CHECK(exists(title + ".previous/files/eboot.bin"));
+	CHECK(!exists(title + ".update/rollback"));
+	update::init(setupFor("good", 10, true));
+	CHECK(update::status().previous == 9);
+	CHECK(!update::recover(title));
+	CHECK(sameTree(installed, snapshot(title), "a download after a going back cut"));
+}
+
+// The build kept is removed when a download needs the room; then, with the
+// room there, the build the download replaces is kept in its place.
+void testRoomForDownload()
+{
+	Tree before, installed;
+	installKept("good", before, installed);
+	freeSpace = [](const std::string&) -> int64_t { return exists(title + ".previous") ? 10ll << 20 : 1ll << 40; };
+	const size_t marksBefore = testMarks().size();
+	CHECK_STATE(downloadOf("newer", true, 10), State::Ready);
+	CHECK(markedWith("removed to make room", marksBefore));
+	CHECK(!exists(title + ".previous"));
+	CHECK(update::status().previous == 0);
+	CHECK(update::install());
+	CHECK(contentOf(title + ".previous/manifest").rfind("PSSwanStation kept build 1\nbuild 10\ninstalled 11\n", 0) == 0);
+	CHECK(contentOf(title + ".previous/files/BUILD.txt") == "PSSwanStation, build 10, built 2026-10-06\n");
+	freeSpace = nullptr;
+}
+
+void testSkip()
+{
+	removeAll(work + "/skipped");
+	skipFile = work + "/skipped/data/update-skipped.txt";
+	update::Status status = checkOf("good", 9, true);
+	CHECK_STATE(status, State::Available);
+	CHECK(!status.skipped);
+	size_t marksBefore = testMarks().size();
+	update::skip();
+	CHECK(update::status().skipped);
+	CHECK(contentOf(skipFile) == "build 10\n");
+	CHECK(markedWith("build 10 is skipped", marksBefore));
+	// Every check says so (one at a start is not shown; the Update page,
+	// asked by hand, shows it all the same), and it can still be installed.
+	status = checkOf("good", 9, true);
+	CHECK_STATE(status, State::Available);
+	CHECK(status.skipped);
+	CHECK(status.build == 10);
+	update::download();
+	CHECK_STATE(settle(), State::Ready);
+	update::init(setupFor("good", 9, true));
+	// A newer release is not skipped.
+	status = checkOf("newer", 9, true);
+	CHECK_STATE(status, State::Available);
+	CHECK(status.build == 11);
+	CHECK(!status.skipped);
+	// Up to date: nothing to skip.
+	CHECK_STATE(checkOf("uptodate", 9, true), State::UpToDate);
+	update::skip();
+	CHECK(contentOf(skipFile) == "build 10\n");
+	// A file that names no build skips nothing.
+	put(skipFile, "something else");
+	CHECK(!checkOf("good", 9, true).skipped);
+	// Nowhere to write it: skipped for this run only, and the log says so.
+	skipFile.clear();
+	CHECK(!checkOf("good", 9, true).skipped);
+	marksBefore = testMarks().size();
+	update::skip();
+	CHECK(update::status().skipped);
+	CHECK(markedWith("could not be written down", marksBefore));
+	removeAll(work + "/skipped");
+	removeAll(title + ".update");
 }
 
 // The title's real build 9, as it was published: the whole way with it.
@@ -1428,6 +1930,16 @@ int main(int argc, char **argv)
 		{ "download-after-cut-install", testDownloadAfterCutInstall },
 		{ "install-obstacles", testInstallObstacles },
 		{ "recover", testRecover },
+		{ "keep", testKeep },
+		{ "not-kept", testNotKept },
+		{ "go-back", testGoBack },
+		{ "go-back-interrupted", [] { testGoBackInterrupted("good", false); } },
+		{ "go-back-interrupted-twice", [] { testGoBackInterrupted("small", true); } },
+		{ "go-back-failed-rename", testGoBackFailedRename },
+		{ "kept-refused", testKeptRefused },
+		{ "go-back-cut-installs", testGoBackAndCutInstalls },
+		{ "room-for-download", testRoomForDownload },
+		{ "skip", testSkip },
 		{ "odd-orders", testOddOrders },
 		{ "real-release", testRealRelease },
 	};

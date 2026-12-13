@@ -341,6 +341,9 @@ class Releases:
         self.with_zip("small", make_zip(release_files(10, small=True)))
         self.with_zip("long-notes", good, body="# Long\n" + "\u00e9t\u00e9 " * 3000)
         self.with_zip("uptodate", make_zip(release_files(9, small=True)), build=9)
+        # A release newer than "good": a build skipped is not this one, and
+        # the build kept from before makes room for it.
+        self.with_zip("newer", make_zip(release_files(11, small=True)), build=11, body="Build 11's notes.")
         self.put("norelease", "", "", "", [], status=404, raw=json.dumps({
             "message": "Not Found",
             "documentation_url": "https://docs.github.com/rest/releases/releases#get-the-latest-release",

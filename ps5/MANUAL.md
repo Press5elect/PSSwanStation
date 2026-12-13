@@ -31,6 +31,10 @@ Copy the `PPSA99248` folder to the console and let your homebrew loader register
 
 **Install again.** When you already have the newest build, Square on the Update page fetches it again and puts it in place, which mends a damaged title folder; your games, saves and settings stay.
 
+**Going back.** An update keeps the program files it replaces in the title's folder (`.previous`, with their sizes and checksums), unless that would leave less than 256 MB free; a later download that needs the room takes them away first. While the build that update put in runs, Triangle on the Update page, "Go back to build N", asks first, checks the kept files, puts them back the way an update is put in place (a power cut half way is undone at the next start), removes the files the update added, and closes PSSwanStation; start it again. Your games, saves, states, covers and settings stay. A kept copy that is not whole is not offered; one whose checksums are wrong is refused and removed, and nothing is changed. The newer build is offered again afterwards.
+
+**Skip this build.** Where the Update page offers a newer build (with its notes, which scroll), Square skips it: the library's header and the menu no longer say it is out. The Update page still offers it, and a newer build is shown again. The choice is kept in `data/update-skipped.txt`.
+
 **From build 17 or earlier, copy the folder.** The updater in builds 14 to 17 downloads and checks a new build, then stops with "The unpacked update is no longer there" and changes nothing. Copy the new `PPSA99248` folder over the old one by FTP instead; from build 18 on, the updater works.
 
 **What's new.** The first start after an update, by the updater or by copying the folder over, opens a list of what was added, changed and fixed since the build you had, build by build, with a count of each at the top. Up and Down or a stick scroll it, L1 and R1 a page at a time, and Cross closes it. Settings, System, About, "What's new" shows every build's changes again. A first install skips it.
