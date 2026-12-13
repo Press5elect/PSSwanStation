@@ -44,5 +44,8 @@ struct Store
 	virtual std::string error() = 0;
 	// What it is called in what is said: "the share", "Google Drive".
 	virtual std::string name() = 0;
+	// Which one it is, beyond the folder's path (the account signed in to):
+	// what a sync remembers is for that one only.
+	virtual std::string where() { return ""; }
 };
 }

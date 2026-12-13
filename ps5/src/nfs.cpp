@@ -346,7 +346,10 @@ std::vector<smb::Entry> list(const std::string& path)
 	std::vector<smb::Entry> entries;
 	Mount *mount = locate(path);
 	if (mount == nullptr)
+	{
+		smb::countListRefusal();
 		return entries;
+	}
 	std::string base = path;
 	while (!base.empty() && base.back() == '/')
 		base.pop_back();
@@ -358,6 +361,8 @@ std::vector<smb::Entry> list(const std::string& path)
 		{
 			if (!(opened == -ENOENT || opened == -EACCES || opened == -ENOTDIR))
 				return opened;
+			if (opened == -EACCES)
+				smb::countListRefusal();
 			note("cannot list " + path.substr(6) + ": " + stripped(nfs_get_error(context)));
 			return 0;
 		}

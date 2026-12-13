@@ -30,6 +30,16 @@ Build 30 (not yet released)
     still drawing, a full queue, all held), from the graphics driver's
     counts (as OGBox does).
   Fixed
+  - Memory cards kept on a share or in the cloud are no longer taken off
+    this console when the share's folder is changed or another account is
+    signed in to: what was remembered of the old place was taken for the
+    new one, so every card not changed since looked removed there and went
+    to data/sync/removed. Now a new place starts again, as a first sync
+    does: nothing is removed, the cards are sent there.
+  - A share folder that answers but refuses to be listed (no permission)
+    stops the sync instead of being taken for an empty one, which also
+    sent every card not changed since to data/sync/removed. A folder not
+    there yet is still an empty one.
   - A file on an SMB or NFS share whose name is empty, "." or "..", or has
     a slash or a control character, is left out of the share's listing
     instead of being read under a different name.

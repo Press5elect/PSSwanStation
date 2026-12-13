@@ -147,6 +147,7 @@ std::atomic<long long> awaitedSince{0};	// a share waited for before a game star
 // longer waited for after a try that made one of these.
 thread_local unsigned settledHere;
 std::atomic<unsigned> failureCount{0};
+std::atomic<unsigned> refusalCount{0};
 std::mutex errorMutex;
 std::string errorText;
 
@@ -860,13 +861,19 @@ std::vector<Entry> list(const std::string& path)
 	std::string relative;
 	Share *share = locate(path, relative);
 	if (share == nullptr)
+	{
+		countListRefusal();
 		return entries;
+	}
 	std::lock_guard<std::recursive_mutex> lock(share->mutex);
 	Busy busy;
 	for (int attempt = 0; attempt < 2; attempt++)
 	{
 		if (!share->connect())
+		{
+			countListRefusal();
 			break;
+		}
 		const long long started = nowMs();
 		smb2dir *dir = smb2_opendir(share->context, relative.c_str());
 		if (dir == nullptr)
@@ -875,6 +882,12 @@ std::vector<Entry> list(const std::string& path)
 			if (!share->lost(started))
 			{
 				// The share answers: it is this folder that cannot be listed.
+				// Not there is an empty folder; anything else (no permission)
+				// is not, for a sync.
+				const uint32_t status = (uint32_t)smb2_get_nterror(share->context);
+				if (status != SMB2_STATUS_OBJECT_NAME_NOT_FOUND && status != SMB2_STATUS_OBJECT_PATH_NOT_FOUND
+						&& status != SMB2_STATUS_NO_SUCH_FILE)
+					countListRefusal();
 				note("cannot list " + path.substr(6) + ": " + error);
 				break;
 			}
@@ -1543,6 +1556,16 @@ Status status()
 unsigned failures()
 {
 	return failureCount.load();
+}
+
+unsigned listRefusals()
+{
+	return refusalCount.load();
+}
+
+void countListRefusal()
+{
+	refusalCount++;
 }
 
 void clearError()

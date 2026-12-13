@@ -200,12 +200,22 @@ struct Remembered
 	std::string hash;
 };
 
-std::map<std::string, Remembered> readState(const std::string& path)
+// The first line, "#where <tab> <place>", says which share or account the
+// rest is about (older builds wrote none, and pass over it: it has too few
+// tabs for a file's line).
+constexpr const char *WhereTag = "#where\t";
+
+std::map<std::string, Remembered> readState(const std::string& path, std::string *where = nullptr)
 {
 	std::map<std::string, Remembered> out;
 	std::vector<uint8_t> bytes;
 	if (!readFile(path, bytes))
 		return out;
+	if (where != nullptr && bytes.size() > strlen(WhereTag) && memcmp(bytes.data(), WhereTag, strlen(WhereTag)) == 0)
+	{
+		const auto end = std::find(bytes.begin(), bytes.end(), (uint8_t)'\n');
+		*where = std::string(bytes.begin() + strlen(WhereTag), end);
+	}
 	std::string text(bytes.begin(), bytes.end());
 	size_t at = 0;
 	while (at < text.size())
@@ -236,9 +246,9 @@ std::map<std::string, Remembered> readState(const std::string& path)
 	return out;
 }
 
-void writeState(const std::string& path, const std::map<std::string, Remembered>& state)
+void writeState(const std::string& path, const std::map<std::string, Remembered>& state, const std::string& where)
 {
-	std::string text;
+	std::string text = WhereTag + where + "\n";
 	for (const auto& [rel, r] : state)
 		text += r.base + "\t" + std::to_string(r.size) + "\t" + std::to_string(r.mtime) + "\t" + r.hash + "\t" + rel + "\n";
 	const size_t slash = path.find_last_of('/');
@@ -329,9 +339,9 @@ bool walkRemote(const std::string& top, const std::string& rel, int depth, bool 
 {
 	if (stopAsked)
 		return false;
-	const unsigned before = smb::failures();
+	const unsigned before = smb::failures(), refusedBefore = smb::listRefusals();
 	const std::vector<smb::Entry> entries = smb::list(top + rel);
-	if (smb::failures() != before)
+	if (smb::failures() != before || smb::listRefusals() != refusedBefore)
 		return false;
 	for (const smb::Entry& entry : entries)
 	{
@@ -384,9 +394,9 @@ struct ShareStore : Store
 	{
 		// Only that folder is listed: first whether it is there at all.
 		const std::string name = under.substr(0, under.size() - 1);
-		const unsigned before = smb::failures();
+		const unsigned before = smb::failures(), refusedBefore = smb::listRefusals();
 		const std::vector<smb::Entry> entries = smb::list(top + "/");
-		if (smb::failures() != before)
+		if (smb::failures() != before || smb::listRefusals() != refusedBefore)
 			return false;
 		if (std::none_of(entries.begin(), entries.end(), [&](const smb::Entry& e) { return e.directory && e.name == name; }))
 			return true;
@@ -416,7 +426,19 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 	}
 	makeDir(local);
 	const std::string statePath = rootDir + "data/sync/" + name + ".state";
-	std::map<std::string, Remembered> state = readState(statePath);
+	// What this console remembers is of one share folder or one account: of
+	// another (the share or its folder changed, another account signed in
+	// to), every file here unchanged since looked removed there, and went to
+	// data/sync/removed. Then it starts again, as a first sync does: nothing
+	// is removed on either side, what differs is a conflict, both kept.
+	const std::string where = store.where() + "\t" + remote;
+	std::string rememberedWhere;
+	std::map<std::string, Remembered> state = readState(statePath, &rememberedWhere);
+	if (!rememberedWhere.empty() && rememberedWhere != where && !state.empty())
+	{
+		diag::mark("files: %s: synced before with another place; started again (nothing removed)", name.c_str());
+		state.clear();
+	}
 	const auto inScope = [&only](const std::string& rel) {
 		return only.empty() || std::any_of(only.begin(), only.end(),
 				[&rel](const std::string& under) { return rel.compare(0, under.size(), under) == 0; });
@@ -697,7 +719,7 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 			report.error = "the share's list could not be written: " + error;
 		}
 	}
-	writeState(statePath, state);
+	writeState(statePath, state, where);
 }
 
 // What to keep the same, as it is set now.

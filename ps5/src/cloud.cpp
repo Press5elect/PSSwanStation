@@ -426,6 +426,7 @@ public:
 
 	std::string error() override { return why; }
 	std::string name() override { return "Google Drive"; }
+	std::string where() override { return name() + " " + account(); }
 
 private:
 	struct File
@@ -551,6 +552,7 @@ public:
 
 	std::string error() override { return why; }
 	std::string name() override { return "Dropbox"; }
+	std::string where() override { return name() + " " + account(); }
 
 private:
 	static std::string lower(std::string text)

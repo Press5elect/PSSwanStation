@@ -996,6 +996,12 @@ struct Status
 void streamOnThisThread(bool only);
 Status status();
 unsigned failures();
+// Listings the share answered but refused (the folder there and not to be
+// read: no permission), counted apart from failures(): a sync takes such a
+// folder for one it cannot see, not for an empty one. A folder not there is
+// empty and not counted.
+unsigned listRefusals();
+void countListRefusal();
 std::string lastError();
 void clearError();
 // Waking a server that sleeps: the hardware address network.cfg names
