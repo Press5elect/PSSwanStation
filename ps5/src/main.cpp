@@ -230,6 +230,27 @@ std::string userAgent()
 // source is in.
 constexpr const char *ReleasesUrl = "https://api.github.com/repos/Press5elect/PSSwanStation/releases/latest";
 
+// Where the presenter waited for an image to draw into, and why: the
+// driver's counts since the last call (Mesa patch 0016, as OGBox and Crux2
+// log them). Taken every time, so a window never mixes the menu with a game;
+// written only while a game runs. A vblank is the display's pace, the GPU a
+// present still waiting for its frame, a full queue flips still to show.
+extern "C" int wsi_videoout_take_wait_stats(uint64_t *values, int count) __attribute__((weak));
+
+static void logAcquireWaits(double seconds)
+{
+	if (wsi_videoout_take_wait_stats == nullptr)
+		return;
+	uint64_t w[10] = {};
+	if (wsi_videoout_take_wait_stats(w, 10) != 10 || !host::running() || w[0] == 0)
+		return;
+	const double s = seconds > 1.0 ? seconds : 1.0;
+	diag::mark("presenter: acquire: per second %.0f acquires, %.0f waited; vblank %.0f (%.1f ms/s), "
+			"GPU frame %.0f (%.1f ms/s), queue full %.0f (%.1f ms/s), images held %.0f (%.1f ms/s)",
+			w[0] / s, w[1] / s, w[2] / s, w[3] / 1e6 / s, w[4] / s, w[5] / 1e6 / s, w[6] / s, w[7] / 1e6 / s,
+			w[8] / s, w[9] / 1e6 / s);
+}
+
 int main(int argc, char **argv)
 {
 	platform::earlyInit();
@@ -414,8 +435,10 @@ int main(int argc, char **argv)
 		// What the heap freed goes back to the pool the GPU allocates from.
 		if (time - heapTrimmed >= 10.0)
 		{
+			const double window = time - heapTrimmed;
 			heapTrimmed = time;
 			platform::trimHeap();
+			logAcquireWaits(window);
 		}
 		if (took > 0.75)
 			diag::mark("main: the screen stood still for %.1f s", took);

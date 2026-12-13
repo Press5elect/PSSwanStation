@@ -23,7 +23,16 @@ Build 30 (not yet released)
     as Sinden's setup for emulators has the gun's front buttons send them.
     The setting says that the console's keyboard and "disconnected"
     notices are the gun and expected.
+  - The boot log names every settings change, its value and whether it is
+    the general value or the running game's own (as Crux2 does).
+  - The boot log has, every ten seconds of a game, where the display's
+    images were waited for and why (the display's pace, a frame the GPU is
+    still drawing, a full queue, all held), from the graphics driver's
+    counts (as OGBox does).
   Fixed
+  - A file on an SMB or NFS share whose name is empty, "." or "..", or has
+    a slash or a control character, is left out of the share's listing
+    instead of being read under a different name.
   - A secure download (updates, covers, achievements, cloud saves) is no
     longer followed to a plain HTTP address when the server redirects it
     there (as OGBox does).
