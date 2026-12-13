@@ -10,6 +10,7 @@
 	the display (FIFO), and that wait is what paces the emulator.
 */
 #include "fe.h"
+#include "notify.h"
 #include "cloud.h"
 #include "display.h"
 #include "tuning.h"
@@ -538,6 +539,8 @@ int main(int argc, char **argv)
 	diag::mark("main: closing");
 	web::shutdown();
 	host::shutdown();
+	// Achievement notifications still waiting for their turn are shown now.
+	notify::closing(4000);
 	discdrive::stop();
 	netfiles::finish();
 	cloud::finish();

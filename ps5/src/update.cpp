@@ -1097,9 +1097,11 @@ int numberOf(const std::string& text)
 
 // The kept build's manifest, and each of its files at its size (and, with
 // `digests`, with its SHA-256). Empty when it can be put back, else why not.
-std::string readKept(const std::string& appDir, Kept& kept, bool digests)
+std::string readKept(const std::string& appDir, Kept& kept, bool digests, bool *unreadable = nullptr)
 {
 	kept = Kept();
+	if (unreadable != nullptr)
+		*unreadable = false;
 	const std::string dir = appDir + ".previous/";
 	std::vector<std::string> lines;
 	if (!readLines(dir + "manifest", lines))
@@ -1153,10 +1155,36 @@ std::string readKept(const std::string& appDir, Kept& kept, bool digests)
 		if (!lookAt(path, st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != file.size)
 			return format("The kept copy of build %d is incomplete (%s).", kept.build, file.path.c_str());
 		std::string hash;
-		if (digests && (!hashFile(path, hash) || hash != file.hash))
+		if (digests && !hashFile(path, hash))
+		{
+			// Not read (the storage, or asked to stop): not known to be damaged.
+			if (unreadable != nullptr)
+				*unreadable = true;
+			return format("The kept copy of build %d could not be read (%s).", kept.build, file.path.c_str());
+		}
+		if (digests && hash != file.hash)
 			return format("The kept copy of build %d is damaged (%s).", kept.build, file.path.c_str());
 	}
 	return "";
+}
+
+// At the start, with no update or going back half done (no journal, no
+// rollback marker in .update/): a kept copy that can never be offered (its
+// list missing or damaged, a file missing, or kept by an update to another
+// build than the one that runs: the folder was changed by hand) is removed,
+// not left on the storage for good.
+void dropUnusableKept(const Setup& use)
+{
+	const std::string keptDir = use.appDir + ".previous";
+	if (!pathExists(keptDir) || pathExists(use.appDir + ".update/journal") || pathExists(use.appDir + ".update/rollback"))
+		return;
+	Kept kept;
+	const std::string why = readKept(use.appDir, kept, false);
+	if (why.empty() && kept.installed == use.build)
+		return;
+	diag::mark("update: the kept build cannot be gone back to (%s); removed", why.empty()
+			? format("kept by the update to build %d, and this is build %d", kept.installed, use.build).c_str() : why.c_str());
+	removeTree(keptDir);
 }
 
 // What status() says of the kept build: one that is whole, kept by the update
@@ -1178,6 +1206,20 @@ void makeRoom(const Setup& use, uint64_t needed)
 	const int64_t free = freeBytes(use, use.appDir);
 	if (free < 0 || (uint64_t)free >= needed || !pathExists(use.appDir + ".previous"))
 		return;
+	// A kept copy that can be offered goes only when that is enough; one that
+	// cannot be offered is of no use anyway.
+	uint64_t kept = 0;
+	{
+		std::lock_guard<std::mutex> lock(stateMutex);
+		kept = keptBuild > 0 ? keptBytes : 0;
+	}
+	if (kept > 0 && (uint64_t)free + kept < needed)
+	{
+		diag::mark("update: the build kept from before stays: removing it would not make room (%lld MiB free, %llu MiB "
+				"kept, %llu MiB needed)", (long long)(free >> 20), (unsigned long long)(kept >> 20),
+				(unsigned long long)(needed >> 20));
+		return;
+	}
 	diag::mark("update: the build kept from before is removed to make room (%lld MiB free, %llu MiB needed)",
 			(long long)(free >> 20), (unsigned long long)(needed >> 20));
 	removeTree(use.appDir + ".previous");
@@ -1362,12 +1404,9 @@ Outcome verifyAndUnpack(const Setup& use, const Release& release, const std::str
 	}
 	if (error.empty())
 	{
-		// Room for what is unpacked (at most all of it): the build kept from
-		// before goes first when there is too little.
-		uint64_t unpacked = 0;
-		for (const Entry& file : files)
-			unpacked += file.size;
-		makeRoom(use, unpacked + FreeMargin);
+		// Room for what is unpacked: files the folder already has as the
+		// release has them are not, so the build kept from before goes only
+		// when a file cannot be written (below), and that file is tried again.
 		std::string plan;
 		size_t same = 0;
 		uint64_t sameBytes = 0;
@@ -1385,7 +1424,20 @@ Outcome verifyAndUnpack(const Setup& use, const Release& release, const std::str
 				sameBytes += file.size;
 				continue;
 			}
-			if (!unpack(zip, file, dir + "stage/" + file.path))
+			bool unpacked = unpack(zip, file, dir + "stage/" + file.path);
+			if (!unpacked && pathExists(use.appDir + ".previous"))
+			{
+				const mz_zip_error reason = mz_zip_get_last_error(&zip);
+				if (reason == MZ_ZIP_NO_ERROR || reason == MZ_ZIP_WRITE_CALLBACK_FAILED)
+				{
+					diag::mark("update: %s could not be written; the build kept from before is removed to make room",
+							file.path.c_str());
+					removeTree(use.appDir + ".previous");
+					refreshKept(use);
+					unpacked = unpack(zip, file, dir + "stage/" + file.path);
+				}
+			}
+			if (!unpacked)
 			{
 				// What miniz says, or (no word from it, or only that writing
 				// failed) what that comes down to.
@@ -1614,7 +1666,14 @@ bool undo(const std::string& appDir, bool& hadJournal, int& restored)
 			{
 				if (cut())
 					return false;
-				rename(place.c_str(), staged.c_str());
+				// Not moved back: the old file is not put over it (in a going
+				// back it is the kept build's own), and the undo is not whole.
+				if (rename(place.c_str(), staged.c_str()) != 0)
+				{
+					diag::mark("update: %s could not be moved back to the stage (errno %d)", path.c_str(), errno);
+					complete = false;
+					continue;
+				}
 			}
 			if (cut())
 				return false;
@@ -1702,6 +1761,7 @@ void init(const Setup& given)
 		initialised = true;
 		use = setup;
 	}
+	dropUnusableKept(use);
 	refreshKept(use);
 }
 
@@ -1981,6 +2041,10 @@ bool apply(const Setup& use, int build, bool rollback)
 	}
 	removeTree(dir);
 	refreshKept(use);
+	// A build skipped before is offered again from another build (one gone
+	// back to included).
+	if (!use.skipFile.empty())
+		unlink(use.skipFile.c_str());
 	if (rollback)
 		diag::mark("update: build %d is back (%zu files); the title closes", build, plan.size());
 	else
@@ -1996,12 +2060,14 @@ void runGoBack(const Setup& use)
 	const std::string dir = use.appDir + ".update/";
 	const std::string keptDir = use.appDir + ".previous/";
 	Kept kept;
-	std::string error = readKept(use.appDir, kept, true);
-	if (!error.empty() && stopRequested)
+	bool unreadable = false;
+	std::string error = readKept(use.appDir, kept, true, &unreadable);
+	if (!error.empty() && (stopRequested || unreadable))
 	{
-		// Asked to end (a new set-up) while the digests were read: nothing is
-		// changed, and the kept copy stays.
-		finish(State::Failed, "Going back was stopped.");
+		// Asked to end (a new set-up) while the digests were read, or a file
+		// could not be read (not known to be damaged): nothing is changed,
+		// and the kept copy stays.
+		finish(State::Failed, stopRequested ? std::string("Going back was stopped.") : error + " It is still kept.");
 		return;
 	}
 	if (error.empty() && kept.installed != use.build)

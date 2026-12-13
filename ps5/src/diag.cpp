@@ -503,7 +503,12 @@ void sendNotification(const char *text)
 		char message[3075];
 	} request;
 	memset(&request, 0, sizeof(request));
-	strncpy(request.message, text, sizeof(request.message) - 1);
+	size_t length = strnlen(text, sizeof(request.message) - 1);
+	// Cut short: not in the middle of a UTF-8 character.
+	if (text[length] != '\0')
+		while (length > 0 && ((unsigned char)text[length] & 0xc0) == 0x80)
+			length--;
+	memcpy(request.message, text, length);
 	sceKernelSendNotificationRequest(0, &request, sizeof(request), 0);
 #else
 	(void)text;
@@ -850,7 +855,12 @@ void popup(const char *text)
 		char message[3075];
 	} request;
 	memset(&request, 0, sizeof(request));
-	strncpy(request.message, text, sizeof(request.message) - 1);
+	size_t length = strnlen(text, sizeof(request.message) - 1);
+	// Cut short: not in the middle of a UTF-8 character.
+	if (text[length] != '\0')
+		while (length > 0 && ((unsigned char)text[length] & 0xc0) == 0x80)
+			length--;
+	memcpy(request.message, text, length);
 	sceKernelSendNotificationRequest(0, &request, sizeof(request), 0);
 #else
 	(void)text;

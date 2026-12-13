@@ -29,7 +29,8 @@ enum class Sound
 // /data (empty for none; anything else is dropped). `trophy`: in the Trophies
 // channel, so that it follows the player's trophy notification settings, as a
 // real trophy does.
-void rich(const std::string& message, const std::string& sub, const std::string& icon, Sound sound, bool trophy);
+// False when not taken (the queue full, or the title closing).
+bool rich(const std::string& message, const std::string& sub, const std::string& icon, Sound sound, bool trophy);
 // The system's plain notification, through the same queue.
 void plain(const std::string& text);
 // No rich notification before `seconds` from now (one in a game's first
@@ -46,8 +47,11 @@ bool achievementsMastered(const std::string& title, const std::string& text, con
 // A game with achievements started: its first notification waits a moment.
 void gameLoaded();
 
-// Until the queue is empty, at most `ms` (the title closing).
+// Until the queue is empty, at most `ms` (the tests).
 void flush(int ms);
+// The title closing: what still waits is shown at once as plain notifications,
+// and one being sent is waited for, at most `ms`. Nothing is taken after it.
+void closing(int ms);
 
 // For the tests: the rich notification's JSON, and the relay payload with it
 // written into its room (empty when the relay has no room or it does not fit).

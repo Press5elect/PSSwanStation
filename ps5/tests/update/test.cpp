@@ -1476,15 +1476,18 @@ void testKeep()
 	update::Status status = update::status();
 	CHECK(status.previous == 9);
 	CHECK(status.previousBytes == bytes);
-	// As a build copied in by hand later: not offered (after OGBox 7f8268c).
+	// As a build copied in by hand later: not offered (after OGBox 7f8268c), and removed at the
+	// start, as it never can be.
+	const size_t marksAtStart = testMarks().size();
 	update::init(setupFor("good", 11, true));
 	CHECK(update::status().previous == 0);
+	CHECK(markedWith("cannot be gone back to", marksAtStart));
+	CHECK(!exists(title + ".previous"));
 	update::goBack();
 	status = update::status();
 	CHECK_STATE(status, State::Failed);
 	CHECK(status.rollback);
 	CHECK_TEXT(status.error, "No earlier build is kept");
-	CHECK(exists(kept + "manifest"));
 }
 
 void testNotKept()
@@ -1716,9 +1719,13 @@ void testKeptRefused()
 	{
 		restoreTitle("kept-template");
 		one.change();
-		const Tree changed = snapshot(title);
+		// At the start, a kept copy that can never be offered is removed; the rest as it was.
+		Tree changed = snapshot(title);
+		for (auto it = changed.begin(); it != changed.end();)
+			it = it->first.rfind(".previous", 0) == 0 ? changed.erase(it) : std::next(it);
 		update::init(setupFor("good", 10, true));
 		CHECK(update::status().previous == 0);
+		CHECK(!exists(title + ".previous"));
 		update::goBack();
 		const update::Status status = settle();
 		CHECK_STATE(status, State::Failed);
@@ -1798,7 +1805,21 @@ void testRoomForDownload()
 {
 	Tree before, installed;
 	installKept("good", before, installed);
-	freeSpace = [](const std::string&) -> int64_t { return exists(title + ".previous") ? 10ll << 20 : 1ll << 40; };
+	// Far too little room, the kept build or not: it stays (removing it would not help).
+	freeSpace = [](const std::string&) -> int64_t { return 1ll << 20; };
+	const size_t marksFirst = testMarks().size();
+	downloadOf("newer", true, 10);
+	CHECK(markedWith("would not make room", marksFirst));
+	CHECK(exists(title + ".previous/manifest"));
+	update::init(setupFor("good", 10, true));
+	CHECK(update::status().previous == 9);
+	// One byte short of the room the download needs while the kept build is there: removing it is
+	// enough, so it goes.
+	const int64_t zip = (int64_t)contentOf(fixtures + "newer/PSSwanStation-PS5-PPSA99248-build11.zip").size();
+	CHECK(zip > 0);
+	freeSpace = [zip](const std::string&) -> int64_t {
+		return exists(title + ".previous") ? (32ll << 20) + zip - 1 : 1ll << 40;
+	};
 	const size_t marksBefore = testMarks().size();
 	CHECK_STATE(downloadOf("newer", true, 10), State::Ready);
 	CHECK(markedWith("removed to make room", marksBefore));

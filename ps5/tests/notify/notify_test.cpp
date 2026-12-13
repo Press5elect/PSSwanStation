@@ -170,6 +170,38 @@ int main(int argc, char **argv)
 	CHECK(s_plain.size() == 1 && s_plain[0] == "Second\nIts line");
 	CHECK(!notify::achievementUnlocked("Third", "", ""));
 
+	// Text from the server that is not valid UTF-8: U+FFFD in its place, the rest as it was.
+	const std::string odd = notify::payload("bad\xff\xc3 \xc3\xa9\xe2\x82\xac \xed\xa0\x80", "", "", Sound::Default, false, "x", "1");
+	CHECK(has(odd, "\"body\":\"bad\xef\xbf\xbd\xef\xbf\xbd \xc3\xa9\xe2\x82\xac \xef\xbf\xbd\xef\xbf\xbd\xef\xbf\xbd\""));
+
+	// A listener that takes the connection and never reads: the worker is not held for good, and
+	// a full queue is refused (the caller shows the title's own notice), not dropped in silence.
+	const int stuck = socket(AF_INET, SOCK_STREAM, 0);
+	sockaddr_in stuckAddress{};
+	stuckAddress.sin_family = AF_INET;
+	stuckAddress.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	CHECK(bind(stuck, reinterpret_cast<sockaddr *>(&stuckAddress), sizeof(stuckAddress)) == 0);
+	length = sizeof(stuckAddress);
+	CHECK(getsockname(stuck, reinterpret_cast<sockaddr *>(&stuckAddress), &length) == 0);
+	CHECK(listen(stuck, 4) == 0);
+	int stuckRcv = 1024;
+	setsockopt(stuck, SOL_SOCKET, SO_RCVBUF, &stuckRcv, sizeof(stuckRcv));
+	setenv("SWANSTATION_NOTIFY_PORT", std::to_string(ntohs(stuckAddress.sin_port)).c_str(), 1);
+	setenv("SWANSTATION_NOTIFY_GAP_MS", "100000", 1);	// nothing leaves the queue in this part
+	notify::hold(1000);
+	int taken = 0;
+	for (int i = 0; i < 40; i++)
+		taken += notify::rich("Queued " + std::to_string(i), "", "", Sound::Trophy, true) ? 1 : 0;
+	CHECK(taken >= 24 && taken <= 25);	// 24 waiting, perhaps one already taken by the worker
+
+	// The title closing: what waits is shown at once, plainly; nothing is taken after it.
+	const size_t plainBefore = s_plain.size();
+	notify::closing(8000);
+	CHECK(s_plain.size() - plainBefore >= 24);
+	CHECK(!s_plain.empty() && s_plain[plainBefore].rfind("Queued ", 0) == 0);
+	CHECK(!notify::rich("After", "", "", Sound::Trophy, true));
+	close(stuck);
+
 	if (s_failures == 0)
 		std::printf("notifications: all checks passed\n");
 	return s_failures == 0 ? 0 : 1;

@@ -62,7 +62,7 @@ struct Shared
 	std::mutex lock;
 	std::condition_variable wake, idle;
 	std::deque<Toast> queue;
-	bool started = false, sending = false;
+	bool started = false, sending = false, closing = false;
 	std::chrono::steady_clock::time_point holdUntil{};
 };
 Shared& shared()
@@ -72,6 +72,8 @@ Shared& shared()
 }
 constexpr size_t MostQueued = 24;
 std::atomic<int> richNow{-1};
+// When the last rich notification did not reach the console (worker thread).
+std::atomic<std::chrono::steady_clock::time_point> failedAt{};
 
 #if defined(SWANSTATION_HOST)
 // The PC tests: where the relay is, the stand-in loader's port, the gap.
@@ -96,11 +98,46 @@ std::chrono::milliseconds gap()
 constexpr char RelayMarker[] = "PSSWANSTATION-NOTIFY-RELAY-JSON-V1";
 constexpr size_t RelayRoom = 16384;
 
+// The length of the valid UTF-8 sequence at `at`, 0 when it is not one.
+size_t utf8Length(const std::string& s, size_t at)
+{
+	const unsigned char c = (unsigned char)s[at];
+	size_t length = c < 0x80 ? 1 : c >= 0xc2 && c <= 0xdf ? 2 : c >= 0xe0 && c <= 0xef ? 3 : c >= 0xf0 && c <= 0xf4 ? 4 : 0;
+	if (length == 0 || at + length > s.size())
+		return 0;
+	for (size_t i = 1; i < length; i++)
+		if (((unsigned char)s[at + i] & 0xc0) != 0x80)
+			return 0;
+	const unsigned char second = (unsigned char)s[at + 1];
+	// No over-long forms, no surrogates, nothing past U+10FFFF.
+	if ((c == 0xe0 && second < 0xa0) || (c == 0xed && second > 0x9f) || (c == 0xf0 && second < 0x90)
+			|| (c == 0xf4 && second > 0x8f))
+		return 0;
+	return length;
+}
+
+// A JSON string. Text from the server is not trusted: a byte that is not
+// valid UTF-8 becomes U+FFFD, so the console's parser never refuses the
+// notification for it.
 std::string quote(const std::string& s)
 {
 	std::string out = "\"";
-	for (const unsigned char c : s)
+	for (size_t at = 0; at < s.size();)
 	{
+		const size_t length = utf8Length(s, at);
+		if (length == 0)
+		{
+			out += "\xef\xbf\xbd";
+			at++;
+			continue;
+		}
+		if (length > 1)
+		{
+			out.append(s, at, length);
+			at += length;
+			continue;
+		}
+		const unsigned char c = (unsigned char)s[at++];
 		if (c == '"' || c == '\\')
 		{
 			out += '\\';
@@ -159,7 +196,8 @@ SendFunction ownSender()
 // The relay payload as built (notify-relay.elf in the title folder), read once.
 const std::string& relay()
 {
-	static const std::string data = [] {
+	// Never freed: the worker may still read it while the process ends.
+	static const std::string& data = *new std::string([] {
 		std::string path = appDir + "notify-relay.elf";
 #if defined(SWANSTATION_HOST)
 		if (const char *given = testValue("SWANSTATION_NOTIFY_RELAY"))
@@ -177,7 +215,7 @@ const std::string& relay()
 		if (bytes.empty())
 			diag::mark("notify: %s is not there: no rich notifications through the payload loader", path.c_str());
 		return bytes;
-	}();
+	}());
 	return data;
 }
 
@@ -217,6 +255,10 @@ bool sendRelay(const std::string& json)
 	if (ok)
 	{
 		fcntl(fd, F_SETFL, flags);
+		// A listener that takes the connection and stops reading does not
+		// hold the notifications for good.
+		timeval limit{ 3, 0 };
+		setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
 		for (size_t sent = 0; ok && sent < image.size();)
 		{
 			const ssize_t n = send(fd, image.data() + sent, image.size() - sent, MSG_NOSIGNAL);
@@ -281,6 +323,7 @@ void sendNow(const Toast& t)
 			diag::mark("notify: rich notifications through the payload loader (notify-relay.elf)");
 		return;
 	}
+	failedAt = std::chrono::steady_clock::now();
 	if (richNow.exchange(0) != 0)
 		diag::mark("notify: no rich notification reached the console (no libSceNotification, no payload loader on "
 				"port %d): the title's own notices", relayPort());
@@ -310,8 +353,16 @@ void worker()
 			auto when = holdUntil;
 			if (lastRich.time_since_epoch().count() != 0 && lastRich + gap() > when)
 				when = lastRich + gap();
-			if (when > std::chrono::steady_clock::now())
-				std::this_thread::sleep_until(when);
+			std::unique_lock<std::mutex> lock(s.lock);
+			s.wake.wait_until(lock, when, [&s] { return s.closing; });
+			// The title closing: no time left to wait for its turn.
+			if (s.closing)
+				t.rich = false;
+		}
+		if (!t.rich && !t.sub.empty())
+		{
+			t.message += "\n" + t.sub;
+			t.sub.clear();
 		}
 		sendNow(t);
 		if (t.rich)
@@ -329,15 +380,18 @@ void startWorker(Shared& s)
 	}
 }
 
-void queue(Toast t)
+// False when it is not taken (the queue full, or the title closing): the
+// caller tells the player itself.
+bool queue(Toast t)
 {
 	Shared& s = shared();
 	std::lock_guard<std::mutex> lock(s.lock);
+	if (s.queue.size() >= MostQueued || s.closing)
+		return false;
 	startWorker(s);
-	if (s.queue.size() >= MostQueued)
-		return;
 	s.queue.push_back(std::move(t));
 	s.wake.notify_one();
+	return true;
 }
 
 // Whether a rich notification has a way to the console at all: without
@@ -347,7 +401,13 @@ bool reachable()
 {
 	if (richNow.load() == -1 && ownSender() == nullptr && relay().empty())
 		richNow = 0;
-	return richNow.load() != 0;
+	if (richNow.load() != 0)
+		return true;
+	// One that did not get through (the loader busy a moment) is tried again a
+	// minute later; with no way at all, never.
+	const auto failed = failedAt.load();
+	return failed.time_since_epoch().count() != 0 && std::chrono::steady_clock::now() - failed > std::chrono::seconds(60)
+			&& (ownSender() != nullptr || !relay().empty());
 }
 }
 
@@ -394,7 +454,7 @@ std::string relayImage(const std::string& relayBytes, const std::string& json)
 	return {};
 }
 
-void rich(const std::string& message, const std::string& sub, const std::string& icon, Sound sound, bool trophy)
+bool rich(const std::string& message, const std::string& sub, const std::string& icon, Sound sound, bool trophy)
 {
 	Toast t;
 	t.rich = true;
@@ -403,7 +463,7 @@ void rich(const std::string& message, const std::string& sub, const std::string&
 	t.icon = icon.rfind("https://", 0) == 0 || icon.rfind("/data/", 0) == 0 ? icon : std::string();
 	t.sound = sound;
 	t.trophy = trophy;
-	queue(std::move(t));
+	return queue(std::move(t));
 }
 
 void plain(const std::string& text)
@@ -430,16 +490,14 @@ bool achievementUnlocked(const std::string& title, const std::string& descriptio
 {
 	if (!reachable())
 		return false;
-	rich(title, description, badgeUrl, Sound::Trophy, true);
-	return true;
+	return rich(title, description, badgeUrl, Sound::Trophy, true);
 }
 
 bool achievementsMastered(const std::string& title, const std::string& text, const std::string& iconUrl)
 {
 	if (!reachable())
 		return false;
-	rich(title, text, iconUrl, Sound::Platinum, true);
-	return true;
+	return rich(title, text, iconUrl, Sound::Platinum, true);
 }
 
 void gameLoaded()
@@ -452,5 +510,23 @@ void flush(int ms)
 	Shared& s = shared();
 	std::unique_lock<std::mutex> lock(s.lock);
 	s.idle.wait_for(lock, std::chrono::milliseconds(ms), [&s] { return s.queue.empty() && !s.sending; });
+}
+
+void closing(int ms)
+{
+	Shared& s = shared();
+	std::deque<Toast> left;
+	{
+		std::unique_lock<std::mutex> lock(s.lock);
+		s.closing = true;
+		s.wake.notify_all();
+		left.swap(s.queue);
+	}
+	// What waited for its turn is shown now, plainly: never lost at the close.
+	for (const Toast& t : left)
+		diag::popup((t.message + (t.sub.empty() ? "" : "\n" + t.sub)).c_str());
+	// One being sent is let finish (the relay ends within a few seconds).
+	std::unique_lock<std::mutex> lock(s.lock);
+	s.idle.wait_for(lock, std::chrono::milliseconds(ms), [&s] { return !s.sending; });
 }
 }

@@ -1606,7 +1606,10 @@ void updatePage(Frame& f)
 		break;
 	case update::State::Failed:
 		line(status.rollback ? "Going back did not go through" : "The update did not go through", t.text, Bold, 30);
-		line(status.error.empty() ? std::string("Nothing was changed.") : status.error + " Nothing was changed.", t.dim,
+		// (An error that says what it removed or kept says the rest itself.)
+		line(status.error.empty() ? std::string("Nothing was changed.")
+				: status.error.find("removed.") != std::string::npos || status.error.find("still kept.") != std::string::npos
+				? status.error : status.error + " Nothing was changed.", t.dim,
 				Body, 24);
 		hints.push_back({ confirmButton, "Ask again" });
 		if (hit(confirmButton))

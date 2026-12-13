@@ -24,7 +24,10 @@ Build 30 (not yet released)
     when the title may not use it, a small payload sent to the payload
     loader (notify-relay.elf); without either, the title's own notice as
     before. From Crux2 (Crux2 by Press5elect), whose approach is Porpoise's
-    and PS5SX2's. Not yet tried on a console.
+    and PS5SX2's. Notifications still waiting their turn when
+    PSSwanStation closes are shown at once as plain ones, and a name with
+    broken characters is sent with replacement marks instead of being
+    refused. Not yet tried on a console.
   - Updates keep the build they replace, and can go back to it (after
     OGBox's, OGBox by Press5elect; the idea after ProsperoEden): after an
     update the old program files are kept in the title's folder
@@ -35,7 +38,10 @@ Build 30 (not yet released)
     the same journal as an update, taking away the files the update added,
     and PSSwanStation closes. A kept copy that is not whole is not offered;
     one whose checksums are wrong is refused and removed, the title
-    untouched. Not yet tried on a console.
+    untouched; one that cannot be read stays. A kept copy that does not
+    belong to the build running (another build was put in by hand) is
+    removed at start, and it is not removed for a download it would not
+    make room for. Not yet tried on a console.
   - Skip this build (Square on the Update page, where a newer build is
     offered with its notes): remembered in data/update-skipped.txt; the
     library's header and the menu no longer say that build is out, the
