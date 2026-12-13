@@ -1,0 +1,59 @@
+From c08a532bdbc44a8fcffed91ccc96fe3092edede6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 8 Dec 2026 08:15:28 +0000
+Subject: [PATCH 20/20] wsi/videoout: time the open and the 119.88 Hz configure
+
+The open, the high-frame-rate configure and the settle loop log their times. On the console the
+configure takes 1.9-2.9 s at every start of the title (the output is back at 59.94 Hz each time a
+title starts, so there is no mode to keep). Nothing else changes.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/vulkan/wsi/wsi_common_videoout.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/src/vulkan/wsi/wsi_common_videoout.c b/src/vulkan/wsi/wsi_common_videoout.c
+index 94860c413ec..1f49a37ee41 100644
+--- a/src/vulkan/wsi/wsi_common_videoout.c
++++ b/src/vulkan/wsi/wsi_common_videoout.c
+@@ -464,11 +464,13 @@ videoout_open_locked(void)
+    if (out->opened)
+       return out->handle >= 0;
+    out->opened = true;
++   const uint64_t open_from = os_time_get_nano();
+    out->handle = sceVideoOutOpen(PS5_VIDEO_OUT_USER_SYSTEM, 0, 0, NULL);
+    if (out->handle < 0) {
+       fprintf(stderr, "wsi/videoout: sceVideoOutOpen failed: 0x%08x\n", (unsigned)out->handle);
+       return false;
+    }
++   fprintf(stderr, "wsi/videoout: opened in %.0f ms\n", (double)(os_time_get_nano() - open_from) / 1e6);
+    const char *const declined = getenv(VIDEOOUT_NO_HIGH_FRAME_RATE_ENV);
+    if (declined != NULL && declined[0] != '\0' && declined[0] != '0') {
+       fprintf(stderr, "wsi/videoout: 59.94 Hz asked for by the title; 119.88 Hz not tried\n");
+@@ -480,10 +482,14 @@ videoout_open_locked(void)
+        * a configure that was asked for and returned 0 counts. */
+       const int supported =
+          sceVideoOutIsOutputSupported(out->handle, PS5_VIDEO_OUT_MODE_HIGH_FRAME_RATE, NULL, NULL, NULL);
++      const uint64_t configure_from = os_time_get_nano();
+       const int configured =
+          supported > 0
+             ? sceVideoOutConfigureOutput(out->handle, PS5_VIDEO_OUT_MODE_HIGH_FRAME_RATE, NULL, NULL, NULL)
+             : -1;
++      if (supported > 0)
++         fprintf(stderr, "wsi/videoout: 119.88 Hz configured in %.0f ms (%d)\n",
++                 (double)(os_time_get_nano() - configure_from) / 1e6, configured);
+       out->high_frame_rate = supported > 0 && configured == 0;
+       const char *const variable = getenv(VIDEOOUT_VRR_ENV);
+       const bool variable_asked = variable != NULL && variable[0] == '1';
+@@ -518,6 +524,8 @@ videoout_open_locked(void)
+                 os_time_get_nano() - settle_from >= VIDEOOUT_HIGH_REFRESH_SETTLE_NS)
+                break;
+          }
++         fprintf(stderr, "wsi/videoout: the rate measured in %u round(s), %.0f ms\n", rounds,
++                 (double)(os_time_get_nano() - settle_from) / 1e6);
+          if (period != 0 && period <= VIDEOOUT_HIGH_REFRESH_LIMIT_NS && rounds > 1)
+             fprintf(stderr, "wsi/videoout: 119.88 Hz settled after %.0f ms\n",
+                     (double)(os_time_get_nano() - settle_from) / 1e6);
+-- 
+2.43.0
+

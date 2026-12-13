@@ -1,0 +1,32 @@
+From 1e273629cd09eba8ec9f516aa83371360b8c87b0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 09:16:51 +0000
+Subject: [PATCH] build-radv: PS5 Mesa c9a92597421 (Mesa main of 2026-11-20 and
+ later fixes over 78291895cd5)
+
+- Mesa: 78291895cd5 with OGBox's 0025 (OGBox by Press5elect): Mesa main
+  merged up to 05eb1dc97c0 (2026-11-20) and 20 later upstream fixes (up to
+  afec8ff3038, 2026-11-28); and OGBox's 0026, the video-out open and the
+  119.88 Hz configure timed in the log.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tools/build-radv.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tools/build-radv.sh b/tools/build-radv.sh
+index a245e1f..89bc907 100644
+--- a/tools/build-radv.sh
++++ b/tools/build-radv.sh
+@@ -26,7 +26,7 @@ set -euo pipefail
+ 
+ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ mesa_fork="${PS5_MESA_FORK:-$root/../PS5_Mesa}"
+-mesa_revision=${PS5_MESA_REVISION:-78291895cd54ee80f96f4ca1751d21d3f14cbee6}
++mesa_revision=${PS5_MESA_REVISION:-c9a92597421d43b83483a1b840a276f152b19f7e}
+ variant=${1:-debug}
+ sdk="$root/.deps/native/ps5-payload-sdk"
+ source_tree="$root/.deps/work/radv-src"
+-- 
+2.43.0
+

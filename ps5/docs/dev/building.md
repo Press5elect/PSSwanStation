@@ -14,15 +14,15 @@ PS5_VKHomebrewUI/    mihawk-99/PS5_VKHomebrewUI + ps5/patches/PS5_VKHomebrewUI
 deps-src/            the libraries below
 ```
 
-## The pins (build 29)
+## The pins (build 30)
 
 | Part | Revision | From |
 | --- | --- | --- |
-| PS5_Mesa | `75238ae4db32` + 18 patches = `78291895cd54` | PS5_Mesa main of 2026-11-17, Crux2's RADV patches (to its 0024), OGBox's HDR10 framebuffers |
-| PS5_Vulkan | `7f492b4c6f67` + 6 patches = `bb6ac5005456` | Its Mesa pin is the revision above; the payload SDK at `3345cde` (upstream's v0.45) |
+| PS5_Mesa | `75238ae4db32` + 20 patches = `c9a92597421d` | PS5_Mesa main of 2026-11-17, Crux2's RADV patches (to its 0024), OGBox's HDR10 framebuffers, Mesa main of 2026-11-20 and 20 later upstream fixes (OGBox's 0025), the video-out open timed (OGBox's 0026) |
+| PS5_Vulkan | `7f492b4c6f67` + 7 patches = `1e273629cd09` | Its Mesa pin is the revision above; the payload SDK at `3345cde` (upstream's v0.45) |
 | PS5_VKHomebrewUI | `2188642afbcc` + 1 patch = `b05fe83e74f4` | `ps5/tools/build.sh` checks this revision |
 | libsmb2 | `161b89e` | sahlberg/libsmb2 master |
-| libnfs | `e5a697b` | sahlberg/libnfs master |
+| libnfs | `3043455` | sahlberg/libnfs master (2026-12-10) |
 | rcheevos | `v12.5.0` | RetroAchievements/rcheevos |
 | glslang | `16.6.0` | KhronosGroup/glslang (the in-title compiler for shader presets) |
 | mbedTLS | `v3.6.7`, folder `mbedtls-3.6.7`, with submodules | Mbed-TLS/mbedtls (3.6 LTS; 4.x changes the API) |
