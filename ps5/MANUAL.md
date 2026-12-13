@@ -449,7 +449,7 @@ Every setting, by area and section:
 |  | Media | Download Covers, Video Previews, Video Preview Delay |
 | Saving | Save States | Save State On Exit, Load Resume State On Start, Save State On Console Menu, Save States On USB Drive |
 |  | Rewind | Rewind, Rewind Granularity, Rewind Buffer Size |
-|  | Storage | Data Location, Sync Memory Cards, Sync Covers, Sync Now, Cloud Saves |
+|  | Storage | Data Location (Restart), Sync Memory Cards, Sync Covers, Sync Now, Cloud Saves |
 | Interface | Theme | Theme, Accent Colour, Interface Scale, Animations, Show Clock |
 |  | Accessibility | High Contrast, Colour-Blind Safe Colours |
 |  | Mascot | Swan Animation, Swan Follows Theme, Seasonal Decorations |
@@ -457,7 +457,7 @@ Every setting, by area and section:
 | Network | RetroAchievements | RetroAchievements, RetroAchievements Account, Hardcore Mode, Unofficial Achievements |
 |  | Remote | Remote Control, Update Cheat Database |
 |  | Updates | Check For Updates |
-| System | Logging | Log Mode, Log Location (Restart), Log Level, Write Log Now |
+| System | Logging | Log Mode (Restart), Log Location (Restart), Log Level, Write Log Now |
 |  | Performance | Prioritize Audio And Input (Restart), Log Performance Measurements |
 |  | Input Recording | Record Input, Stop Recording, Stop Playback, Play Input Recording |
 

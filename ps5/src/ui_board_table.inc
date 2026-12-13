@@ -322,7 +322,7 @@
 { "Rewind steps", Saving, "Rewind", "Rewind Granularity",
 	"Sets how often a rewind state is kept. Finer steps rewind more smoothly and use more memory.", 1 },
 { "Rewind memory", Saving, "Rewind", "Rewind Buffer Size", "Sets the amount of memory rewind states may use.", 1 },
-{ "Where my files are kept", Saving, "Storage", "Data Location",
+{ "Where my files are kept", Saving, "Storage", "Data Location (Restart)",
 	"Determines where BIOS files, covers, cheats, memory cards, states, texture packs and settings are kept: the "
 	"title's folder, /data/psswanstation, a USB drive, or the network share.", 0 },
 { "Memory cards on the network share", Saving, "Storage", "Sync Memory Cards",
@@ -377,7 +377,7 @@
 	"chosen.", 1 },
 
 // ------------------------------------------------------------------ System
-{ "Logs", System, "Logging", "Log Mode",
+{ "Logs", System, "Logging", "Log Mode (Restart)",
 	"Determines when the boot log is written: immediately, only when something goes wrong (kept in memory until "
 	"then), or never.", 0 },
 { "Where the logs are kept", System, "Logging", "Log Location (Restart)",
