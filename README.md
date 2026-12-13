@@ -2,7 +2,7 @@
 
 This fork is SwanStation with a PS5 frontend of its own in [`ps5/`](ps5/): a native title (`PPSA99248`) for a jailbroken PS5, drawing with Vulkan through the RADV driver, with a library for the controller, every setting of the emulator, save states, cheats, RetroAchievements and more. The work is on the branch `ps5-port`.
 
-- **Latest release: [build 29](https://github.com/Press5elect/PSSwanStation/releases/latest)** (the ZIP to copy to the console and its SHA-256; the release names the public revision of every part's source)
+- **Latest release: [build 30](https://github.com/Press5elect/PSSwanStation/releases/latest)** (the ZIP to copy to the console and its SHA-256; the release names the public revision of every part's source)
 - The manual, every screen and setting: [`ps5/MANUAL.md`](ps5/MANUAL.md)
 - What it does and how to use it: [`ps5/README.txt`](ps5/README.txt)
 - What changed in each build: [`ps5/CHANGELOG.txt`](ps5/CHANGELOG.txt)
@@ -11,22 +11,33 @@ This fork is SwanStation with a PS5 frontend of its own in [`ps5/`](ps5/): a nat
 - Licences of every part: [`ps5/licenses/README.txt`](ps5/licenses/README.txt)
 - Working on it (building, testing, releasing, open work): [`ps5/docs/README.md`](ps5/docs/README.md)
 
-### Build 29
+### Build 30
 
 #### Added
 
-- **The M.2 storage and /mnt/ext0**: a `psx`, `ps1` or `playstation` folder at the top of the console's M.2 storage (`/mnt/ext1`) or `/mnt/ext0` is found as on a USB drive (its games under Internal), and both are places in the folder browser for game folders and for the BIOS, memory card, save state, cheat, cover and texture pack folders.
-- **LibCrypt games without an .sbi**: a protected disc with no `.sbi` beside it gets one made from its magic word (225 discs), so most of these games start from a plain `.bin`/`.cue` or `.chd`.
-- **A serial for early discs with only a PSX.EXE** (28 Japanese games): their own settings, cheats, covers and achievements now work.
+- **Trophy notifications for RetroAchievements**: an unlock is the console's own trophy notification, with the achievement's badge and the trophy sound, and a mastered game the platinum trophy's (Settings, Network, RetroAchievements, Use System Trophy Notifications; on at first). From Crux2 (Crux2 by Press5elect).
+- **Go back to the build before**: an update keeps the build it replaces, and Triangle on the Update page ("Go back to build N") puts it back (after OGBox's, OGBox by Press5elect). Square ("Skip this build") stops a build being offered.
+- **MDEC Deblocking** (Settings, Graphics, Movies; off at first): the faint grid of 8x8 squares in coarsely coded movies smoothed, with Strength, Adaptive and Chroma-Aware.
+- **Sinden Lightgun status** (Settings, Controllers, Lightgun): the gun's state, what its camera sees, the aim and the buttons held, and Calibrate.
 
 #### Changed
 
-- **The graphics driver** is PS5_Mesa main of 17 November 2026 with Crux2's newer patches: memory of buffers the GPU is done with is given back before a new one is made.
+- **The graphics driver** takes Mesa main of 20 November 2026 and 20 later upstream fixes, as OGBox carries them.
+- **Frame generation**: a still, dithered picture no longer shimmers (the still guard, from OGBox). Real movement is drawn as before.
+- **NFS shares**: libnfs of 10 December 2026, with its fixes for empty file handles, absolute links and long paths.
+- **Sinden Lightgun**: the pump is the GunCon's reload (a shot off the screen), and the gun's front buttons are the GunCon's A and B.
 
 #### Fixed
 
-- **Covers by serial did not reach every game**: a game remembered as having no libretro cover was never tried at psx-covers, and a game not named as Redump names it had no serial until it was played. Serials written in file names are used, and GoodTools and other names are tried as Redump would have them.
-- **A folder of your choice outside the title's folder** was read only when another setting had taken PSSwanStation out of its sandbox; it now does so itself.
+- **Memory-card sync**: changing the share's folder or the cloud account no longer moves every card to `data/sync/removed`; a folder that refuses to be listed stops the sync; a card changed on both sides is sent only once the other copy is kept; Sync Now over a game waits for the game to close.
+- **Quick Settings** change the value in effect, including a game's own (a game's own Internal Resolution Scale stayed as it was), and show the value chosen, not one held for now by Adaptive Resolution.
+- **Game Settings' Undo** takes a game's own value away instead of writing the general one as the game's.
+- **The button that closes the menu** no longer reaches the game as well, nor does a shortcut's button still held.
+- **Netplay**: Reset Game and a change of disc are refused, as they parted the two consoles.
+- **A Sinden Lightgun for player 2** plays with no second pad in the console; a GunCon shot off the screen stays pulled while held.
+- **Updates**: a cut-off update keeps its backup until it is put back; a secure download is no longer followed to plain HTTP.
+- **SMB shares**: a file the share refuses to replace is no longer lost; odd file names on SMB and NFS are left out instead of read under another name.
+- **Smaller fixes**: a motor left running stops; the PlayStation Mouse's first touch after the menu; the card manager's copies; the interface no longer stands still while the cloud sign-in is renewed; the next game starts at the scale chosen; closing a game with its own hardware renderer over a Software default (pull request 7, by Anostraca); texture-pack blocks next to drawn video memory (pull request 8, by Anostraca).
 
 **Author and credit.** The PS5 title (everything in `ps5/` and the changes to SwanStation for it) is Copyright (C) 2026 [Press5elect](https://github.com/Press5elect), under the GNU General Public License, version 3 or later, with one additional term under its section 7(b): anyone who passes on this work or a work based on it, in source or binary form, must keep its author's attributions and credit "PSSwanStation by Press5elect" wherever the work shows its credits. That holds however a copy or an adaptation is made, AI tools included. The term is in [`ps5/licenses/ADDITIONAL-TERMS.txt`](ps5/licenses/ADDITIONAL-TERMS.txt). SwanStation and the libraries keep their own licences and authors.
 

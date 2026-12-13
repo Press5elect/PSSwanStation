@@ -1,7 +1,7 @@
 PSSwanStation - what changed
 ============================
 
-Build 30 (not yet released)
+Build 30
   Added
   - MDEC Deblocking (Settings, Graphics, Movies; off at first): the faint
     grid of 8x8 squares in coarsely coded movies smoothed where the game

@@ -180,6 +180,12 @@ After build 28 (not in a test build yet):
 
 Offered to the owner and not asked for, or found in OGBox and not ported:
 
+- Newer dependencies found while preparing build 30, left for the build after it (2026-12-13):
+  mbedTLS v3.6.8 (TLS client fixes, among them a TLS 1.2 ServerHello carrying 1.3's version),
+  FFmpeg n9.0.3, glslang 16.7.0, and libsmb2 `3284118` (82 commits). That libsmb2 refuses
+  SMB authentication without a system random source, and none of its sources is chosen by
+  `ps5/smb/config.h`: taking it needs a source of ours (`smb2_set_random_provider()` or the
+  console's random service) and a console test of a share.
 - GPU timing of the presenter's passes in the boot log (OGBox 2ae7417, 20600bb).
 - Dual Analog joystick mode; core pinning; Mesa's single-file/database shader cache (needs timing
   on the console).

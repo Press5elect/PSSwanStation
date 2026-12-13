@@ -747,6 +747,13 @@ token the server gives back is kept, in data/). A game's achievements are then
 in its menu, and earning one is shown as it happens. Hardcore mode earns more
 and switches off loading states, cheats and rewind.
 
+An unlock is shown as the console's own trophy notification, with the
+achievement's badge and the trophy sound, and a mastered game as the platinum
+trophy (Settings, Network, RetroAchievements, "Use System Trophy
+Notifications"; on at first). Where the console's notifications cannot be
+reached, the title's own notice is shown as before. Not yet tried on a
+console.
+
 It works on the console against retroachievements.org (since build 11).
 
 
@@ -799,6 +806,15 @@ nothing. The release's notes on the Update page scroll the same way.
 When this is already the newest build, Square on the Update page ("Install
 again") fetches it again and puts it in place: a damaged title folder mended,
 the settings and games left as they are.
+
+An update keeps the build it replaced (in .previous in the title's folder),
+unless that would leave the drive with less than 256 MB free; it makes way
+when a download needs the room. While the build that update put in runs,
+Triangle on the Update page ("Go back to build N") checks the kept files and
+puts them back, and PSSwanStation closes. Square, where a newer build is
+offered ("Skip this build"), stops offering that build (remembered in
+data/update-skipped.txt); a newer one is offered again. Not yet tried on a
+console.
 
 On the console, builds 14 to 17 fetched and checked an update and then said
 "The unpacked update is no longer there", and nothing was changed: they looked
