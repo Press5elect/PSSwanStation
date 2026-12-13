@@ -1,5 +1,8 @@
 # PSSwanStation
 
+<img width="1280" height="640" alt="psswanstation-social-1280" src="https://github.com/user-attachments/assets/c83eeaa6-499e-4a8e-91ae-56933b21beda" />
+
+
 **A native PlayStation 1 emulator for a homebrew-enabled PlayStation 5.**
 
 PSSwanStation brings **SwanStation** — the libretro fork of DuckStation — to PS5 as a standalone homebrew title with its own controller-first interface. It renders through **Vulkan using the RADV driver linked into the title**.
