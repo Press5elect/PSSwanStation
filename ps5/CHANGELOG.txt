@@ -42,6 +42,15 @@ Build 30 (not yet released)
     Update page still offers it, and a newer build is shown again. Not yet
     tried on a console.
   Changed
+  - The graphics driver (RADV) takes Mesa main of 2026-11-20 and 20 later
+    upstream fixes (up to 2026-11-28), as OGBox carries them (OGBox by
+    Press5elect); the boot log gives the time the display's open and its
+    119.88 Hz mode took. Built, not yet run on a console here (OGBox ran it
+    for 7.5 minutes at 120 Hz with no driver error).
+  - libnfs (NFS shares) at its master of 2026-12-10: an empty file handle
+    from the server refused, an absolute symbolic link followed from the
+    share's root, a path too long for one request walked in parts, and
+    other fixes; its own tests pass on the PC.
   - Frame generation (PSSwanStation's own method): the still guard from
     OGBox (PSGopher's). Where the two frames differ by 6/255 or less around
     a pixel and the movement found is two pixels or less, the made picture

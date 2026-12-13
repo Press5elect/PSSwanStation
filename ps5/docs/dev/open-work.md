@@ -132,8 +132,9 @@ After build 28 (not in a test build yet):
   browser offering it; a BIOS or cover folder chosen there used. And a folder chosen outside the title's folder
   with every USB setting off: `sandbox: folders.cfg names a folder outside the title's folder`, then the
   elevator's line.
-- RADV `78291895cd54` (PS5_Mesa main of 2026-11-17, Crux2's 0021-0024): compiled, not run. On the console:
-  games start and play as on build 28. Crux2 turns `RADV_PS5_STREAM_ZERO` and `RADV_PS5_TOP_DOWN` on by default
+- RADV `c9a92597421d` (build 30: PS5_Mesa main of 2026-11-17, Crux2's 0021-0024, and OGBox's 0025 and 0026,
+  Mesa main of 2026-11-20 with 20 later fixes): compiled, not run here. On the console: games start and play
+  as on build 29; the boot log's `wsi/videoout: opened in ... ms` and the configure's time. Crux2 turns `RADV_PS5_STREAM_ZERO` and `RADV_PS5_TOP_DOWN` on by default
   (its `StreamZero`, `GraphicsMemoryFromTop`); the title sets neither until a measurement here shows a gain.
 - LibCrypt games without an .sbi (`libcrypt_sbi.cpp`): checked on the PC with a test disc carrying a
   protected serial (it starts, 16 sectors made); every made .sbi matches redump.org's sectors. Not
