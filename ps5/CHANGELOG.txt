@@ -51,6 +51,9 @@ Build 30 (not yet released)
     had it open. Everything is then brought up to date, not only the cards.
   - A motor running when the game closes, or when Vibration is turned off,
     stops (it went on; the next game could start with it on).
+  - The PlayStation Mouse on the touch pad: the first touch after the menu
+    is not taken for a move from where the finger was before it, and a fast
+    swipe stops soon after the finger does.
   - Reset Game and a change of disc are refused during netplay (from the
     menu or the web remote): only this console's game was reset or given
     the other disc, and the two consoles parted. A change of disc ends an

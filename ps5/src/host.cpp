@@ -528,7 +528,7 @@ struct MouseFinger
 {
 	bool touching = false;
 	float x = 0, y = 0;
-	float restX = 0, restY = 0;		// what was too small to send, kept for the next frame
+	float restX = 0, restY = 0;		// what was too small to send, or too much, kept for the next frame
 } fingers[platform::MaxPads];
 
 void mouseInput(int port, const platform::Pad& pad, recorder::PortInput& out)
@@ -552,8 +552,10 @@ void mouseInput(int port, const platform::Pad& pad, recorder::PortInput& out)
 	dx += finger.restX;
 	dy += finger.restY;
 	const int sx = std::clamp((int)dx, -127, 127), sy = std::clamp((int)dy, -127, 127);
-	finger.restX = dx - (float)sx;
-	finger.restY = dy - (float)sy;
+	// What did not fit is the next frame's, up to one frame's worth (a
+	// swipe faster than the mouse reports does not go on for long after).
+	finger.restX = std::clamp(dx - (float)sx, -127.f, 127.f);
+	finger.restY = std::clamp(dy - (float)sy, -127.f, 127.f);
 	out.aimX = (int16_t)sx;
 	out.aimY = (int16_t)sy;
 	// The button that opens the menu is not the game's (a half of the touch pad, when it is).
@@ -1563,6 +1565,10 @@ void setPaused(bool paused)
 		clockNext = 0;
 		for (int i = 0; i < platform::MaxPads; i++)
 			platform::padRumble(i, 0, 0);
+		// The finger on the touch pad (the mouse) starts again after the
+		// menu: a touch then is not a move from where it was before.
+		for (MouseFinger& finger : fingers)
+			finger = MouseFinger();
 	}
 }
 
