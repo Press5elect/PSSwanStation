@@ -365,7 +365,7 @@ A `patch` writes the new bytes only where the old ones are found, so a part of t
 
 **Speedrun Timer** (menu, "Speedrun Timer"). A timer at the top right, in game time (pauses and loading don't count) or real time. OPTIONS held with Cross splits (and starts), with Square takes the last split back, with Triangle passes a split by, with Circle stops and resets. Splits can trigger by themselves when a value in the game's memory becomes a number (found with Find in memory), and the timer can start the same way. The best run and best splits are kept for each game; a run with fast forward, rewind or a state load counts as practice.
 
-**Recordings** (Settings, System, Input Recording). "Record Input" keeps every player's buttons, frame by frame, from a state taken when it starts. "Play back a recording" starts the game from that state and runs it the same way again: to show a run, or to bring back the moment something went wrong. Playback needs the same settings, cheats and build.
+**Recordings** (Settings, System, Input Recording). "Record Input" keeps every player's buttons, frame by frame, from a state taken when it starts. "Play Input Recording" starts the game from that state and runs it the same way again: to show a run, or to bring back the moment something went wrong. Playback needs the same settings, cheats and build.
 
 **Texture packs.** A game's pack goes in `textures/<serial>/`, or in `PSSwanStation/textures/<serial>/` on a USB drive (pictures may be in folders inside it). Two kinds are read:
 
@@ -459,7 +459,7 @@ Every setting, by area and section:
 |  | Updates | Check For Updates |
 | System | Logging | Log Mode, Log Location (Restart), Log Level, Write Log Now |
 |  | Performance | Prioritize Audio And Input (Restart), Log Performance Measurements |
-|  | Input Recording | Record Input, Stop Recording, Stop Playback |
+|  | Input Recording | Record Input, Stop Recording, Stop Playback, Play Input Recording |
 
 ## Troubleshooting
 

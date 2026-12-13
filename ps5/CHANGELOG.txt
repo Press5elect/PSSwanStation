@@ -24,6 +24,15 @@ Build 30 (not yet released)
     The setting says that the console's keyboard and "disconnected"
     notices are the gun and expected.
   Fixed
+  - Quick Settings change the value in effect: a setting the running game
+    has its own value for (Game Settings) is changed there. Before, Left
+    and Right changed the general value, which the game's own kept from
+    taking effect, so nothing seemed to happen (an Internal Resolution
+    Scale of the game's own at 9x stayed 9x).
+  - The general settings show the general value while a game with its own
+    value runs, not the game's.
+  - Play Input Recording has its place on the board (Settings, System,
+    Input Recording), not under Other.
   - A GunCon shot off the screen held down reached the game for one frame
     only; the trigger now stays pulled while it is held.
   - Closing a game whose own settings take the hardware renderer above 1x

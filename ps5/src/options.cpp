@@ -813,6 +813,21 @@ const char *own(const std::string& key)
 	return resolve(key, true);
 }
 
+const char *general(const std::string& key)
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	for (const Option& option : definitions)
+		if (option.key == key)
+		{
+			if (const auto it = globalValues.find(key); it != globalValues.end()
+					&& std::any_of(option.values.begin(), option.values.end(),
+							[&](const Value& v) { return v.value == it->second; }))
+				return it->second.c_str();
+			return option.defaultValue.c_str();
+		}
+	return nullptr;
+}
+
 std::string label(const Option& option, const std::string& value)
 {
 	for (const Value& v : option.values)

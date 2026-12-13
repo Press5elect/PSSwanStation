@@ -630,6 +630,9 @@ void setOverride(const std::string& key, const std::string& value);
 // lets go); own() is the user's value, past it.
 void hold(const std::string& key, const std::string& value);
 const char *own(const std::string& key);
+// The general value (not the running game's own, not a patch's): what the
+// settings' general rows show and change.
+const char *general(const std::string& key);
 void clearOverrides();
 bool hasOverride(const std::string& key);
 void setVisible(const std::string& key, bool visible);

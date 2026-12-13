@@ -2755,7 +2755,13 @@ void optionItems(const std::string& category, bool uncategorised, bool forGame, 
 		Item item;
 		item.label = option.name;
 		item.key = option.key;
-		const char *set = options::get(option.key);
+		// A general row shows the general value, the one it changes: the value
+		// in effect may be the running game's own, which a step of the general
+		// value would leave as it is (it looked as if Left and Right did
+		// nothing).
+		const bool ownValue = options::hasGameValue(option.key);
+		const char *set = !forGame && ownValue && !options::hasOverride(option.key) ? options::general(option.key)
+				: options::get(option.key);
 		const std::string value = set != nullptr ? set : option.defaultValue;
 		for (size_t i = 0; i < option.values.size(); i++)
 		{

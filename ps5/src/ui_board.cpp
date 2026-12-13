@@ -225,18 +225,37 @@ void undoLast(bool forGame)
 }
 
 // The quick settings' rows for the menu over a game, from the pins.
+// Over a game, a setting the game has its own value for is that row of the
+// game's settings: the one in effect, which Left and Right then change. (The
+// general row changed the general value, which the game's own kept from
+// taking effect: Left and Right seemed to do nothing.)
 std::vector<Row> pinnedRows()
 {
 	readPins();
 	std::vector<Row> out;
 	std::vector<Row> all = rows(false);
+	std::vector<Row> game;
+	if (host::running())
+		game = rows(true);
 	for (const std::string& pin : pins)
-		for (Row& row : all)
-			if (row.id == pin)
+	{
+		const Row *pick = nullptr;
+		for (const Row& row : game)
+			if (row.id == pin && row.item.mark == 1)
 			{
-				out.push_back(row);
+				pick = &row;
 				break;
 			}
+		if (pick == nullptr)
+			for (const Row& row : all)
+				if (row.id == pin)
+				{
+					pick = &row;
+					break;
+				}
+		if (pick != nullptr)
+			out.push_back(*pick);
+	}
 	return out;
 }
 
@@ -885,7 +904,8 @@ std::vector<Item> quickItems()
 	std::vector<Item> items;
 	for (Row& row : pinnedRows())
 	{
-		wrapForTrail(row, false);
+		// The game's own value is changed in the game's settings (its trail too).
+		wrapForTrail(row, row.item.mark == 1);
 		items.push_back(row.item);
 	}
 	return items;

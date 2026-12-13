@@ -394,7 +394,10 @@
 	"Writes the speed, the slowest frame and the time of each part of a frame to the boot log every five "
 	"seconds.", 0 },
 { "Record what I press", System, "Input Recording", "Record Input",
-	"Records the inputs of a game frame by frame from its start. Playing a recording back repeats the game "
-	"exactly.", -2 },
+	"Takes a state of the running game and records its inputs frame by frame from there. Playing a recording back "
+	"repeats the game exactly.", -2 },
 { "Stop recording", System, "Input Recording", "Stop Recording", "Stops the input recording.", -2 },
 { "Stop playback", System, "Input Recording", "Stop Playback", "Stops the input playback.", -2 },
+{ "Play back a recording", System, "Input Recording", "Play Input Recording",
+	"Starts the game from where a recording began and plays its inputs back. Recordings play back the same only "
+	"with the same settings, cheats and build.", -2 },
