@@ -889,7 +889,7 @@ std::vector<Entry> list(const std::string& path)
 		while (smb2dirent *entry = smb2_readdir(share->context, dir))
 		{
 			const std::string name = entry->name;
-			if (name == "." || name == "..")
+			if (!listedNameSafe(name))
 				continue;
 			Entry item;
 			item.name = name;
@@ -930,6 +930,16 @@ File *open(const std::string& path)
 	}
 	file->seek(0, SEEK_SET);
 	return file;
+}
+
+bool listedNameSafe(const std::string& name)
+{
+	if (name.empty() || name == "." || name == "..")
+		return false;
+	for (const char c : name)
+		if (c == '/' || c == '\\' || (unsigned char)c < 0x20 || c == 0x7f)
+			return false;
+	return true;
 }
 
 int stat(const std::string& path, Entry& entry)

@@ -364,7 +364,7 @@ std::vector<smb::Entry> list(const std::string& path)
 		while (nfsdirent *entry = nfs_readdir(context, dir))
 		{
 			const std::string name = entry->name != nullptr ? entry->name : "";
-			if (name.empty() || name == "." || name == "..")
+			if (!smb::listedNameSafe(name))
 				continue;
 			smb::Entry item;
 			item.name = name;

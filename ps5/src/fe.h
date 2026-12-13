@@ -952,6 +952,10 @@ std::vector<Entry> list(const std::string& path);
 File *open(const std::string& path);
 // 1 there, 0 not there, -1 the share cannot be reached.
 int stat(const std::string& path, Entry& entry);
+// A name a server listed that may be used as one: not empty, "." or "..", and
+// without a slash, a backslash or a control character, so that nothing made
+// from it can leave its folder (after Crux2 94473b6).
+bool listedNameSafe(const std::string& name);
 // A network game is about to be loaded: until endLoad(), with "load into
 // memory" on, each file opened is read whole into memory.
 void beginLoad();
