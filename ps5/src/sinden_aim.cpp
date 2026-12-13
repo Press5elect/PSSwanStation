@@ -17,8 +17,15 @@
 
 	The buttons, by Sinden's defaults (its software sets them: the boot log's
 	"sinden: buttons:" lines say what each press sends): the trigger (the
-	first mouse or joystick button) fires; the second is the GunCon's A, the
-	third its B. Keys the gun sends are not used yet.
+	first mouse or joystick button) fires; the pump (the second) fires off the
+	screen, which is how the GunCon's games reload; the third is the GunCon's
+	B. The keys a and c are its A, b and d its B, as Sinden's setup for other
+	emulators has the gun's front buttons send them (gunconButtons).
+
+	The title's own calibration (Sinden Lightgun Status, Calibrate: the gun
+	aimed at the middle of the picture) is added to the gun's own. The status
+	page reads aimView(): the last picture made small, where the screen was
+	found in it and where the gun points.
 
 	Every ten seconds of play the boot log has a "sinden: aim:" line: how many
 	pictures came, in how many the screen was found, the median quality, the
@@ -76,33 +83,71 @@ void sayTally(double now)
 	t.since = now;
 	t.firstSaid = first;
 }
+
+// What the status page shows.
+AimView view;
+// The pictures of the last two seconds, for its counts.
+struct Seen
+{
+	double at;
+	bool found;
+};
+std::vector<Seen> recent;
+
+void keepView(const Frame& frame, const track::Result& r, float rawX, float rawY, double at)
+{
+	AimView& v = view;
+	v.picture = frame.number;
+	v.at = at;
+	v.cameraWidth = frame.width;
+	v.cameraHeight = frame.height;
+	// The picture made small: the mean of each cell.
+	const int tw = std::min(AimView::Thumb, frame.width), th = std::min(AimView::Thumb * 3 / 4, frame.height);
+	v.thumbW = tw;
+	v.thumbH = th;
+	for (int ty = 0; ty < th; ty++)
+	{
+		const int y0 = ty * frame.height / th, y1 = std::max(y0 + 1, (ty + 1) * frame.height / th);
+		for (int tx = 0; tx < tw; tx++)
+		{
+			const int x0 = tx * frame.width / tw, x1 = std::max(x0 + 1, (tx + 1) * frame.width / tw);
+			// Every second pixel each way is enough for a cell's level.
+			uint32_t sum = 0, n = 0;
+			for (int y = y0; y < y1; y += 2)
+				for (int x = x0; x < x1; x += 2, n++)
+					sum += frame.luma[(size_t)y * (size_t)frame.stride + (size_t)x];
+			v.thumb[ty * tw + tx] = (uint8_t)(n > 0 ? sum / n : 0);
+		}
+	}
+	v.found = r.found;
+	v.offScreen = !r.found || r.offScreen;
+	v.x = r.x;
+	v.y = r.y;
+	v.rawX = rawX;
+	v.rawY = rawY;
+	v.quality = r.quality;
+	v.borderLevel = r.borderLevel;
+	for (int i = 0; i < 4; i++)
+	{
+		v.corners[i][0] = r.corners[i].x;
+		v.corners[i][1] = r.corners[i].y;
+	}
+	recent.push_back({ at, r.found });
+	size_t old = 0;
+	while (old < recent.size() && at - recent[old].at > 2.0)
+		old++;
+	recent.erase(recent.begin(), recent.begin() + (long)old);
+	v.seen = (int)recent.size();
+	v.foundIn = (int)std::count_if(recent.begin(), recent.end(), [](const Seen& s) { return s.found; });
 }
 
-void aimFrame()
+// The newest picture, if there is one, through the tracker: true with `r` its
+// result (the title's calibration added) when there was a picture.
+bool process(track::Result& r)
 {
-	const options::Frontend& f = options::frontend();
-	if (f.sinden < 1 || f.sinden > 2)
-		return;
-	const int port = f.sinden - 1;
-	if (f.controller[port] != 5 || state() == State::Off)
-		return;
-
-	// The gun's buttons, in the GunCon's (host.cpp's light gun: R2 fires, Y is
-	// its A, X its B): the trigger fires, the second button is A, the third B.
-	const Buttons b = buttons();
-	const uint32_t pressed = b.mouse | b.joystick;
-	uint16_t bits = 0;
-	if ((pressed & 1u) != 0)
-		bits |= (uint16_t)(1u << RETRO_DEVICE_ID_JOYPAD_R2);
-	if ((pressed & 2u) != 0)
-		bits |= (uint16_t)(1u << RETRO_DEVICE_ID_JOYPAD_Y);
-	if ((pressed & 4u) != 0)
-		bits |= (uint16_t)(1u << RETRO_DEVICE_ID_JOYPAD_X);
-	host::lightgunButtons(port, bits);
-
 	Frame frame;
 	if (!latestFrame(frame) || frame.luma == nullptr)
-		return;
+		return false;
 	float aspect = 4.f / 3.f, borderX = 0, borderY = 0;
 	ui::sindenPicture(aspect, borderX, borderY);
 	if (!tracker || std::fabs(madeFor[0] - aspect) > 1e-3f || std::fabs(madeFor[1] - borderX) > 1e-4f
@@ -128,11 +173,19 @@ void aimFrame()
 		c.offsetY = gun.rawY - 10000;
 	}
 	const double began = now();
-	const track::Result r = tracker->update(track::Frame{ frame.luma, frame.width, frame.height, frame.stride }, c,
-			frame.time);
+	r = tracker->update(track::Frame{ frame.luma, frame.width, frame.height, frame.stride }, c, frame.time);
 	const double took = now() - began;
-	const bool off = !r.found || r.offScreen;
-	host::lightgunAim(port, r.found ? r.x : 0.f, r.found ? r.y : 0.f, off);
+	// The title's own calibration, in the same units (ten-thousandths of the
+	// picture, -1 to 1 being its whole width: two ten-thousandths a unit).
+	const float rawX = r.x, rawY = r.y;
+	if (r.found)
+	{
+		const options::Frontend& f = options::frontend();
+		r.x += (float)f.sindenOffsetX * 2e-4f;
+		r.y += (float)f.sindenOffsetY * 2e-4f;
+		r.offScreen = r.x < -1.f || r.x > 1.f || r.y < -1.f || r.y > 1.f;
+	}
+	keepView(frame, r, rawX, rawY, began);
 
 	Tally& t = tally;
 	t.pictures++;
@@ -153,6 +206,62 @@ void aimFrame()
 		}
 	}
 	sayTally(began);
+	return true;
+}
+}
+
+uint16_t gunconButtons(const Buttons& b)
+{
+	const uint32_t pressed = b.mouse | b.joystick;
+	bool keyA = false, keyB = false;
+	for (const uint8_t key : b.keys)
+	{
+		// HID usages 4 to 7: the keys a, b, c, d.
+		keyA |= key == 0x04 || key == 0x06;
+		keyB |= key == 0x05 || key == 0x07;
+	}
+	uint16_t bits = 0;
+	if ((pressed & 1u) != 0)
+		bits |= (uint16_t)(1u << RETRO_DEVICE_ID_JOYPAD_R2);
+	if ((pressed & 2u) != 0)
+		bits |= (uint16_t)(1u << RETRO_DEVICE_ID_JOYPAD_L2);
+	if ((pressed & 4u) != 0 || keyB)
+		bits |= (uint16_t)(1u << RETRO_DEVICE_ID_JOYPAD_X);
+	if (keyA)
+		bits |= (uint16_t)(1u << RETRO_DEVICE_ID_JOYPAD_Y);
+	return bits;
+}
+
+const AimView& aimView()
+{
+	return view;
+}
+
+void watchFrame()
+{
+	const options::Frontend& f = options::frontend();
+	if (f.sinden < 1 || f.sinden > 2 || state() == State::Off)
+		return;
+	track::Result r;
+	process(r);
+}
+
+void aimFrame()
+{
+	const options::Frontend& f = options::frontend();
+	if (f.sinden < 1 || f.sinden > 2)
+		return;
+	const int port = f.sinden - 1;
+	if (f.controller[port] != 5 || state() == State::Off)
+		return;
+
+	host::lightgunButtons(port, gunconButtons(buttons()));
+
+	track::Result r;
+	if (!process(r))
+		return;
+	const bool off = !r.found || r.offScreen;
+	host::lightgunAim(port, r.found ? r.x : 0.f, r.found ? r.y : 0.f, off);
 }
 
 }

@@ -1868,6 +1868,22 @@ void runOne(bool keep)
 			}
 		}
 	}
+	// The same for main RAM (ps5/tests/sinden-aim reads a test program's results there).
+	if (const char *dump = getenv("SWANSTATION_RAM_DUMP"))
+	{
+		const char *colon = strchr(dump, ':');
+		uint32_t size = 0;
+		const uint8_t *ram = colon != nullptr && emulatedFrames == strtoull(dump, nullptr, 10) ? coreRam(size) : nullptr;
+		if (ram != nullptr && size > 0)
+		{
+			if (FILE *f = fopen(colon + 1, "wb"))
+			{
+				fwrite(ram, 1, size, f);
+				fclose(f);
+			}
+			diag::mark("ram: written at frame %llu", (unsigned long long)emulatedFrames);
+		}
+	}
 #endif
 	if (options::frontend().speedrun)
 		speedrun::frame(av.timing.fps);

@@ -344,6 +344,8 @@ std::vector<Field> fields()
 		{ "rumble_strength", &c.rumbleStrength, nullptr, 10, 100 },
 		{ "sinden", &c.sinden, nullptr, 0, 2 },
 		{ "sinden_border", &c.sindenBorder, nullptr, 1, 8 },
+		{ "sinden_offset_x", &c.sindenOffsetX, nullptr, -2000, 2000 },
+		{ "sinden_offset_y", &c.sindenOffsetY, nullptr, -2000, 2000 },
 		{ "player_lights", nullptr, &c.playerLights, 0, 1 },
 		{ "turbo_rate", &c.turboRate, nullptr, 0, 2 },
 		{ "hotkeys", nullptr, &c.hotkeys, 0, 1 },

@@ -2145,10 +2145,21 @@ void HostInterface::UpdateControllersNamcoGunCon(uint32_t index)
      {NamcoGunCon::Button::A, RETRO_DEVICE_ID_LIGHTGUN_AUX_A},
      {NamcoGunCon::Button::B, RETRO_DEVICE_ID_LIGHTGUN_AUX_B}}};
 
+  // A shot off the screen is the trigger pulled with the gun pointed away, so
+  // the trigger stays down for as long as the reload is held. Set apart, the
+  // trigger's own (released) state undid it from the second frame on, and a
+  // held off-screen shot reached the game for one frame only.
+  const bool reload = g_retro_input_state_callback(index, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_RELOAD) != 0;
   for (const auto& it : button_mapping)
   {
-    const int16_t state = g_retro_input_state_callback(index, RETRO_DEVICE_LIGHTGUN, 0, it.second);
-    controller->SetButtonState(it.first, state != 0);
+    bool state;
+    if (it.first == NamcoGunCon::Button::ShootOffscreen)
+      state = reload;
+    else
+      state = g_retro_input_state_callback(index, RETRO_DEVICE_LIGHTGUN, 0, it.second) != 0;
+    if (it.first == NamcoGunCon::Button::Trigger)
+      state = state || reload;
+    controller->SetButtonState(it.first, state);
   }
 
   // Mouse range is between -32767 & 32767

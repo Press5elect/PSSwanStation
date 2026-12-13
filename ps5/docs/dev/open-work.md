@@ -177,14 +177,16 @@ failure; whether the aim works is not known. From Sinden's wiki page for DuckSta
 on a PC its own software tracks the border and moves the mouse; the trigger is the left mouse
 button, the pump the right one, and DuckStation's setup has Front Left and Front Right send the keys
 a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
-- A Sinden status page on screen (Settings, Controllers, Sinden Lightgun) in place of the boot
-  log's `sinden:` lines: the gun found (its USB numbers), the camera's pictures coming, the border
-  found, where it points, the buttons as pressed (mouse buttons and keys), what failed and why.
-- In the manual and the setting's text: the console's keyboard and "disconnected" notices are
-  expected; then the player's port on GunCon, a GunCon game, and aim.
-- The pump fires off-screen (the GunCon's reload) instead of being A (`sinden_aim.cpp`).
-- Keyboard keys as buttons: a and b (c and d) as the GunCon's A and B, so a gun set up for
-  DuckStation works unchanged (`sinden_aim.cpp` reads only mouse and joystick buttons now).
+- Done in build 30, checked on the PC only (`ps5/tests/sinden-aim`), not yet on a console: the
+  status page (Settings, Controllers, Lightgun, "Sinden Lightgun status"; with the camera's view,
+  the buttons as an input test and a calibration), the manual's and the setting's text on the
+  keyboard and "disconnected" notices, the pump as a shot off the screen, the keys a/c and b/d as
+  the GunCon's A and B. On the console: the status page with a real gun (does the camera's view
+  look right, is the border found from the player's distance, is the border's level under 230),
+  then the calibration and a GunCon game's own calibration screen.
+- Found by the PC test and fixed (build 30): a held off-screen shot reached the game for one
+  frame only (the core set the trigger from its own released state, then the reload pressed it
+  only when the reload changed); now the trigger is held while the reload is.
 - The Konami Justifier (about half the lightgun games on that page need it; SwanStation's core
   has only the GunCon and the mouse): written from the hardware's documentation, not DuckStation's
   code. The largest of these.

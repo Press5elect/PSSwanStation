@@ -241,10 +241,14 @@
 	"Sets the emulation speed while the fast forward hotkey is held.", 1 },
 { "Sinden Lightgun", Controllers, "Lightgun", "Sinden Lightgun (Restart)",
 	"Aims a GunCon with a Sinden Lightgun on USB. PSSwanStation draws a white border around the frame and tracks "
-	"it with the gun's camera. Experimental.", 0 },
+	"it with the gun's camera. The console's keyboard and \"device disconnected\" notices are the gun's buttons "
+	"and are expected. Experimental.", 0 },
 { "Border", Controllers, "Lightgun", "Sinden Border Size",
 	"Sets the thickness of the white border around the frame, as a percentage of the screen's height. The frame "
 	"is reduced so that none of it is covered.", 2 },
+{ "Sinden Lightgun status", Controllers, "Lightgun", "Sinden Lightgun Status",
+	"Shows the gun's state, its camera's view with the screen it found, the aim, and the buttons pressed now. "
+	"Calibrates the aim.", -2 },
 { "USB controllers", Controllers, "USB", "USB Controllers (Restart)",
 	"Reads USB controllers the console does not support itself: PS3 controllers, DualShock 3, Xbox 360 "
 	"controllers and other USB gamepads. Experimental.", 0 },

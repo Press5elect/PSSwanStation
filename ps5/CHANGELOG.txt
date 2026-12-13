@@ -12,7 +12,20 @@ Build 30 (not yet released)
     quantizer scales 4 to 16, Medium removed 22-77% of the grid; at 24-bit
     the picture came out closer to the original at every scale, at 15-bit
     within 0.06 dB of the unfiltered one.
+  - Sinden Lightgun status (Settings, Controllers, Lightgun): the gun's
+    state, its camera's pictures and what the camera sees, the screen
+    found in them, the aim, and the buttons held now with what each is to
+    the GunCon; and Calibrate, a cross in the middle of the picture to aim
+    at. Not yet tried on a console.
+  Changed
+  - Sinden Lightgun: the pump fires off the screen (the GunCon's reload)
+    instead of being A; the keys a and c are the GunCon's A, b and d its B,
+    as Sinden's setup for emulators has the gun's front buttons send them.
+    The setting says that the console's keyboard and "disconnected"
+    notices are the gun and expected.
   Fixed
+  - A GunCon shot off the screen held down reached the game for one frame
+    only; the trigger now stays pulled while it is held.
   - Closing a game whose own settings take the hardware renderer above 1x
     while the global renderer is Software no longer crashes (pull request
     7, by Anostraca).

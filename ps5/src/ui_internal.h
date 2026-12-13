@@ -79,6 +79,8 @@ enum class Page
 	SettingsSearch,	// settings found by a word (ui_board.cpp): s: the words, b: 1 for the game's own values
 	GameFolders,	// the game folders added (ui_folders.cpp)
 	FolderBrowse,	// a folder browser: s: its title, s2: the folder shown ("" the places)
+	SindenStatus,	// the Sinden Lightgun: what it and its camera do, a picture, the buttons (ui_more.cpp)
+	SindenAim,		// the Sinden Lightgun's calibration: the gun aimed at a cross in the middle
 	// ui_esde.cpp
 	Themes,			// the ES-DE theme: which, its variant, colours, sizes
 	ThemeDownload,	// ES-DE themes to fetch
@@ -289,6 +291,11 @@ size_t originalDifferences();
 void shadersPage(Frame& f);
 void sharesPage(Frame& f);
 void hdrTestPage(Frame& f);
+void sindenStatusPage(Frame& f);
+void sindenAimPage(Frame& f);
+// The Sinden pages: is the border drawn round the game now; one with no game.
+bool sindenBorderShown();
+void sindenBorderAlone();
 void whatsNewPage(Frame& f);
 void discDrivePage(Frame& f);
 // ui_folders.cpp: Settings, Library, Folders.

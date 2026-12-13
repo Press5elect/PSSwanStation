@@ -3786,8 +3786,10 @@ void moreSettings(int kind, std::vector<Item>& items)
 					"An experiment: the Sinden Lightgun aims a player's GunCon (set that player's controller to the "
 					"GunCon above). Its camera finds the white border drawn round the game's picture, and the gun's "
 					"position follows; PSSwanStation does the gun's tracking itself, without Sinden's software. Not yet "
-					"seen to work on a console: the boot log's \"sinden:\" lines say what the console and the gun did. "
-					"Needs PSSwanStation to leave its sandbox (the ELF loader on port 9021); "
+					"seen to work on a console: Sinden Lightgun status, below, shows what the gun and its camera do. The "
+					"console's notices of a keyboard, and of a device disconnected, are the gun (its buttons are sent "
+					"as a keyboard's) and are expected. Needs PSSwanStation to leave its sandbox (the ELF loader on "
+					"port 9021); "
 					"from the next start." + std::string(sinden::state() == sinden::State::Off ? "" :
 					"\n\nNow: " + std::string(sinden::stateName(sinden::state())) + (sinden::status().why.empty() ? "" :
 					" (" + sinden::status().why + ")")),
@@ -3800,6 +3802,12 @@ void moreSettings(int kind, std::vector<Item>& items)
 					[](int i) { options::frontend().sindenBorder = i + 1; });
 			band.enabled = f.sinden != 0;
 			items.push_back(band);
+			Item status = action(icon::Camera, "Sinden Lightgun status", "What the gun and its camera do: found, "
+					"the camera's pictures, the screen found in them, where it aims, the buttons pressed now (to test "
+					"them) with what each is to the GunCon, and the calibration.", [] { push(Page::SindenStatus); });
+			status.enabled = f.sinden != 0;
+			status.value = std::string(sinden::stateName(sinden::state()));
+			items.push_back(status);
 		}
 
 		items.push_back(header("USB controllers"));
@@ -4481,6 +4489,301 @@ void hdrTestPage(Frame& f)
 	text(ImVec2((w - size.x) * 0.5f, h * 0.72f + px(18)), bright, shown, Huge, 46);
 	hintBar({ { Left | Right, "Adjust" }, { confirmButton, peakStep ? "Next" : "Save" },
 		{ cancelButton, peakStep ? "Cancel" : "Back" }, { Triangle, "Default" } });
+}
+
+// ------------------------------------------------------ the Sinden Lightgun
+
+namespace
+{
+// What the gun's buttons held now are, and what each is to the GunCon.
+std::string sindenPressed(const sinden::Buttons& b)
+{
+	std::vector<std::string> said;
+	const uint32_t pressed = b.mouse | b.joystick;
+	if ((pressed & 1u) != 0)
+		said.push_back("trigger (fire)");
+	if ((pressed & 2u) != 0)
+		said.push_back("pump (a shot off the screen: reload)");
+	if ((pressed & 4u) != 0)
+		said.push_back("third button (B)");
+	for (uint32_t bit = 3; bit < 32; bit++)
+		if ((pressed & (1u << bit)) != 0)
+			said.push_back(format("button %u (nothing)", bit + 1));
+	for (const uint8_t key : b.keys)
+	{
+		if (key >= 0x04 && key <= 0x07)
+			said.push_back(format("key %c (%s)", 'a' + (key - 0x04), key == 0x04 || key == 0x06 ? "A" : "B"));
+		else if (key != 0)
+			said.push_back(format("key %02X (nothing)", key));
+	}
+	if (said.empty())
+		return "Nothing";
+	std::string out;
+	for (size_t i = 0; i < said.size(); i++)
+		out += (i == 0 ? "" : ", ") + said[i];
+	out[0] = (char)std::toupper((unsigned char)out[0]);
+	return out;
+}
+
+std::string sindenPercent(float v)
+{
+	// -1 to 1 across the picture: per cent of the way from its middle to its edge.
+	return format("%+.1f%%", v * 100.f);
+}
+
+// The camera's view, small, in the box a0-a1 (pixels): its cells of
+// brightness, where the screen was found in it, and the middle (where the gun
+// points).
+void sindenPreview(ImVec2 a0, ImVec2 a1)
+{
+	const Theme& t = theme();
+	const sinden::AimView& v = sinden::aimView();
+	ImDrawList *list = draw();
+	list->AddRectFilled(a0, a1, IM_COL32(0, 0, 0, 255));
+	if (v.thumbW <= 0 || v.thumbH <= 0 || v.cameraWidth <= 0 || v.cameraHeight <= 0)
+	{
+		const std::string none = "No picture from the camera";
+		const ImVec2 size = measure(none, Body, 24);
+		text(ImVec2((a0.x + a1.x - size.x) * 0.5f, (a0.y + a1.y - size.y) * 0.5f), t.dim, none, Body, 24);
+		return;
+	}
+	// The camera's shape, as large as fits.
+	const float boxW = a1.x - a0.x, boxH = a1.y - a0.y;
+	const float camAspect = (float)v.cameraWidth / (float)v.cameraHeight;
+	float w = boxW, h = boxW / camAspect;
+	if (h > boxH)
+	{
+		h = boxH;
+		w = boxH * camAspect;
+	}
+	const ImVec2 o(a0.x + (boxW - w) * 0.5f, a0.y + (boxH - h) * 0.5f);
+	const float cw = w / (float)v.thumbW, ch = h / (float)v.thumbH;
+	for (int y = 0; y < v.thumbH; y++)
+		for (int x = 0; x < v.thumbW; x++)
+		{
+			const int l = v.thumb[y * v.thumbW + x];
+			list->AddRectFilled(ImVec2(o.x + (float)x * cw, o.y + (float)y * ch),
+					ImVec2(o.x + (float)(x + 1) * cw + 0.5f, o.y + (float)(y + 1) * ch + 0.5f), IM_COL32(l, l, l, 255));
+		}
+	const float sx = w / (float)v.cameraWidth, sy = h / (float)v.cameraHeight;
+	if (v.found)
+	{
+		ImVec2 q[4];
+		for (int i = 0; i < 4; i++)
+			q[i] = ImVec2(o.x + v.corners[i][0] * sx, o.y + v.corners[i][1] * sy);
+		list->AddPolyline(q, 4, t.good, ImDrawFlags_Closed, px(3));
+	}
+	// The middle of the camera's picture is where the gun points.
+	const ImVec2 c(o.x + w * 0.5f, o.y + h * 0.5f);
+	const ImU32 mark = v.found && !v.offScreen ? t.good : t.bad;
+	const float r = px(14);
+	list->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), mark, px(3));
+	list->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), mark, px(3));
+	list->AddCircle(c, r * 0.6f, mark, 24, px(2));
+}
+}
+
+// What the gun and its camera do, for the player to see (in place of the boot
+// log's "sinden:" lines): found, how, the camera, the screen in its pictures,
+// where it aims, the buttons pressed now with what they are to the GunCon.
+// Over the game, with its border kept bright, so the camera finds the screen
+// while the page is open.
+void sindenStatusPage(Frame& f)
+{
+	(void)f;
+	sinden::watchFrame();
+	const options::Frontend& o = options::frontend();
+	const sinden::Status st = sinden::status();
+	const sinden::AimView& v = sinden::aimView();
+	const sinden::Buttons b = sinden::buttons();
+	std::vector<Item> items;
+
+	items.push_back(header("The gun"));
+	{
+		std::string state = sinden::stateName(st.state);
+		state[0] = (char)std::toupper((unsigned char)state[0]);
+		if (o.sinden < 1 || o.sinden > 2)
+			state = "Off in the settings";
+		items.push_back(fact("State", state, st.why.empty() ? "What PSSwanStation has done with the gun so far. The console "
+				"shows a notice of a keyboard and, when it is let go, of a device disconnected: that is the gun's "
+				"buttons, which it sends as a keyboard does, and is expected." : "Now: " + st.why + "."));
+	}
+	items.push_back(fact("USB", st.vendor == 0 && st.product == 0 ? "Not found"
+			: format("%04x:%04x", st.vendor, st.product) + (st.route.empty() ? "" : ", " + st.route),
+			"The gun's USB vendor and product, and how it is read: through the console's USB library (libSceUsbd) or "
+			"the kernel's own nodes (ugen)."));
+	items.push_back(fact("Serial port", !st.serial ? "No answer"
+			: (st.firmware.empty() ? std::string("Answered") : "Firmware " + st.firmware)
+					+ (st.camera.empty() ? "" : ", " + st.camera),
+			"The gun's settings port: its firmware, its camera and its own calibration are read from it."));
+	items.push_back(fact("Camera", st.width <= 0 ? "No pictures"
+			: format("%s %dx%d, %.0f a second", st.format.c_str(), st.width, st.height, st.framesPerSecond),
+			"What the gun's camera sends. About 60 pictures a second keep the aim up with the gun."));
+	{
+		Item item = fact("Buttons now", st.buttons || b.reports > 0 ? sindenPressed(b) : "No reports",
+				format("Press the gun's buttons to test them: each shows here with what it is to the GunCon. The trigger "
+						"fires; the pump fires off the screen, which is the GunCon's reload; the keys a and c are its A, "
+						"b and d its B (Sinden's setup for emulators sends them from the front buttons). %llu reports "
+						"read.", (unsigned long long)b.reports));
+		items.push_back(item);
+	}
+
+	items.push_back(header("The screen in its camera"));
+	{
+		const bool fresh = v.at >= 0 && now() - v.at < 1.0;
+		items.push_back(fact("Border found", !fresh ? "No pictures"
+				: format("In %d of %d pictures", v.foundIn, v.seen),
+				"In how many of the camera's pictures of the last two seconds the white border round the game was "
+				"found. Fewer than all: the gun is too far, the border too thin (Settings, the Border row), or "
+				"something bright beside the screen."));
+		std::string level = "-";
+		if (fresh && v.found)
+		{
+			level = format("Quality %.2f, white at %.0f of 255", v.quality, v.borderLevel);
+			if (v.borderLevel > 230)
+				level += " (too bright)";
+			else if (v.borderLevel < 110)
+				level += " (dim)";
+		}
+		items.push_back(fact("Border", level, "How sure the tracker is of the screen's edges (1 is sure), and how "
+				"bright the white border is to the camera. Above about 230 it is clipped: the camera's exposure is too "
+				"high for this room, and the aim wobbles; below about 110 the border is hard to tell from the room."));
+		std::string aim = "-";
+		if (fresh)
+			aim = !v.found ? "The screen is not in view"
+					: v.offScreen ? "Off the picture" : sindenPercent(v.x) + " across, " + sindenPercent(v.y) + " down";
+		items.push_back(fact("Aim", aim, "Where the gun points, from the middle of the game's picture to its "
+				"edges. The game gets a shot off the screen while the gun points away from the picture."));
+	}
+
+	items.push_back(header("Calibration"));
+	{
+		const sinden::Calibration gun = sinden::calibration();
+		items.push_back(fact("The gun's own", gun.known ? format("%+.2f%%, %+.2f%%", (gun.rawX - 10000) / 100.0,
+				(gun.rawY - 10000) / 100.0) : "Not read", "The calibration kept in the gun, set with Sinden's software "
+				"on a PC. PSSwanStation uses it as it is."));
+		Item mine = action(icon::Screen, "Calibrate", "Aim at a cross in the middle of the game's picture and pull the "
+				"trigger: the shots land where the gun points from then on, for every game. On top of the gun's own "
+				"calibration.", [] { push(Page::SindenAim); });
+		mine.value = o.sindenOffsetX == 0 && o.sindenOffsetY == 0 ? "None"
+				: format("%+.2f%%, %+.2f%%", o.sindenOffsetX / 100.0, o.sindenOffsetY / 100.0);
+		mine.enabled = o.sinden >= 1 && o.sinden <= 2 && st.state == sinden::State::Streaming;
+		items.push_back(mine);
+		if (o.sindenOffsetX != 0 || o.sindenOffsetY != 0)
+			items.push_back(action(icon::Undo, "Take the calibration away", "Back to the gun's own calibration only.", [] {
+				options::frontend().sindenOffsetX = 0;
+				options::frontend().sindenOffsetY = 0;
+				options::saveFrontend();
+				diag::mark("sinden: the title's calibration taken away");
+			}));
+	}
+
+	const Item *focused = menuPage(f, "Sinden Lightgun", "", items, 720);
+	// The camera's view at the right, under the explanation.
+	const float W = unitsWide(), H = unitsHigh();
+	const float x0 = 64 + 720 + 24, x1 = std::min(x0 + 700, W - 64);
+	const float boxW = x1 - x0 - 32, boxH = boxW * 3.f / 4.f;
+	const float y1 = H - 88, y0 = y1 - boxH - 32 - 40;
+	panel(at(x0, y0), at(x1, y1), withAlpha(theme().panel, 0.85f), 16);
+	text(at(x0 + 16, y0 + 8), theme().dim, "What the gun's camera sees", Body, 22);
+	sindenPreview(at(x0 + 16, y0 + 48), at(x1 - 16, y1 - 16));
+	standardHints(focused);
+}
+
+// The calibration: the game's picture, undimmed, with its border and a cross in
+// its middle. The trigger pulled with the gun on the cross: the aim of the
+// last few pictures, averaged, is what the middle must be, and the title's
+// calibration takes it away. Circle leaves without a change.
+void sindenAimPage(Frame& f)
+{
+	struct Sample
+	{
+		double at;
+		float x, y;
+	};
+	static std::vector<Sample> samples;
+	static uint64_t lastPicture;
+	static bool triggerWas;
+	if (f.fresh)
+	{
+		samples.clear();
+		lastPicture = 0;
+		triggerWas = true;	// a pull already held is not the one that sets it
+		f.fresh = false;
+		diag::mark("sinden: calibration opened (the title's %d, %d)", options::frontend().sindenOffsetX,
+				options::frontend().sindenOffsetY);
+	}
+	sinden::watchFrame();
+	const sinden::AimView& v = sinden::aimView();
+	const double t = now();
+	if (v.picture != lastPicture)
+	{
+		lastPicture = v.picture;
+		if (v.found)
+			samples.push_back({ v.at, v.rawX, v.rawY });
+	}
+	while (!samples.empty() && t - samples.front().at > 0.3)
+		samples.erase(samples.begin());
+
+	const sinden::Buttons b = sinden::buttons();
+	const bool trigger = ((b.mouse | b.joystick) & 1u) != 0;
+	const bool pulled = trigger && !triggerWas;
+	triggerWas = trigger;
+
+	// The cross, in the middle of the picture.
+	ImDrawList *list = draw();
+	const float W = width(), H = height();
+	const ImVec2 c(W * 0.5f, H * 0.5f);
+	const float r = px(40);
+	const ImU32 ink = IM_COL32(255, 40, 40, 255);
+	list->AddLine(ImVec2(c.x - r, c.y), ImVec2(c.x + r, c.y), ink, px(4));
+	list->AddLine(ImVec2(c.x, c.y - r), ImVec2(c.x, c.y + r), ink, px(4));
+	list->AddCircle(c, r * 0.5f, ink, 32, px(3));
+	if (v.found && !samples.empty())
+	{
+		// Where the gun points now, with the title's calibration as it is.
+		const float gx = gameB.x > gameA.x ? (gameA.x + gameB.x) * 0.5f + v.x * (gameB.x - gameA.x) * 0.5f : c.x;
+		const float gy = gameB.y > gameA.y ? (gameA.y + gameB.y) * 0.5f + v.y * (gameB.y - gameA.y) * 0.5f : c.y;
+		list->AddCircle(ImVec2(gx, gy), px(10), theme().good, 20, px(3));
+	}
+	const std::string say = !v.found ? "Point the gun at the screen: its camera does not see the border"
+			: "Aim at the red cross in the middle and pull the trigger";
+	const ImVec2 size = measure(say, Body, 28);
+	const ImVec2 at0((W - size.x) * 0.5f, c.y + r + px(30));
+	list->AddRectFilled(ImVec2(at0.x - px(20), at0.y - px(10)), ImVec2(at0.x + size.x + px(20), at0.y + size.y + px(10)),
+			IM_COL32(0, 0, 0, 200), px(10));
+	text(at0, IM_COL32(255, 255, 255, 255), say, Body, 28);
+
+	options::Frontend& o = options::frontend();
+	if ((pulled || hit(confirmButton)) && !samples.empty())
+	{
+		float sx = 0, sy = 0;
+		for (const Sample& s : samples)
+		{
+			sx += s.x;
+			sy += s.y;
+		}
+		sx /= (float)samples.size();
+		sy /= (float)samples.size();
+		// -1 to 1 across the picture is two ten-thousandths a unit.
+		o.sindenOffsetX = std::clamp(-(int)std::lround(sx / 2e-4f), -2000, 2000);
+		o.sindenOffsetY = std::clamp(-(int)std::lround(sy / 2e-4f), -2000, 2000);
+		options::saveFrontend();
+		diag::mark("sinden: calibrated: the gun at %.4f, %.4f over %zu pictures; the title's calibration %d, %d", sx, sy,
+				samples.size(), o.sindenOffsetX, o.sindenOffsetY);
+		cue(sound::Select);
+		pop();
+		inform("Sinden Lightgun", format("Calibrated: %+.2f%% across, %+.2f%% down.", o.sindenOffsetX / 100.0,
+				o.sindenOffsetY / 100.0));
+		return;
+	}
+	if (hit(cancelButton))
+	{
+		diag::mark("sinden: calibration left without a change");
+		pop();
+		return;
+	}
+	hintBar({ { confirmButton, "Set (or the trigger)" }, { cancelButton, "Cancel" } });
 }
 
 }

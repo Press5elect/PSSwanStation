@@ -691,6 +691,17 @@ void sindenPicture(float& aspect, float& borderX, float& borderY)
 	borderY = sindenShape[2];
 }
 bool optionsSpent;
+// Set while a Sinden page is open: drawGame keeps the border bright.
+bool sindenBright;
+
+void sindenBand(ImDrawList *list, ImVec2 p0, ImVec2 p1, float band)
+{
+	const ImU32 white = IM_COL32(255, 255, 255, 255);
+	list->AddRectFilled(ImVec2(p0.x - band, p0.y - band), ImVec2(p1.x + band, p0.y), white);
+	list->AddRectFilled(ImVec2(p0.x - band, p1.y), ImVec2(p1.x + band, p1.y + band), white);
+	list->AddRectFilled(ImVec2(p0.x - band, p0.y), ImVec2(p0.x, p1.y), white);
+	list->AddRectFilled(ImVec2(p1.x, p0.y), ImVec2(p1.x + band, p1.y), white);
+}
 
 void drawGame(float dim)
 {
@@ -788,17 +799,50 @@ void drawGame(float dim)
 		else
 			display::present(shown, p0.x, p0.y, p1.x, p1.y, 0, 0, shownU, shownV, 1.f, squares);
 		drawScanlines(list, p0, p1);
-		if (band > 0)
-		{
-			const ImU32 white = IM_COL32(255, 255, 255, 255);
-			list->AddRectFilled(ImVec2(p0.x - band, p0.y - band), ImVec2(p1.x + band, p0.y), white);
-			list->AddRectFilled(ImVec2(p0.x - band, p1.y), ImVec2(p1.x + band, p1.y + band), white);
-			list->AddRectFilled(ImVec2(p0.x - band, p0.y), ImVec2(p0.x, p1.y), white);
-			list->AddRectFilled(ImVec2(p1.x, p0.y), ImVec2(p1.x + band, p1.y), white);
-		}
+		if (band > 0 && !(dim > 0 && sindenBright))
+			sindenBand(list, p0, p1, band);
 	}
 	if (dim > 0)
 		list->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(6, 8, 14, (int)(dim * 255)));
+	// The Sinden pages: the border over the dimming, as bright as in play, so
+	// the gun's camera still finds the screen.
+	if (dim > 0 && sindenBright && gameB.x > gameA.x)
+	{
+		const float band = sindenShape[1] * (gameB.x - gameA.x);
+		if (band > 0)
+			sindenBand(list, gameA, gameB, band);
+	}
+}
+
+bool sindenBorderShown()
+{
+	const options::Frontend& f = options::frontend();
+	return f.sinden >= 1 && f.sinden <= 2 && f.controller[f.sinden - 1] == 5;
+}
+
+void sindenBorderAlone()
+{
+	// No game, or its player has no GunCon: the border round a 4:3 picture
+	// that is black, so the gun's camera has a screen to find.
+	ImDrawList *list = background();
+	const float W = width(), H = height();
+	list->AddRectFilled(ImVec2(0, 0), ImVec2(W, H), IM_COL32(0, 0, 0, 255));
+	const options::Frontend& f = options::frontend();
+	const float band = std::max(2.f, std::round(H * (float)std::clamp(f.sindenBorder, 1, 8) / 100.f));
+	float dh = H - 2 * band, dw = dh * 4.f / 3.f;
+	if (dw > W - 2 * band)
+	{
+		dw = W - 2 * band;
+		dh = dw * 3.f / 4.f;
+	}
+	const ImVec2 p0(std::floor((W - dw) * 0.5f), std::floor((H - dh) * 0.5f));
+	const ImVec2 p1(p0.x + dw, p0.y + dh);
+	sindenShape[0] = dw / dh;
+	sindenShape[1] = band / dw;
+	sindenShape[2] = band / dh;
+	gameA = p0;
+	gameB = p1;
+	sindenBand(list, p0, p1, band);
 }
 
 void drawMessages()
@@ -5378,6 +5422,14 @@ void frame()
 		hdrPageOpened = true;
 		push(Page::HdrTest);
 	}
+	// PC test: SWANSTATION_SINDEN_PAGE ("status" or "aim") opens a Sinden
+	// Lightgun page once a game runs (ps5/tests/sinden-aim).
+	static bool sindenPageOpened;
+	if (!sindenPageOpened && host::running() && getenv("SWANSTATION_SINDEN_PAGE") != nullptr)
+	{
+		sindenPageOpened = true;
+		push(strcmp(getenv("SWANSTATION_SINDEN_PAGE"), "aim") == 0 ? Page::SindenAim : Page::SindenStatus);
+	}
 	widgetsFrame();
 	imagesFrame();
 	video::frame();
@@ -5475,7 +5527,13 @@ void frame()
 		// What is behind the page: the game, dimmed, or the library's backdrop.
 		Frame& f = stack.back();
 		const Page page = f.page;
-		if (game)
+		const bool sindenPage = page == Page::SindenStatus || page == Page::SindenAim;
+		sindenBright = sindenPage;
+		if (sindenPage && !(game && sindenBorderShown()))
+			sindenBorderAlone();
+		else if (sindenPage)
+			drawGame(page == Page::SindenAim ? 0 : 0.6f);
+		else if (game)
 			drawGame(page == Page::Settings ? board::gameDim(f) : page == Page::Pause ? 0.55f : 0.72f);
 		else if (page == Page::Details || page == Page::Launch || page == Page::Loading || page == Page::LibraryOptions
 				|| page == Page::Cover || page == Page::DiscDrive || page == Page::Themes)
@@ -5524,6 +5582,8 @@ void frame()
 		case Page::Shaders: shadersPage(f); break;
 		case Page::Shares: sharesPage(f); break;
 		case Page::HdrTest: hdrTestPage(f); break;
+		case Page::SindenStatus: sindenStatusPage(f); break;
+		case Page::SindenAim: sindenAimPage(f); break;
 		case Page::WhatsNew: whatsNewPage(f); break;
 		case Page::DiscDrive: discDrivePage(f); break;
 		case Page::Themes: themesPage(f); break;
@@ -5535,7 +5595,7 @@ void frame()
 		// that have a use of their own for Circle, or that must be answered,
 		// see to it themselves.
 		if (!deferred && page != Page::Loading && page != Page::Launch && page != Page::Text && page != Page::Update
-				&& page != Page::Netplay && page != Page::HdrTest)
+				&& page != Page::Netplay && page != Page::HdrTest && page != Page::SindenAim)
 		{
 			if (hit(cancelButton) && page != Page::Details)
 				pop();

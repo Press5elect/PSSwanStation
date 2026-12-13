@@ -494,6 +494,10 @@ struct Frontend
 	// cent of the screen's height.
 	int sinden = 0;
 	int sindenBorder = 3;
+	// The title's own calibration of the gun's aim, added to the gun's own (its
+	// serial port's): in ten-thousandths of the picture's width and height,
+	// positive to the right and down (Sinden Lightgun Status, Calibrate).
+	int sindenOffsetX = 0, sindenOffsetY = 0;
 	float deadZone = 0.10f;
 	bool rumble = true;
 	int rumbleStrength = 100;	// the game's vibration scaled, in percent (as OGBox's rumble strength)

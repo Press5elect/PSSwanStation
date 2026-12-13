@@ -212,12 +212,34 @@ while the setting is on and that player has the GunCon: the newest camera pictur
 border's thickness as `ui.cpp` draws them (`ui::sindenPicture`; made again when they change),
 with the gun's calibration from its serial port, and its aim into `host::lightgunAim`; a
 picture without the screen, or an aim off the picture, is an aim off the screen (a shot
-reloads). The gun's buttons (`sinden::buttons`, mouse or joystick bits): the first fires (R2),
-the second is the GunCon's A (Y), the third its B (X), through `host::lightgunButtons`. Every ten
-seconds of play: `sinden: aim: N pictures in 10 s, the screen found in N (N off the picture);
+reloads). The gun's buttons (`sinden::buttons`, `gunconButtons`, through
+`host::lightgunButtons`), as Sinden's defaults and its setup for other emulators have them: the
+first mouse or joystick button (the trigger) fires (R2); the second (the pump) is a shot off the
+screen (L2: the GunCon's reload, wherever the gun points); the third is the GunCon's B (X); the
+keyboard keys a and c are its A (Y), b and d its B (X), which the gun's front buttons send in
+Sinden's setup for emulators. The title's own calibration (`sinden_offset_x`, `sinden_offset_y` in
+`frontend.cfg`, ten-thousandths of the picture, -2000 to 2000) is added after the gun's. Every
+ten seconds of play: `sinden: aim: N pictures in 10 s, the screen found in N (N off the picture);
 quality Q, the border's level L of 255; the tracker T ms a picture`. Not done yet: the camera's
 exposure set from the border's level (the tracker reports it; the USB side has no UVC exposure
-control yet), and the gun's keys.
+control yet), and the Konami Justifier.
+
+### The status page and the calibration (build 30)
+
+Settings, Controllers, Lightgun, "Sinden Lightgun status" (`ui_more.cpp`, `sindenStatusPage`): the
+state and why, the USB numbers and route, the serial port (firmware, camera), the camera's
+format, size and pictures a second, the buttons held now with what each is to the GunCon (the
+input test), the border found in how many of the last two seconds' pictures, its quality and
+level (clipped above about 230, dim below about 110), the aim, the gun's own calibration and the
+title's. At the right, the camera's picture made small (64 x 48 cells, `sinden::aimView`), the
+screen's corners as found and the middle (where the gun points). The game behind is dimmed but
+its border is drawn over the dimming (`ui.cpp`, `sindenBright`), so the camera keeps finding the
+screen; with no game, or no GunCon, a border round a black 4:3 picture is drawn instead
+(`sindenBorderAlone`). The page runs the tracker itself (`sinden::watchFrame`) while the game is
+paused under it. Calibrate (`sindenAimPage`): the game undimmed, a cross in the middle; the
+trigger (or confirm) takes the aim averaged over the last 0.3 s of pictures as the middle and
+sets the title's calibration to take it away; Circle leaves without a change. Checked on the PC
+only (`ps5/tests/sinden-aim`).
 
 ## The tracker
 
