@@ -1551,6 +1551,9 @@ std::string lastError()
 // A test run can ask for a network file to be read every way the emulator
 // would and compared with the same file on the PC:
 // SWANSTATION_NET_TEST="<network path>|<local path>".
+// The self-test's: writeFile's next rename fails.
+bool failNextRename;
+
 int selfTest(const char *spec)
 {
 	const std::string text = spec;
@@ -1631,6 +1634,35 @@ int selfTest(const char *spec)
 		printf("net-test: pass %d (%s) agrees\n", pass, pass == 0 ? "streamed" : "from memory");
 	}
 	releaseImages();
+	// Writing: a new file, the same file replaced (the old one moved aside and
+	// removed only once the new one is in place), and a ".old" left by an
+	// earlier run cut off with nothing in its place (put back, then replaced).
+	if (getenv("SWANSTATION_NET_TEST_WRITE") != nullptr)
+	{
+		const std::string w = remote + ".write-test";
+		std::string error;
+		std::vector<uint8_t> back;
+		const auto put = [&](const char *text) { return writeFile(w, text, strlen(text), error); };
+		const auto is = [&](const std::string& path, const char *text) {
+			return readWhole(path, back) && std::string(back.begin(), back.end()) == text;
+		};
+		Entry gone;
+		bool ok = put("first") && is(w, "first");
+		printf("net-test: write new: %s\n", ok ? "ok" : error.c_str());
+		ok = ok && put("second") && is(w, "second") && stat(w + ".old", gone) == 0;
+		printf("net-test: write over: %s\n", ok ? "ok" : "failed");
+		std::string ignored;
+		ok = ok && writeFile(w + ".old", "kept", 4, ignored) && remove(w) && stat(w, gone) == 0 && put("third")
+				&& is(w, "third") && stat(w + ".old", gone) == 0;
+		printf("net-test: a .old left with nothing in its place: %s\n", ok ? "ok" : "failed");
+		failNextRename = true;
+		const bool refused = !put("fourth");
+		ok = ok && refused && is(w, "third") && stat(w + ".old", gone) == 0;
+		printf("net-test: a rename refused keeps the file there before: %s\n", ok ? "ok" : "failed");
+		remove(w);
+		if (!ok)
+			return 1;
+	}
 	return 0;
 }
 #endif
@@ -1754,9 +1786,36 @@ bool writeFile(const std::string& path, const void *data, size_t bytes, std::str
 		ok = smb2_close(share->context, handle) == 0 && ok;
 		if (ok)
 		{
-			// SMB renames over nothing: what was there goes first.
-			smb2_unlink(share->context, relative.c_str());
+			// SMB renames over nothing: what was there is moved aside, not
+			// deleted, so that a rename that fails leaves it as it was (after
+			// Crux2's fix; deleted first, a failed rename lost both). A ".old"
+			// left with nothing in its place is an earlier run's, cut off:
+			// put back first, never removed.
+			const std::string old = relative + ".old";
+			smb2_stat_64 st{};
+			bool there = smb2_stat(share->context, relative.c_str(), &st) == 0;
+			if (!there && smb2_stat(share->context, old.c_str(), &st) == 0)
+				there = smb2_rename(share->context, old.c_str(), relative.c_str()) == 0;
+			smb2_unlink(share->context, old.c_str());
+			const bool aside = there && smb2_rename(share->context, relative.c_str(), old.c_str()) == 0;
+			if (there && !aside)
+				smb2_unlink(share->context, relative.c_str());
 			ok = smb2_rename(share->context, part.c_str(), relative.c_str()) == 0;
+#ifdef SWANSTATION_HOST
+			// The self-test's rename that fails (the file put in place, then
+			// taken out again, as a server refusing it would leave things).
+			if (ok && failNextRename)
+			{
+				failNextRename = false;
+				smb2_unlink(share->context, relative.c_str());
+				ok = false;
+				attempt = 1;
+			}
+#endif
+			if (ok && aside)
+				smb2_unlink(share->context, old.c_str());
+			else if (!ok && aside)
+				smb2_rename(share->context, old.c_str(), relative.c_str());
 		}
 		if (ok)
 			return true;
