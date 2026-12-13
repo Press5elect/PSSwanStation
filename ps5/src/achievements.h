@@ -66,6 +66,8 @@ struct Event
 	std::string title, text;
 	int points = 0;
 	std::string badge;		// a file with the achievement's picture, or empty (not fetched yet)
+	std::string imageUrl;	// Unlocked, Completed: the picture's https address (the console's notification)
+	bool mastered = false;	// Completed: in hardcore mode
 };
 
 struct Achievement

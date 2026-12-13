@@ -130,6 +130,26 @@ done
     -ffile-prefix-map="$ps5"=ps5 \
     -o "$app/sandbox-elevator.elf" "$ps5/elevator/payload/main.cpp"
 python3 "$ps5/elevator/validate-elevation-helper.py" "$app/sandbox-elevator.elf" >&2
+# The notification relay (ps5/notify-relay, as Crux2 has it): RetroAchievements'
+# unlocks as the console's own trophy notifications when the title may not use
+# libSceNotification itself (ps5/src/notify.cpp writes the notification's JSON
+# into a copy and sends it to the loader). The loader reads an ELF up to the
+# end of its section table, and the title looks for the marker followed by the
+# whole room: both are checked here.
+"$PS5_PAYLOAD_SDK/bin/prospero-clang" -Wall -Wextra -Werror -O2 -Wl,--build-id=none \
+    -ffile-prefix-map="$ps5"=ps5 \
+    -o "$app/notify-relay.elf" "$ps5/notify-relay/notify_relay.c" -lSceNotification
+"$PS5_PAYLOAD_SDK/bin/prospero-strip" "$app/notify-relay.elf"
+python3 "$ps5/elevator/validate-elevation-helper.py" "$app/notify-relay.elf" >&2
+python3 - "$app/notify-relay.elf" <<'PY' >&2
+import sys
+data = open(sys.argv[1], "rb").read()
+marker = b"PSSWANSTATION-NOTIFY-RELAY-JSON-V1"
+at = data.find(marker)
+room = 16384
+assert at >= 0 and data[at + len(marker):at + room] == bytes(room - len(marker)), "the relay's room for the JSON is not in the file"
+print("notify relay: room for the notification found at %#x" % at)
+PY
 # The cheat and patch database (DuckStation's chtdb), as its release ships it.
 staged_db=0
 for archive in cheats.zip patches.zip; do
@@ -210,6 +230,7 @@ cp -- "$ps5/licenses/"* "$app/licenses/"
     echo "glslang:     $(git -C "${GLSLANG_DIR:-$src/../deps-src/glslang}" describe --tags --always 2>/dev/null || echo unknown)"
     echo "mbedTLS:     $(git -C "${MBEDTLS_DIR:-$src/../deps-src/mbedtls-3.6.7}" describe --tags --always 2>/dev/null || echo unknown)"
     echo "sandbox-elevator.elf sha256: $(sha256sum "$app/sandbox-elevator.elf" | cut -d' ' -f1)"
+    echo "notify-relay.elf sha256: $(sha256sum "$app/notify-relay.elf" | cut -d' ' -f1)"
     echo "eboot.bin sha256: $(sha256sum "$app/eboot.bin" | cut -d' ' -f1)"
 } > "$app/BUILD.txt"
 # Every part as data, with the revision it was built from.
@@ -221,5 +242,5 @@ python3 "$ps5/tools/stage-notices.py" "$app" "$src" "$vk" "$PS5_PAYLOAD_SDK" "$h
 # console wants a title's (and as the updater leaves them).
 find "$app" -type d -exec chmod 0777 {} +
 find "$app" -type f -exec chmod 0666 {} +
-chmod 0777 "$app/eboot.bin" "$app/sandbox-elevator.elf" "$app/sce_module/libc.prx" "$app/sce_sys/param.json"
+chmod 0777 "$app/eboot.bin" "$app/sandbox-elevator.elf" "$app/notify-relay.elf" "$app/sce_module/libc.prx" "$app/sce_sys/param.json"
 printf 'Built %s (eboot.bin %s bytes)\n' "$app" "$(stat -c %s "$app/eboot.bin")"

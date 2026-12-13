@@ -88,8 +88,9 @@ constexpr const char *ManagedFolders[] = { "sce_sys/", "sce_module/", "assets/",
 // sandbox-elevator.elf is the title's own helper for leaving its sandbox:
 // before build 28 it was not here, so an update made from the title kept the
 // helper of the install (without build 27's fix to the root's references).
+// notify-relay.elf (build 30) posts RetroAchievements' trophy notifications.
 constexpr const char *ManagedFiles[] = { "eboot.bin", "README.txt", "CHANGELOG.txt", "BUILD.txt", "LEGAL.txt",
-	"sandbox-elevator.elf" };
+	"sandbox-elevator.elf", "notify-relay.elf" };
 
 // What check() found on the releases page.
 struct Release

@@ -4167,6 +4167,13 @@ void moreSettings(int kind, std::vector<Item>& items)
 					"that starts.", [] { host::achievementsApply(); });
 			unofficial.enabled = f.achievements;
 			items.push_back(unofficial);
+			Item trophies = toggle("As the console's trophy notifications", &f.trophyNotices,
+					"An achievement earned is announced by the PlayStation 5 itself, as a trophy is: its notification "
+					"with the badge and the trophy sound, and the platinum trophy's when every achievement of the game "
+					"is earned. It follows the console's own settings for trophy notifications. Off, or when the console "
+					"does not let the title post one: PSSwanStation's notice over the game.", {});
+			trophies.enabled = f.achievements;
+			items.push_back(trophies);
 		}
 		break;
 	}

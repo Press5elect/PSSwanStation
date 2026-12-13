@@ -531,6 +531,9 @@ void firstRun()
 	CHECK_EQ(event.text, "Set the first flag");
 	CHECK_EQ(event.points, 5);
 	CHECK_EQ(event.badge, cacheDir + "badges/90001.png");
+	// The console's trophy notification gets the unlocked badge's address (notify.cpp).
+	CHECK(endsWith(event.imageUrl, "/Badge/90001.png"));
+	CHECK(!event.mastered);
 	waitFor("the unlock at the server", [] { return get("award:1001:0") == "1"; });
 	ach::Achievement first = achievement(1001);
 	CHECK(first.unlocked);
@@ -745,6 +748,8 @@ void secondRun()
 	event = expect(Event::Completed);
 	CHECK_EQ(event.title, "Swan Test Disc");
 	CHECK(contains(event.text, "Completed"));
+	CHECK(!event.mastered);
+	CHECK(endsWith(event.imageUrl, "/Images/004242.png"));
 	CHECK_EQ(get("award:1003:0"), "1");
 	CHECK_EQ(ach::summary().unlocked, 3);
 
@@ -926,6 +931,8 @@ void lastUnlockAndTheGameEnds()
 	Event event = expect(Event::Completed, 10, false);
 	CHECK_EQ(event.title, "Swan Test Disc");
 	CHECK(contains(event.text, "Mastered"));
+	CHECK(event.mastered);	// the platinum trophy's notification
+	CHECK(endsWith(event.imageUrl, "/Images/004242.png"));
 	ach::gameStopped();
 	step(false);
 	CHECK_EQ(count(Event::Completed, from), 1);

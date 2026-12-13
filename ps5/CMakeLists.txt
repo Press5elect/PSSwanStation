@@ -230,6 +230,7 @@ set(frontend_sources
 	src/memcard.cpp
 	src/netplay.cpp
 	src/achievements.cpp
+	src/notify.cpp
 	src/update.cpp
 	src/ui_more.cpp
 	src/ui_board.cpp

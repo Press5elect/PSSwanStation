@@ -909,6 +909,9 @@ void RC_CCONV eventHandler(const rc_client_event_t *event, rc_client_t *client)
 		}
 		addEvent(s, Event::Unlocked, safe(achievement->title), safe(achievement->description), (int)achievement->points,
 				badge(s, achievement, false));
+		if (char url[512]; !s.events.empty() && s.events.back().kind == Event::Unlocked
+				&& rc_client_achievement_get_image_url(achievement, RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED, url, sizeof(url)) == RC_OK)
+			s.events.back().imageUrl = url;
 		break;
 	case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW:
 		addEvent(s, Event::Challenge, safe(achievement->title), safe(achievement->description), (int)achievement->points,
@@ -1074,6 +1077,12 @@ void completed(State& s, bool mastered)
 	diag::mark("achievements: \"%s\" %s", safe(game->title), mastered ? "mastered" : "completed");
 	addEvent(s, Event::Completed, safe(game->title), mastered ? "Mastered: every achievement earned in hardcore mode"
 			: "Completed: every achievement earned");
+	if (!s.events.empty() && s.events.back().kind == Event::Completed)
+	{
+		s.events.back().mastered = mastered;
+		if (char url[512]; rc_client_game_get_image_url(game, url, sizeof(url)) == RC_OK)
+			s.events.back().imageUrl = url;
+	}
 }
 
 void answer(State& s, ServerCall& call)

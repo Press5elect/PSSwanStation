@@ -17,6 +17,14 @@ Build 30 (not yet released)
     found in them, the aim, and the buttons held now with what each is to
     the GunCon; and Calibrate, a cross in the middle of the picture to aim
     at. Not yet tried on a console.
+  - RetroAchievements: an unlock is the console's own trophy notification,
+    with the achievement's badge and the trophy sound, and a mastered game
+    the platinum trophy's (Settings, Network, RetroAchievements, Use System
+    Trophy Notifications; on at first). Through libSceNotification, or,
+    when the title may not use it, a small payload sent to the payload
+    loader (notify-relay.elf); without either, the title's own notice as
+    before. From Crux2 (Crux2 by Press5elect), whose approach is Porpoise's
+    and PS5SX2's. Not yet tried on a console.
   Changed
   - Sinden Lightgun: the pump fires off the screen (the GunCon's reload)
     instead of being A; the keys a and c are the GunCon's A, b and d its B,

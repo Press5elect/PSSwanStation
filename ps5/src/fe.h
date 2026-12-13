@@ -75,6 +75,9 @@ void flush();
 // pop-up notice.
 void notify(const char *format, ...) __attribute__((format(printf, 1, 2)));
 void setNotifications(bool show);
+// The system's plain notification, whether notices are on or not (notify.cpp's
+// own fallback); nothing on the PC.
+void popup(const char *text);
 // Fatal signals and std::terminate write a report to the boot log.
 void installCrashHandler();
 const char *lastMark();
@@ -567,6 +570,7 @@ struct Frontend
 	bool updateCheck = true;	// ask the releases page at start-up
 	bool achievements = false;	// RetroAchievements
 	bool hardcore = false;
+	bool trophyNotices = true;	// an unlock as the console's trophy notification (notify.cpp)
 	bool unofficial = false;
 	int netplayDelay = 2;		// frames
 };

@@ -139,6 +139,12 @@ After build 28 (not in a test build yet):
   protected serial (it starts, 16 sectors made); every made .sbi matches redump.org's sectors. Not
   run with a real protected game: whether the game passes its check (boot log `libcrypt: ...`).
 - PSX.EXE-only discs' serials: checked with test discs only.
+- RetroAchievements' unlocks as the console's trophy notifications (build 30, from Crux2's
+  `ps5_notify.cpp` and its relay): checked on the PC (`ps5/tests/notify`: the JSON, the relay filled in, a
+  stand-in loader receiving two, the plain fallback); the relay is built and its room checked by `build.sh`.
+  Not run on a console. On the console: the boot log's `notify: rich notifications through libSceNotification`
+  or `... through the payload loader (notify-relay.elf)`, the notification with the badge and the trophy
+  sound at an unlock, the platinum one at a mastery, and the title's own notice with the setting off.
 
 ## Known limits, by how the emulator is built
 

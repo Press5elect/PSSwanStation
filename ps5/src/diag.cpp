@@ -841,6 +841,22 @@ const char *lastMark()
 	return lastMarkText;
 }
 
+void popup(const char *text)
+{
+#if defined(SWANSTATION_PS5)
+	struct
+	{
+		char useless[45];
+		char message[3075];
+	} request;
+	memset(&request, 0, sizeof(request));
+	strncpy(request.message, text, sizeof(request.message) - 1);
+	sceKernelSendNotificationRequest(0, &request, sizeof(request), 0);
+#else
+	(void)text;
+#endif
+}
+
 void setNotifications(bool show)
 {
 	notices = show;

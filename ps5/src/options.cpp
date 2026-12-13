@@ -393,6 +393,7 @@ std::vector<Field> fields()
 		{ "achievements", nullptr, &c.achievements, 0, 1 },
 		{ "hardcore", nullptr, &c.hardcore, 0, 1 },
 		{ "unofficial", nullptr, &c.unofficial, 0, 1 },
+		{ "trophy_notices", nullptr, &c.trophyNotices, 0, 1 },
 		{ "netplay_delay", &c.netplayDelay, nullptr, 1, 10 },
 	};
 	static const char *const mapNames[16] = { "map_cross", "map_square", "map_select", "map_start", "map_up", "map_down",

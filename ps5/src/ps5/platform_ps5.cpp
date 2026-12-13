@@ -143,7 +143,7 @@ void repairModes(const std::string& dir, int depth)
 	for (const std::string& name : names)
 	{
 		if (depth == 0 && (name == "games" || name == "sce_sys" || name == "sce_module" || name == "eboot.bin"
-				|| name == "lapy.elf" || name == "lapy-manifest.json" || name == "sandbox-elevator.elf" || name == ".update" || name == "licenses"
+				|| name == "lapy.elf" || name == "lapy-manifest.json" || name == "sandbox-elevator.elf" || name == "notify-relay.elf" || name == ".update" || name == "licenses"
 				|| name == "assets"))
 			continue;
 		const std::string path = dir + name;

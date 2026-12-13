@@ -37,6 +37,7 @@
 	players' buttons come from netplay.cpp instead, the same on both consoles.
 */
 #include "fe.h"
+#include "notify.h"
 #include "folders.h"
 #include "libcrypt_sbi.h"
 #include "sinden.h"
@@ -1410,6 +1411,9 @@ void achievementEvents()
 			addNotice("RetroAchievements", "Signing in failed: " + event.text, "", 7.0);
 			break;
 		case E::GameLoaded:
+			// A notification in a game's first seconds loses its picture: the first waits.
+			if (options::frontend().trophyNotices)
+				notify::gameLoaded();
 			// Which mode the game is played in, said as it starts (RetroAchievements asks for it).
 			addNotice(event.title, event.text + (achievements::hardcore() ? "  \xc2\xb7  Hardcore mode" : "  \xc2\xb7  Softcore"));
 			if (achievements::hardcore())
@@ -1419,10 +1423,15 @@ void achievementEvents()
 			addMessage("RetroAchievements has no achievements for this disc.", 4.0);
 			break;
 		case E::Unlocked:
-			addNotice(event.title, event.text + (event.points > 0 ? format("  \xc2\xb7  %d points", event.points) : ""),
-					event.badge, 6.0);
+		{
+			const std::string line = event.text + (event.points > 0 ? format("  \xc2\xb7  %d points", event.points) : "");
+			// As the console's trophy notification (its own sound), else the title's notice.
+			if (options::frontend().trophyNotices && notify::achievementUnlocked(event.title, line, event.imageUrl))
+				break;
+			addNotice(event.title, line, event.badge, 6.0);
 			sound::unlock();
 			break;
+		}
 		case E::Progress:
 			addMessage(event.title + ":  " + event.text, 2.5);
 			break;
@@ -1439,6 +1448,10 @@ void achievementEvents()
 			addNotice(event.title, event.text.empty() ? std::string("Score sent") : event.text);
 			break;
 		case E::Completed:
+			if (options::frontend().trophyNotices && (event.mastered
+					? notify::achievementsMastered(event.title, event.text, event.imageUrl)
+					: notify::achievementUnlocked(event.title, event.text, event.imageUrl)))
+				break;
 			addNotice(event.title, event.text, "", 8.0);
 			sound::unlock();
 			break;

@@ -368,6 +368,10 @@
 	"Disables save state loading, cheats and rewind, for full achievement points. Enabling it resets the game.", 0 },
 { "Unofficial achievements", Network, "RetroAchievements", "Unofficial Achievements",
 	"Shows achievements still in development. They award no points. Applies from the next game.", 0 },
+{ "As the console's trophy notifications", Network, "RetroAchievements", "Use System Trophy Notifications",
+	"Announces unlocked achievements as the console's trophy notifications, with the badge and the trophy sound, and the "
+	"platinum trophy's notification when every achievement of a game is unlocked. When disabled, the notices are shown "
+	"over the game.", 1 },
 { "Phone and web control", Network, "Remote", "Remote Control",
 	"Controls PSSwanStation from a browser on a phone or computer on the same network.", -2 },
 { "Fetch the newest cheat database", Network, "Remote", "Update Cheat Database",
