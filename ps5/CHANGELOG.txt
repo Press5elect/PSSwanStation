@@ -81,6 +81,11 @@ Build 30
     images were waited for and why (the display's pace, a frame the GPU is
     still drawing, a full queue, all held), from the graphics driver's
     counts (as OGBox does).
+  - Log Mode and Data Location are named "(Restart)" on the board, as
+    they take effect at the next start.
+  - The frame clock's reader waits for the next tick with a pause between
+    looks (and lets other threads run every 64), instead of spinning
+    (after OGBox).
   Fixed
   - Memory cards kept on a share or in the cloud are no longer taken off
     this console when the share's folder is changed or another account is
