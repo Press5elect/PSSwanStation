@@ -24,7 +24,7 @@
 	PSSwanStation's USB controller reader makes): every step is tried in turn
 	and says in the boot log ("usb drive:" lines) what the console answered.
 
-	What is never done, as PS5SX2 found reading unknown USB devices can take a
+	What is never done, since reading unknown USB devices can take a
 	controller from the system or stall a USB drive: a device is read only
 	once its descriptors say it is a SCSI mass storage device on the bulk-only
 	transport, and only when the console has no driver on it. When the console

@@ -34,7 +34,7 @@
 
 	What is never done: a device is never opened that the kernel or the
 	library has not said what it is first, and none is read from but the
-	gun (PS5SX2's lesson, as usbpad_ps5.cpp keeps it: reading unknown
+	gun (as usbpad_ps5.cpp keeps it: reading unknown
 	devices' endpoints can take a DualSense on a cable from the system, or
 	stall the USB drive a game is read from). Sony's devices, hubs and
 	storage are not opened beyond the kernel's device-info ioctl. A 0x16c0
@@ -557,7 +557,7 @@ void listUgen(Scan& s, bool loud, bool describe)
 		usb_device_info info = {};
 		if (ioctl(fd, USB_GET_DEVICEINFO, &info) != 0)
 		{
-			// Not known, so not read (PS5SX2's lesson).
+			// Not known, so not read.
 			if (firstTime("info " + path))
 				say("ugen: %s: the kernel does not say what it is (errno %d): left alone", path.c_str(), errno);
 			close(fd);

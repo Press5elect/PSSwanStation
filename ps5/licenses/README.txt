@@ -31,9 +31,9 @@ The PS5 frontend (ps5/)      GPL-3.0-or-later GPL-3.0.txt,             Copyright
   sandbox elevator           GPL-3.0-or-later GPL-3.0.txt              ps5-native-app-boilerplate's one-request
   (sandbox-elevator.elf)                                               helper (BlackBearReloaded), as Crux2 carries
                                                                        it, with this title's ID (ps5/elevator)
-  notifications              GPL-3.0-or-later GPL-3.0.txt              Crux2's (Crux2 by Press5elect), from Porpoise
-  (src/notify.cpp,                                                     and PS5SX2: the trophy-style notification
-  notify-relay.elf)                                                    and its relay payload (ps5/notify-relay)
+  notifications              GPL-3.0-or-later GPL-3.0.txt              Crux2's (Crux2 by Press5elect), from Porpoise:
+  (src/notify.cpp,                                                     the trophy-style notification and its relay
+  notify-relay.elf)                                                    payload (ps5/notify-relay)
 Mesa RADV (Vulkan driver)    MIT and others   Mesa-license.rst         the PS5 Mesa port (Mesa 27.0-devel),
                                                                        with Crux2's patches (Crux2 by Press5elect);
                                                                        two from PS5CEMU-HAR, GPL-3.0 (GPL-3.0.txt)

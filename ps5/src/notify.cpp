@@ -3,11 +3,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // From Crux2 (frontend/ps5_notify.cpp, "Crux2 by Press5elect",
-// GPL-3.0-or-later), from Porpoise 1679c95 (src/porpoise_notify.cpp). The rich
-// notification's JSON, the sounds, the channels, the pacing and the relay
-// through the payload loader follow PS5SX2 (ps5/coreorbis/orbis-shims/
-// ProsperoNotify.cpp, GPL-3.0-or-later), whose notes record what was seen on a
-// console: only notifications kept in the list show; "psfx_trophy_toast" and
+// GPL-3.0-or-later), from Porpoise 1679c95 (src/porpoise_notify.cpp). What
+// was seen on a console: only notifications kept in the list show; "psfx_trophy_toast" and
 // "psfx_platinum_trophy_toast" play the trophy sounds; one sent in a game's
 // first seconds loses its picture; the icon may be an https address. The
 // JSON's layout is the payload SDK's notify sample.

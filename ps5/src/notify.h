@@ -4,8 +4,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // From Crux2 (frontend/ps5_notify.{h,cpp}, "Crux2 by Press5elect",
-// GPL-3.0-or-later), from Porpoise 1679c95 (src/porpoise_notify.{hpp,cpp}),
-// after PS5SX2's ProsperoNotify.cpp (GPL-3.0-or-later). Callers only queue: a
+// GPL-3.0-or-later), from Porpoise 1679c95 (src/porpoise_notify.{hpp,cpp}).
+// Callers only queue: a
 // thread of its own sends, one at a time, spaced so the system shows each
 // picture. A rich notification is posted through libSceNotification when the
 // title may load it; else a copy of the small relay payload (notify-relay.elf

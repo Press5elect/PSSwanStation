@@ -23,8 +23,8 @@ Build 30
     Trophy Notifications; on at first). Through libSceNotification, or,
     when the title may not use it, a small payload sent to the payload
     loader (notify-relay.elf); without either, the title's own notice as
-    before. From Crux2 (Crux2 by Press5elect), whose approach is Porpoise's
-    and PS5SX2's. Notifications still waiting their turn when
+    before. From Crux2 (Crux2 by Press5elect), whose approach is
+    Porpoise's. Notifications still waiting their turn when
     PSSwanStation closes are shown at once as plain ones, and a name with
     broken characters is sent with replacement marks instead of being
     refused. Not yet tried on a console.

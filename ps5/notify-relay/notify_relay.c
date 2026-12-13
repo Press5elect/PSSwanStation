@@ -5,9 +5,8 @@
  *
  * As Crux2 has it (Crux2 by Press5elect: ps5/elevation/notify-relay/notify_relay.c,
  * GPL-3.0-or-later; additional term (GPL-3.0 section 7(b)): keep the attribution
- * "Crux2 by Press5elect"), from Porpoise (tools/notify-relay/notify_relay.c, GPL-3.0-or-later),
- * whose approach and findings (only notifications kept in the list show, the 3 s wait, _exit)
- * are PS5SX2's (ps5/coreorbis/notify-relay/notify_relay.c, GPL-3.0-or-later).
+ * "Crux2 by Press5elect"), from Porpoise (tools/notify-relay/notify_relay.c, GPL-3.0-or-later):
+ * only notifications kept in the list show, the 3 s wait, _exit.
  *
  * A title may be refused libSceNotification on recent firmware, so the trophy-style notifications
  * of RetroAchievements' unlocks go through the payload loader instead: PSSwanStation

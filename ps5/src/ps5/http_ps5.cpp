@@ -5,8 +5,7 @@
 	SPDX-License-Identifier: GPL-3.0-or-later
 
 	libSceHttp2 on the calling thread, with the calls, pool sizes and time-outs
-	of PSFlyCast's cover downloader (shell/ps5/ps5_covers.cpp, after PS5SX2's
-	cover fetcher), which runs in a title's sandbox. One request at a time: a
+	of PSFlyCast's cover downloader (shell/ps5/ps5_covers.cpp), which runs in a title's sandbox. One request at a time: a
 	long download (the updater's) holds the others back until it is done or
 	stopped.
 

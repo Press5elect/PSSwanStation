@@ -164,7 +164,7 @@ again as fast as it fails.
 ### What it never does
 
 - Opens a device the kernel or the library has not said what it is first, or reads any device's
-  endpoints but the gun's (PS5SX2's lesson, as `usbpad_ps5.cpp` keeps it). Sony's devices, hubs
+  endpoints but the gun's (as `usbpad_ps5.cpp` keeps it). Sony's devices, hubs
   and storage are never opened beyond the kernel's device-info ioctl (and that once in 30 s for
   Sony's and hubs). Other devices' configuration descriptors are read only to find the gun's
   camera, from the kernel's copy, or (libSceUsbd) for video and composite devices while a gun is
