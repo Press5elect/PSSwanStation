@@ -64,7 +64,7 @@ const std::vector<AreaDef>& areaList()
 {
 	static const std::vector<AreaDef> list = {
 		{ "Console", icon::Chip, { "Disc", "BIOS", "CPU", "Memory Cards" } },
-		{ "Graphics", icon::Paint, { "Renderer", "Geometry", "Textures", "Colour" } },
+		{ "Graphics", icon::Paint, { "Renderer", "Geometry", "Textures", "Colour", "Movies" } },
 		{ "Display", icon::Screen, { "Preset", "Frame", "Scaling", "Filters", "Adjustments", "Frame Generation",
 				"Output" } },
 		{ "Audio", icon::Volume, { "Mix", "Output", "Interface Sounds" } },

@@ -87,6 +87,10 @@
 { "swanstation_GPU_ScaledDithering", Graphics, "Colour", nullptr, nullptr, -1 },
 { "swanstation_GPU_AccurateBlending", Graphics, "Colour", nullptr, nullptr, -1 },
 { "swanstation_GPU_ChromaSmoothing24Bit", Graphics, "Colour", nullptr, nullptr, -1 },
+{ "swanstation_GPU_MDECDeblocking", Graphics, "Movies", nullptr, nullptr, -1 },
+{ "swanstation_GPU_MDECDeblockingStrength", Graphics, "Movies", nullptr, nullptr, -1 },
+{ "swanstation_GPU_MDECDeblockingAdaptive", Graphics, "Movies", nullptr, nullptr, -1 },
+{ "swanstation_GPU_MDECDeblockingChromaAware", Graphics, "Movies", nullptr, nullptr, -1 },
 
 // ------------------------------------------------------------------ Display
 { "picture:preset", Display, "Preset", "Picture Preset",

@@ -2,6 +2,7 @@
 #include "cpu_core.h"
 #include "gpu.h"
 #include "interrupt_controller.h"
+#include "mdec_deblock.h"
 #include "system.h"
 #include "texture_replacements.h"
 
@@ -517,6 +518,10 @@ void GPU::FinishVRAMWrite()
 
   if (m_blit_remaining_words == 0)
   {
+    // MDEC deblocking: a movie picture's block edges smoothed in this copy only.
+    if (MDECDeblock::IsEnabled())
+      MDECDeblock::FilterUpload(reinterpret_cast<uint16_t*>(m_blit_buffer.data()), m_vram_transfer.x,
+                                m_vram_transfer.y, m_vram_transfer.width, m_vram_transfer.height);
     UpdateVRAM(m_vram_transfer.x, m_vram_transfer.y, m_vram_transfer.width, m_vram_transfer.height,
                m_blit_buffer.data(), m_GPUSTAT.set_mask_while_drawing, m_GPUSTAT.check_mask_before_draw);
   }

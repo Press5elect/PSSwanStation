@@ -67,6 +67,11 @@ struct Settings
   int8_t display_line_end_offset = 0;
   bool display_force_4_3_for_24bit = false;
   bool gpu_24bit_chroma_smoothing = false;
+  // MDEC deblocking (core/mdec_deblock.h): off by default, the original picture.
+  bool mdec_deblocking = false;
+  uint8_t mdec_deblocking_strength = 1; // 0 low, 1 medium, 2 high
+  bool mdec_deblocking_adaptive = true;
+  bool mdec_deblocking_chroma_aware = true;
   bool display_show_osd_messages = true;
   float gpu_pgxp_tolerance = -1.0f;
   float gpu_pgxp_depth_clear_threshold = 300.0f / 4096.0f;

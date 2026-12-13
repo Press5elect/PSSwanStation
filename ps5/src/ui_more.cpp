@@ -3066,6 +3066,7 @@ const Preset presetOptions[] = {
 	{ "swanstation_GPU_ForceNTSCTimings", { "false", "false", nullptr, nullptr, nullptr, nullptr, "false" } },
 	{ "swanstation_Display_Force4_3For24Bit", { "false", "false", nullptr, nullptr, nullptr, nullptr, "false" } },
 	{ "swanstation_GPU_ChromaSmoothing24Bit", { "false", "false", "false", "true", "true", "true", "false" } },
+	{ "swanstation_GPU_MDECDeblocking", { "false", "false", nullptr, nullptr, nullptr, nullptr, "false" } },
 	{ "swanstation_GPU_WidescreenHack", { "false", "false", nullptr, nullptr, nullptr, nullptr, "false" } },
 	{ "swanstation_GPU_CloseGaps", { "false", "false", "false", "true", "true", "true", "false" } },
 	{ "swanstation_GPU_PGXPEnable", { "false", "false", "true", "true", "true", "true", "false" } },

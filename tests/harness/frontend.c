@@ -148,6 +148,8 @@ static bool env_cb(unsigned cmd, void* data)
         v->value = getenv("FE_ICACHE");
       else if (!strcmp(v->key, "swanstation_CPU_Overclock"))
         v->value = getenv("FE_OVERCLOCK");
+      else if (!strcmp(v->key, "swanstation_GPU_MDECDeblocking"))
+        v->value = getenv("FE_MDEC_DEBLOCK");
       return v->value != NULL;
     }
     default:

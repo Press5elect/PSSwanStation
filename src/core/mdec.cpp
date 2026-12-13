@@ -1,4 +1,5 @@
 #include "mdec.h"
+#include "mdec_deblock.h"
 #include "common/state_wrapper.h"
 #include "cpu_core.h"
 #include "dma.h"
@@ -30,6 +31,7 @@ void MDEC::Shutdown()
 void MDEC::Reset()
 {
   m_block_copy_out_event->Deactivate();
+  MDECDeblock::Reset();
   SoftReset();
 }
 
@@ -375,6 +377,7 @@ bool MDEC::DecodeMonoMacroblock()
   m_state = State::WritingMacroblock;
 
   YUVToMono(m_blocks[0]);
+  m_last_colored = false;
 
   ScheduleBlockCopyOut(TICKS_PER_BLOCK * 6);
 
@@ -391,6 +394,9 @@ bool MDEC::DecodeColoredMacroblock()
       if (!DecodeRLE_Old(m_blocks[m_current_block].data(), (m_current_block >= 2) ? m_iq_y.data() : m_iq_uv.data()))
         return false;
 
+      if (m_current_block == 0)
+        m_mb_qscale_max = 0;
+      m_mb_qscale_max = std::max<uint8_t>(m_mb_qscale_max, static_cast<uint8_t>(m_current_q_scale & 0x3F));
       IDCT_Old(m_blocks[m_current_block].data());
     }
 
@@ -413,6 +419,9 @@ bool MDEC::DecodeColoredMacroblock()
       if (!DecodeRLE_New(m_blocks[m_current_block].data(), (m_current_block >= 2) ? m_iq_y.data() : m_iq_uv.data()))
         return false;
 
+      if (m_current_block == 0)
+        m_mb_qscale_max = 0;
+      m_mb_qscale_max = std::max<uint8_t>(m_mb_qscale_max, static_cast<uint8_t>(m_current_q_scale & 0x3F));
       IDCT_New(m_blocks[m_current_block].data());
     }
 
@@ -430,6 +439,7 @@ bool MDEC::DecodeColoredMacroblock()
   }
 
   m_total_blocks_decoded += 4;
+  m_last_colored = true;
 
   ScheduleBlockCopyOut(TICKS_PER_BLOCK * 6);
   return true;
@@ -579,6 +589,22 @@ void MDEC::CopyOutBlock()
 
     default:
       break;
+  }
+
+  // MDEC deblocking: remember this colour macroblock's output, as it is, to
+  // know it again when the game copies it to video memory.
+  if (MDECDeblock::IsEnabled() && m_last_colored &&
+      (m_status.data_output_depth == DataOutputDepth_15Bit || m_status.data_output_depth == DataOutputDepth_24Bit))
+  {
+    const bool depth24 = m_status.data_output_depth == DataOutputDepth_24Bit;
+    const uint32_t count = depth24 ? 192u : 128u;
+    if (m_data_out_fifo.GetSize() == count)
+    {
+      uint32_t words[192];
+      for (uint32_t i = 0; i < count; i++)
+        words[i] = m_data_out_fifo.Peek(i);
+      MDECDeblock::NoteMacroblock(words, count, depth24, m_mb_qscale_max);
+    }
   }
 
   // if we've copied out all blocks, command is complete

@@ -1,4 +1,5 @@
 #include "core/host_interface.h"
+#include "core/mdec_deblock.h"
 #include "common/byte_stream.h"
 #include "common/cd_image.h"
 #include "common/file_system.h"
@@ -1487,6 +1488,14 @@ void HostInterface::LoadSettings()
 {
   LibretroSettingsInterface si;
   g_settings.Load(si);
+  {
+    MDECDeblock::Config deblock;
+    deblock.enabled = g_settings.mdec_deblocking;
+    deblock.strength = g_settings.mdec_deblocking_strength;
+    deblock.adaptive = g_settings.mdec_deblocking_adaptive;
+    deblock.chroma_aware = g_settings.mdec_deblocking_chroma_aware;
+    MDECDeblock::SetConfig(deblock);
+  }
 
   // turn percentage into fraction for overclock
   const uint32_t overclock_percent = static_cast<uint32_t>(std::max(si.GetIntValue("CPU", "Overclock", 100), 1));

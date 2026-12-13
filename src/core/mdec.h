@@ -154,6 +154,10 @@ private:
   uint32_t m_current_block = 0;        // block (0-5)
   uint32_t m_current_coefficient = 64; // k (in block)
   uint16_t m_current_q_scale = 0;
+  // For MDEC deblocking only (not saved): the macroblock last decoded was in
+  // colour, and its largest quantizer scale.
+  bool m_last_colored = false;
+  uint8_t m_mb_qscale_max = 0;
 
   std::array<uint32_t, 256> m_block_rgb{};
   std::unique_ptr<TimingEvent> m_block_copy_out_event;

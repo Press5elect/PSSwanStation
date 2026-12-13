@@ -60,6 +60,8 @@ add_library(core
     libcrypt_game_codes.h
     mdec.cpp
     mdec.h
+    mdec_deblock.cpp
+    mdec_deblock.h
     memory_card.cpp
     memory_card.h
     memory_card_image.cpp

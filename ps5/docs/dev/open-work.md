@@ -91,6 +91,26 @@ After build 27 (not in a test build yet):
 - The touch pad's halves by the finger that touched last (`touch_click.h`): the boot log's `pad: 1:
   touch pad click N:` lines, with a thumb resting on one half and a click on the other.
 
+After build 29, MDEC deblocking (`src/core/mdec_deblock.cpp`; off by default; not in a test build yet):
+
+- Checked on the PC only, with a drawn test picture coded for the MDEC (`ps5/tests/mdec-deblock`), never
+  with a game's movie. Off is the same video memory as before (checked per run); the MDEC's own output
+  to RAM is unchanged with it on (the golden `tests/run_tests.sh mdec`, run with `FE_MDEC_DEBLOCK=true`).
+  Software and Vulkan give the same video memory. Medium, scales 4 to 16, old routines: grid left
+  58-78% (15-bit) and 23-46% (24-bit); PSNR +0.02 to +0.10 dB (15-bit), +0.05 to +0.36 dB (24-bit).
+  New routines, 15-bit: -0.06 dB at scale 8. High softens hard edges by up to 0.5 dB at scale 12.
+- Cost measured on a 2.3 GHz Xeon: about 1.3 ms a 320x240 picture filtered, 0.13 us to turn down an
+  upload that is not a movie; not measured on the console.
+- How it finds a movie: every colour macroblock the MDEC puts out (15-bit or 24-bit) is remembered by a
+  64-bit hash of its bytes; a GP0 A0 copy is filtered only when every 16x16 tile from its corner is one
+  of them. Not filtered: a game that changes the picture between decode and copy, copies it in shapes
+  other than whole macroblocks from the corner, or uses 4-bit/8-bit (mono) output. The edge to the
+  previous column is filtered on the new column's side only (the old one is already in video memory),
+  found among the last 64 pictures filtered; a game copying columns right to left gets that edge
+  against the previous frame's column.
+- On the console: a movie with it on and off at the three strengths, the frame rate in movies, and that
+  menus and in-game pictures look the same.
+
 After build 29 (merged 2026-12-09, not in a test build of ours yet):
 
 - Pull request 7 (Anostraca): a renderer switched to twice no longer destroys the shader cache in

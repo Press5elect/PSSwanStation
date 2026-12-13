@@ -109,6 +109,13 @@ void Settings::Load(LibretroSettingsInterface& si)
   gpu_force_ntsc_timings = si.GetBoolValue("GPU", "ForceNTSCTimings", false);
   gpu_widescreen_hack = si.GetBoolValue("GPU", "WidescreenHack", false);
   gpu_24bit_chroma_smoothing = si.GetBoolValue("GPU", "ChromaSmoothing24Bit", false);
+  mdec_deblocking = si.GetBoolValue("GPU", "MDECDeblocking", false);
+  {
+    const std::string strength = si.GetStringValue("GPU", "MDECDeblockingStrength", "Medium");
+    mdec_deblocking_strength = (strength == "Low") ? 0 : (strength == "High") ? 2 : 1;
+  }
+  mdec_deblocking_adaptive = si.GetBoolValue("GPU", "MDECDeblockingAdaptive", true);
+  mdec_deblocking_chroma_aware = si.GetBoolValue("GPU", "MDECDeblockingChromaAware", true);
   gpu_pgxp_enable = si.GetBoolValue("GPU", "PGXPEnable", false);
   gpu_pgxp_culling = si.GetBoolValue("GPU", "PGXPCulling", true);
   gpu_pgxp_texture_correction = si.GetBoolValue("GPU", "PGXPTextureCorrection", true);
