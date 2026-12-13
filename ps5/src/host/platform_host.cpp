@@ -526,6 +526,10 @@ uint64_t freeMemory()
 	return 0;
 }
 
+void trimHeap(bool, const char *)
+{
+}
+
 bool jitAvailable()
 {
 	return getenv("SWANSTATION_NO_JIT") == nullptr;

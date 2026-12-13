@@ -40,6 +40,9 @@
 #include <dirent.h>
 #include <mutex>
 #include <ps5platform/exec.h>
+#if __has_include(<ps5platform/heap.h>)
+#include <ps5platform/heap.h>
+#endif
 #include <string>
 #include <sys/stat.h>
 #include <thread>
@@ -651,6 +654,24 @@ int systemMenuOrBackground()
 	if (sceSystemServiceGetStatus(status) != 0)
 		return -1;
 	return status[4] != 0 || status[5] != 0 ? 1 : 0;
+}
+
+void trimHeap(bool say, const char *why)
+{
+#if defined(PS5_HEAP_TRIM)
+	ps5_heap_trim();
+	if (say)
+	{
+		struct ps5_heap_stats stats{};
+		ps5_heap_stats(&stats);
+		diag::mark("memory: %s: the heap %llu MiB mapped, %llu in use, %llu at most; %llu MB free", why,
+				(unsigned long long)(stats.mapped_bytes >> 20), (unsigned long long)(stats.in_use_bytes >> 20),
+				(unsigned long long)(stats.peak_bytes >> 20), (unsigned long long)(freeMemory() >> 20));
+	}
+#else
+	(void)say;
+	(void)why;
+#endif
 }
 
 uint64_t freeMemory()

@@ -24,6 +24,11 @@ Build 30 (not yet released)
     The setting says that the console's keyboard and "disconnected"
     notices are the gun and expected.
   Fixed
+  - What the title's memory heap frees is given back every ten seconds and
+    when a game closes, to the memory the graphics device shares (as
+    Crux2 does); the boot log says the heap's size after each game.
+  - When two threads fail at the same moment, the crash report is one
+    whole report (the first thread's), not two mixed or one cut off.
   - An update that was cut off and could not yet be undone keeps its
     backup of the old files: a new download puts them back first, and
     refuses while it cannot (it used to clear them away; as Crux2 does).

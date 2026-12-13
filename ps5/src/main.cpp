@@ -20,6 +20,9 @@
 #endif
 
 #include <algorithm>
+#include <vector>
+#include <thread>
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -345,6 +348,25 @@ int main(int argc, char **argv)
 		fflush(stdout);
 		_exit(saved && back.paths.size() == 3 && back.password == "pass#word" ? 0 : 1);
 	}
+	// Test run: N threads fault at the same moment (ps5/tests/crash): one
+	// report, whole, in the boot log.
+	if (const char *crash = getenv("SWANSTATION_CRASH_TEST"))
+	{
+		const int count = std::clamp(atoi(crash), 1, 16);
+		std::atomic<int> ready{ 0 };
+		std::vector<std::thread> threads;
+		for (int i = 0; i < count; i++)
+			threads.emplace_back([&ready, count] {
+				ready++;
+				while (ready.load() < count)
+				{
+				}
+				volatile int *nowhere = nullptr;
+				*nowhere = 1;
+			});
+		for (std::thread& thread : threads)
+			thread.join();
+	}
 	if (const char *spec = getenv("SWANSTATION_NET_TEST"))
 	{
 		const int result = smb::selfTest(spec);
@@ -384,10 +406,17 @@ int main(int argc, char **argv)
 		double worst = 0, part[6] = {}, began = 0;
 	} slow;
 	slow.began = now();
+	double heapTrimmed = now();
 	while (!ui::quitRequested())
 	{
 		const double time = now();
 		const double took = time - frameBegan;
+		// What the heap freed goes back to the pool the GPU allocates from.
+		if (time - heapTrimmed >= 10.0)
+		{
+			heapTrimmed = time;
+			platform::trimHeap();
+		}
 		if (took > 0.75)
 			diag::mark("main: the screen stood still for %.1f s", took);
 		frameBegan = time;

@@ -1796,6 +1796,7 @@ void stop()
 		messageList.clear();
 	}
 	diag::mark("game: stopped");
+	platform::trimHeap(true, "after the game");
 	for (const std::string& line : { pacingwait::takeLine(), pacingwait::clockLine() })
 		if (!line.empty())
 			diag::mark("%s", line.c_str());

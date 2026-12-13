@@ -523,7 +523,7 @@ bool inText(uintptr_t address)
 			&& address < reinterpret_cast<uintptr_t>(__ps5_text_end);
 }
 
-void report(int signal, siginfo_t *info, void *contextPointer)
+void writeReport(int signal, siginfo_t *info, void *contextPointer)
 {
 	const ucontext_t *context = static_cast<const ucontext_t *>(contextPointer);
 	const mcontext_t& mc = context->uc_mcontext;
@@ -599,7 +599,7 @@ void report(int signal, siginfo_t *info, void *contextPointer)
 	std::raise(signal);
 }
 #else
-void report(int signal, siginfo_t *info, void *)
+void writeReport(int signal, siginfo_t *info, void *)
 {
 	drainForCrash();
 	writef("\n=== CRASH: signal %d ===\nlast step: %s\nfault address: %p\n", signal, lastMarkText, info->si_addr);
@@ -607,6 +607,29 @@ void report(int signal, siginfo_t *info, void *)
 	std::raise(signal);
 }
 #endif
+
+// The crash report is the first faulting thread's: another thread that
+// faults meanwhile waits for it (the first ends the title when it is done)
+// instead of writing into the same log at the same time or, with the
+// handler reset, ending the title half-way through the first one's report
+// (after OGBox 0b5b415 and Crux2 3e10c2a).
+std::atomic<bool> crashClaimed{ false };
+
+void report(int signal, siginfo_t *info, void *context)
+{
+	const int savedErrno = errno;
+	if (crashClaimed.exchange(true))
+	{
+		for (int i = 0; i < 1000; i++)
+			usleep(10000);
+		std::signal(signal, SIG_DFL);
+		std::raise(signal);
+		errno = savedErrno;
+		return;
+	}
+	writeReport(signal, info, context);
+	errno = savedErrno;
+}
 
 void onTerminate()
 {
@@ -828,7 +851,9 @@ void installCrashHandler()
 	struct sigaction action;
 	memset(&action, 0, sizeof(action));
 	action.sa_sigaction = report;
-	action.sa_flags = SA_SIGINFO | SA_RESETHAND;
+	// Not SA_RESETHAND: a second thread faulting the same way must reach report()
+	// and wait, not end the title in the middle of the first one's report.
+	action.sa_flags = SA_SIGINFO;
 	sigemptyset(&action.sa_mask);
 	for (const int signal : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGSYS, SIGTRAP })
 		sigaction(signal, &action, nullptr);

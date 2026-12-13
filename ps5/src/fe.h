@@ -213,6 +213,11 @@ int systemUiOverlaid();
 int systemMenuOrBackground();
 // Free memory, for the About page: bytes, or 0 when unknown.
 uint64_t freeMemory();
+// Gives what the title's heap freed back to the direct memory the graphics
+// device and the emulator share (ps5platform/heap.h asks for it every ten
+// seconds or so; after Crux2 601f4ee). `say`: the heap's figures to the boot
+// log, with `why`.
+void trimHeap(bool say = false, const char *why = "");
 // Whether memory can be made executable (the recompiler needs it).
 bool jitAvailable();
 }
