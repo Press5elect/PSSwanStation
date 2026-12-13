@@ -51,6 +51,11 @@ Build 30 (not yet released)
     had it open. Everything is then brought up to date, not only the cards.
   - A motor running when the game closes, or when Vibration is turned off,
     stops (it went on; the next game could start with it on).
+  - Undo (L3) in Game Settings: a change that gave the game a value of
+    its own is undone by taking that value away (it used to write the
+    general value as the game's own, which then stayed when the general
+    value changed), and a game's changes are undone only in that game's
+    settings, not in the next game's.
   - A Sinden Lightgun set for player 2 plays with no second pad in the
     console: a port without a pad gave the game nothing, the gun's aim and
     shots included.

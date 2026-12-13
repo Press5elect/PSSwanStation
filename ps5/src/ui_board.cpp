@@ -120,8 +120,16 @@ struct Change
 	std::string id, name, from, to;
 	int fromIndex;
 	bool forGame;
+	std::string serial;		// a game's change: that game's
+	bool hadOwn = false;	// a game's change: whether it had its own value before
 };
 std::vector<Change> trail;
+
+// A change of this trail: the general ones, or the running game's.
+bool inTrail(const Change& change, bool forGame)
+{
+	return change.forGame == forGame && (!forGame || change.serial == host::game().serial);
+}
 
 std::vector<std::string> pins;
 bool pinsRead;
@@ -194,10 +202,12 @@ void wrapForTrail(Row& row, bool forGame)
 	const int from = row.item.current;
 	const std::string id = row.id, name = row.item.label;
 	const std::vector<std::string> choices = row.item.choices;
-	row.item.choose = [choose, from, id, name, choices, forGame](int index) {
+	const std::string serial = forGame ? host::game().serial : std::string();
+	const bool hadOwn = forGame && row.item.mark == 1;
+	row.item.choose = [choose, from, id, name, choices, forGame, serial, hadOwn](int index) {
 		if (index != from && index >= 0 && index < (int)choices.size())
 		{
-			trail.push_back({ id, name, choices[(size_t)from], choices[(size_t)index], from, forGame });
+			trail.push_back({ id, name, choices[(size_t)from], choices[(size_t)index], from, forGame, serial, hadOwn });
 			if (trail.size() > 50)
 				trail.erase(trail.begin());
 		}
@@ -209,14 +219,20 @@ void undoLast(bool forGame)
 {
 	for (size_t i = trail.size(); i-- > 0;)
 	{
-		if (trail[i].forGame != forGame)
+		// Another game's change is not undone in this one's settings.
+		if (!inTrail(trail[i], forGame))
 			continue;
 		const Change change = trail[i];
 		trail.erase(trail.begin() + (long)i);
 		for (Row& row : rows(forGame))
 			if (row.id == change.id && row.item.choose)
 			{
-				row.item.choose(change.fromIndex);
+				// A game that had no value of its own has none again (its
+				// own value of the general one would stay when that changes).
+				if (forGame && !change.hadOwn && row.item.alt)
+					row.item.alt();
+				else
+					row.item.choose(change.fromIndex);
 				cue(sound::Toggle);
 				break;
 			}
@@ -354,7 +370,7 @@ void trailLine(float y, bool forGame)
 	int shown = 0;
 	for (size_t i = trail.size(); i-- > 0 && shown < 3;)
 	{
-		if (trail[i].forGame != forGame)
+		if (!inTrail(trail[i], forGame))
 			continue;
 		const std::string label = trail[i].name + ":  " + trail[i].from + "  \xe2\x86\x92  " + trail[i].to;
 		const float w = std::min(toUnits(measure(label, Body, 20).x) + 12, 560.f);
