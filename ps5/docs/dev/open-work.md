@@ -221,6 +221,11 @@ a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
 
 ## Decisions on record
 
+- **PS5SX2 is named only where its code is** (the owner's decision, 2026-12-13): the USB pad
+  decoder copied from it (`ps5/third_party/ps5sx2-usbpad`, swordpdf, GPL-3.0-or-later) and
+  `usbpad_ps5.cpp`, which follows its `ProsperoUsbPad.cpp`, keep their credit, here and in
+  `licenses/README.txt` and the release's sources; elsewhere (the notifications, downloads, notes
+  on USB devices) it is not named.
 - **Settings are one board of ten areas, nothing behind an "advanced" page** (the owner's choice of
   the redesign, 2026-11-16). Every row is still made by its builder; `ui_board_table.inc` places it
   and, for the title's own, names it in SwanStation's manner (Title Case, "(Restart)", Enabled and
