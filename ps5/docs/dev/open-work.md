@@ -151,6 +151,11 @@ After build 28 (not in a test build yet):
   let the emulated drive wait for a slow network read as `CDROM::WaitForSlowMedia` does for USB
   drives; it changes the emulation's timing, so it needs a test build of its own. With the logs
   kept in memory, the watchdog (`diag.cpp`) writes the log after 15 s of it.
+- **Netplay carries buttons and sticks only**: `netplay::Input` has no triggers' pressure, aim
+  or mouse movement, and `takeFrameInput` sets `connected` to 0 in a session, so a neGcon's
+  analogue I, II and L, a GunCon (or Sinden Lightgun) and the Mouse give the game nothing
+  there. Carrying them means a new message layout (both consoles on the new build) and a test
+  of two consoles; found in the build 30 bug hunt, not changed without that test.
 
 ## Ideas not taken up yet
 
