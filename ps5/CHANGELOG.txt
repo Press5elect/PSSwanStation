@@ -24,6 +24,9 @@ Build 30 (not yet released)
     The setting says that the console's keyboard and "disconnected"
     notices are the gun and expected.
   Fixed
+  - An update that was cut off and could not yet be undone keeps its
+    backup of the old files: a new download puts them back first, and
+    refuses while it cannot (it used to clear them away; as Crux2 does).
   - A file written to an SMB share (the memory-card sync, a disc copied to
     a share) no longer loses the file that was there when the share
     refuses the new one: the old file is moved aside and put back, not

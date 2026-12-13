@@ -1151,10 +1151,30 @@ Outcome verifyAndUnpack(const Setup& use, const Release& release, const std::str
 	return outcome;
 }
 
+bool undo(const std::string& appDir, bool& hadJournal, int& restored);
+
 void runDownload(const Setup& use, const Release& release)
 {
 	const std::string dir = use.appDir + ".update/";
 	const std::string zipPath = dir + "release.zip";
+	// An install that was cut off and could not be undone at the start keeps
+	// its journal and the old files in .update/: they are put back now, and
+	// while that fails nothing is downloaded (removing .update/ would lose
+	// the old files for good; after Crux2 3e10c2a).
+	if (pathExists(dir + "journal"))
+	{
+		bool hadJournal = false;
+		int restored = 0;
+		const bool complete = undo(use.appDir, hadJournal, restored);
+		diag::mark("update: before the download, an earlier install undone: %d old files put back%s", restored,
+				complete ? "" : ", not all of them");
+		if (!complete || pathExists(dir + "journal"))
+		{
+			finish(State::Failed, "An earlier update did not finish, and its old files could not all be put back yet. "
+					"Restart PSSwanStation and try again.");
+			return;
+		}
+	}
 	removeTree(dir);
 	makeDir(dir);
 	Outcome outcome = Outcome::Failed;

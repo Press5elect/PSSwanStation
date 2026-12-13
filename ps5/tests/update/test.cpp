@@ -1012,6 +1012,35 @@ void testInterrupted(const char *release, bool twice)
 	CHECK(cases >= (twice ? 60 : 20));
 }
 
+// An install cut off whose undo is cut off too (the journal and the old files
+// left in .update/): a download then puts the old files back first, and while
+// it cannot, refuses rather than clearing .update/ (build 29 removed it, and
+// the old files with it; after Crux2 3e10c2a).
+void testDownloadAfterCutInstall()
+{
+	freshTitle();
+	const Tree before = snapshot(title);
+	CHECK_STATE(downloadOf("good", true), State::Ready);
+	setenv("PSSWAN_UPDATE_TEST_STOP_AFTER", "3", 1);
+	CHECK(!update::install());
+	unsetenv("PSSWAN_UPDATE_TEST_STOP_AFTER");
+	CHECK(exists(title + ".update/journal"));
+	// The undo at the download stops after its first step, as a console
+	// switched off then would: the download is refused, .update/ kept.
+	setenv("PSSWAN_UPDATE_TEST_UNDO_STOP_AFTER", "0", 1);
+	const update::Status refused = downloadOf("good", true);
+	unsetenv("PSSWAN_UPDATE_TEST_UNDO_STOP_AFTER");
+	CHECK_STATE(refused, State::Failed);
+	CHECK(refused.error.find("did not finish") != std::string::npos);
+	CHECK(exists(title + ".update/journal"));
+	CHECK(exists(title + ".update/backup"));
+	// Next time the old files go back first, then the download goes on.
+	CHECK_STATE(downloadOf("good", true), State::Ready);
+	CHECK(!exists(title + ".update/journal"));
+	CHECK(update::install());
+	checkInstalled("good", before);
+}
+
 // A rename that fails in the middle of an install: install() puts everything
 // back itself and says so.
 void testFailedRename()
@@ -1396,6 +1425,7 @@ int main(int argc, char **argv)
 		{ "interrupted", [] { testInterrupted("good", false); } },
 		{ "interrupted-twice", [] { testInterrupted("small", true); } },
 		{ "failed-rename", testFailedRename },
+		{ "download-after-cut-install", testDownloadAfterCutInstall },
 		{ "install-obstacles", testInstallObstacles },
 		{ "recover", testRecover },
 		{ "odd-orders", testOddOrders },
