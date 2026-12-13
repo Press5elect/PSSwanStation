@@ -1819,6 +1819,8 @@ void stop()
 	}
 	// A motor running when the game closed stops, and the next game starts still.
 	stopRumble(true);
+	// Adaptive Resolution's hold is this game's: the next starts at the scale chosen.
+	resetAdaptiveResolution();
 	diag::mark("game: stopped");
 	platform::trimHeap(true, "after the game");
 	for (const std::string& line : { pacingwait::takeLine(), pacingwait::clockLine() })
