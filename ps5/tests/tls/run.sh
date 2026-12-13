@@ -8,8 +8,8 @@
 # build-host's tls-test for answers of every kind: plain, chunked, redirected
 # (absolute and relative), an error with a body, an answer ended by closing, a
 # 3 MB download (both kinds, compared byte for byte), a list of DER
-# certificates; and checks that a wrong authority, a wrong host name and a
-# refused port fail.
+# certificates; and checks that a wrong authority, a wrong host name, a
+# refused port and a redirect from HTTPS to plain HTTP fail.
 #
 # SPDX-FileCopyrightText: 2026 Press5elect
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -50,4 +50,5 @@ expect "DER certificate list" "$test" list.der https://localhost:18743/ok
 refuse "another authority" "$test" other.pem https://localhost:18743/ok
 refuse "another host name" "$test" ca.pem https://127.0.0.1:18743/ok
 refuse "a refused port" "$test" ca.pem https://localhost:18799/ok
+expect "a redirect from HTTPS to plain HTTP refused" bash -c "'$test' ca.pem https://localhost:18743/to-plain 2>&1 | grep -q 'to plain HTTP was refused'"
 [[ $failures == 0 ]] && echo "tls: every case passed" || { echo "tls: $failures failed"; exit 1; }

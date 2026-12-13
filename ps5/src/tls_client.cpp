@@ -787,6 +787,13 @@ int request(const std::string& start, unsigned seconds, bool wholeTime, uint64_t
 				&& (outgoing.method == "GET" || status == 303))
 		{
 			current = resolveLocation(url, location);
+			// A secure request is not followed to plain HTTP: what comes back
+			// could be anyone's (after OGBox 7195489).
+			if (url.secure && current.compare(0, 8, "https://") != 0)
+			{
+				why = "a redirect from HTTPS to plain HTTP was refused";
+				return -1;
+			}
 			continue;
 		}
 		if (announced != nullptr)

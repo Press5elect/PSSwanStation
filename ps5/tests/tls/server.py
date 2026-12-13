@@ -21,6 +21,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(b'%x\r\n'%len(part)+part+b'\r\n')
             self.wfile.write(b'0\r\n\r\n')
         elif p=='/redirect': self.send_response(302); self.send_header('Location','https://localhost:%d/ok?via=abs'%port); self.send_header('Content-Length','0'); self.end_headers()
+        elif p=='/to-plain': self.send_response(302); self.send_header('Location','http://localhost:%d/ok?via=plain'%port); self.send_header('Content-Length','0'); self.end_headers()
         elif p=='/rel': self.send_response(301); self.send_header('Location','/ok?via=rel'); self.send_header('Content-Length','0'); self.end_headers()
         elif p=='/missing': self.send_body(404,b'{"Error":"not here"}')
         elif p=='/big': self.send_body(200,big,'application/octet-stream')
