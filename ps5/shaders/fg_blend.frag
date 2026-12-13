@@ -9,6 +9,14 @@
 // movement is not believed (something came into view, or the two pictures
 // have nothing to do with each other) the nearer frame is shown as it is,
 // which is a moment's stutter in that place and no ghost.
+//
+// The still guard (OGBox 8134eb1, from PSGopher d122736; Press5elect): where
+// the two pictures differ by no more than blend.w around the pixel (3x3, each
+// channel) and the movement is two pixels at most, nothing moved there but
+// dither and fine texture, whose false movement a fraction of a pixel long
+// would fetch each made picture's pixel from a different place in between:
+// the shimmer of a still, dithered picture. There the two are mixed in place
+// (ahead of this frame: this frame), off from either by the limit at most.
 // SPDX-FileCopyrightText: 2026 Press5elect
 // SPDX-License-Identifier: GPL-3.0-or-later
 layout (set = 0, binding = 0) uniform sampler2D before;
@@ -20,7 +28,7 @@ layout (push_constant) uniform pushBlock
 {
 	vec4 size;		// xy: one over the target's size
 	vec4 blend;		// x: the phase, 0 the frame before, 1 this one, up to 2 ahead of it; y: 1 to show the movement;
-					// z: 1 when `cut` says whether there was a cut
+					// z: 1 when `cut` says whether there was a cut; w: the still guard's limit (0: off)
 } pc;
 layout (location = 0) out vec4 FragColor;
 
@@ -40,6 +48,27 @@ void main()
 	// A cut: nothing is believed, the nearer picture is shown as it is.
 	if (pc.blend.z > 0.5 && texelFetch(cut, ivec2(0, 0), 0).r > 0.5)
 		believed = 0.0;
+	if (pc.blend.w > 0.0 && pc.blend.y < 0.5 && length(v / pc.size.xy) <= 2.0)
+	{
+		ivec2 pixel = ivec2(gl_FragCoord.xy);
+		ivec2 last = textureSize(now, 0) - 1;
+		float change = 0.0;
+		for (int dy = -1; dy <= 1; dy++)
+		{
+			for (int dx = -1; dx <= 1; dx++)
+			{
+				ivec2 q = clamp(pixel + ivec2(dx, dy), ivec2(0), last);
+				vec3 d = abs(texelFetch(before, q, 0).rgb - texelFetch(now, q, 0).rgb);
+				change = max(change, max(d.r, max(d.g, d.b)));
+			}
+		}
+		if (change <= pc.blend.w)
+		{
+			ivec2 here = clamp(pixel, ivec2(0), last);
+			FragColor = vec4(mix(texelFetch(before, here, 0).rgb, texelFetch(now, here, 0).rgb, min(phase, 1.0)), 1.0);
+			return;
+		}
+	}
 	vec3 moved = early ? texture(before, at).rgb : texture(now, at).rgb;
 	vec3 nearest = early ? texture(before, uv).rgb : texture(now, uv).rgb;
 	vec3 made = mix(nearest, moved, believed);

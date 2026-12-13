@@ -26,6 +26,13 @@ Build 30 (not yet released)
     before. From Crux2 (Crux2 by Press5elect), whose approach is Porpoise's
     and PS5SX2's. Not yet tried on a console.
   Changed
+  - Frame generation (PSSwanStation's own method): the still guard from
+    OGBox (PSGopher's). Where the two frames differ by 6/255 or less around
+    a pixel and the movement found is two pixels or less, the made picture
+    is the two mixed in place: a still, dithered picture no longer
+    shimmers from the false movement found in its dither (on the PC: two
+    made pictures differed by up to 4 codes, now by none). Real movement is
+    drawn as before. Not yet tried on a console.
   - Sinden Lightgun: the pump fires off the screen (the GunCon's reload)
     instead of being A; the keys a and c are the GunCon's A, b and d its B,
     as Sinden's setup for emulators has the gun's front buttons send them.

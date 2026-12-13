@@ -1577,6 +1577,17 @@ bool generationInit()
 }
 
 // One pass: up to three pictures through a pipeline, over the whole of a target.
+// The still guard's limit (fg_blend.frag): 6 of 255, OGBox's. The PC build
+// takes SWANSTATION_FG_STILL=<n of 255> for the tests (0: off).
+float stillGuardLimit()
+{
+#if defined(SWANSTATION_HOST)
+	if (const char *given = getenv("SWANSTATION_FG_STILL"))
+		return (float)atoi(given) / 255.f;
+#endif
+	return 6.f / 255.f;
+}
+
 void generationPass(Target& target, VkPipeline pipeline, VkImageView first, VkImageLayout firstLayout,
 		VkImageView second, VkImageView third, const GenerationConstants& constants, VkImageView fourth = VK_NULL_HANDLE)
 {
@@ -1889,6 +1900,8 @@ void *generatedOwn(void *texture, int width, int height, float u, float v, bool 
 	c.more[0] = phase;
 	c.more[1] = debug ? 1.f : 0.f;
 	c.more[2] = g.haveCut ? 1.f : 0.f;
+	// The still guard (fg_blend.frag): OGBox's limit, 6 of 255.
+	c.more[3] = stillGuardLimit();
 	generationPass(g.between, g.blend, g.kept[g.now ^ 1].texture.GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
 			g.kept[g.now].texture.GetView(), g.chosen.texture.GetView(), c,
 			g.haveCut ? g.cutFound.texture.GetView() : VK_NULL_HANDLE);

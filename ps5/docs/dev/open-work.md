@@ -139,6 +139,9 @@ After build 28 (not in a test build yet):
   protected serial (it starts, 16 sectors made); every made .sbi matches redump.org's sectors. Not
   run with a real protected game: whether the game passes its check (boot log `libcrypt: ...`).
 - PSX.EXE-only discs' serials: checked with test discs only.
+- Frame generation's still guard (build 30, `fg_blend.frag`, after OGBox 8134eb1): checked on lavapipe
+  (`ps5/tests/fg-still`). On the console: a still or slow dithered scene with Frame Generation on (the PS
+  method), before and after; a moving scene as before. The FSR 3 method is not changed.
 - RetroAchievements' unlocks as the console's trophy notifications (build 30, from Crux2's
   `ps5_notify.cpp` and its relay): checked on the PC (`ps5/tests/notify`: the JSON, the relay filled in, a
   stand-in loader receiving two, the plain fallback); the relay is built and its room checked by `build.sh`.
