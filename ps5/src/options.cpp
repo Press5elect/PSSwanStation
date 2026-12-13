@@ -545,6 +545,8 @@ void setPicture(const std::string& name, int value, bool forGame)
 			return;
 		takeGeneral();
 		value = std::clamp(value, field->low, field->high);
+		diag::mark("settings: picture %s = %d (%s)", field->name, value,
+				forGame && !serial.empty() ? ("the game's own, " + serial).c_str() : "general");
 		if (forGame && !serial.empty())
 		{
 			gameValues[pictureKey(field->name)] = std::to_string(value);
@@ -573,7 +575,10 @@ void clearGamePicture(const std::string& name)
 		return;
 	takeGeneral();
 	if (gameValues.erase(pictureKey(field->name)) != 0 && !serial.empty())
+	{
+		diag::mark("settings: picture %s: the game's own value taken away (%s)", field->name, serial.c_str());
 		writeValues(gameFile(serial), gameValues);
+	}
 	layPicture();
 }
 
@@ -839,6 +844,10 @@ std::string label(const Option& option, const std::string& value)
 void set(const std::string& key, const std::string& value, bool forGame)
 {
 	std::lock_guard<std::mutex> lock(mutex);
+	// Each change in the boot log, with its scope, as Crux2 does: what
+	// a player changed before a problem is read from there.
+	diag::mark("settings: %s = %s (%s)", key.c_str(), value.c_str(),
+			forGame && !serial.empty() ? ("the game's own, " + serial).c_str() : "general");
 	if (forGame && !serial.empty())
 	{
 		gameValues[key] = value;
@@ -858,6 +867,7 @@ void clearGameValue(const std::string& key)
 	std::lock_guard<std::mutex> lock(mutex);
 	if (gameValues.erase(key) != 0 && !serial.empty())
 	{
+		diag::mark("settings: %s: the game's own value taken away (%s)", key.c_str(), serial.c_str());
 		writeValues(gameFile(serial), gameValues);
 		changed = true;
 	changes++;
