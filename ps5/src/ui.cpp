@@ -693,6 +693,8 @@ void sindenPicture(float& aspect, float& borderX, float& borderY)
 bool optionsSpent;
 // Set while a Sinden page is open: drawGame keeps the border bright.
 bool sindenBright;
+// A page was over the running game the frame before.
+bool menuWasOpen;
 
 void sindenBand(ImDrawList *list, ImVec2 p0, ImVec2 p1, float band)
 {
@@ -5519,6 +5521,12 @@ void frame()
 	}
 	else if (game && stack.empty())
 	{
+		// The menu has just closed: what closed it is not a press in the game.
+		if (menuWasOpen)
+		{
+			host::gateHeldButtons();
+			menuWasOpen = false;
+		}
 		drawGame(0);
 		gameMarks();
 		drawGameOverlay();
@@ -5533,6 +5541,7 @@ void frame()
 		// What is behind the page: the game, dimmed, or the library's backdrop.
 		Frame& f = stack.back();
 		const Page page = f.page;
+		menuWasOpen = game;
 		const bool sindenPage = page == Page::SindenStatus || page == Page::SindenAim;
 		sindenBright = sindenPage;
 		if (sindenPage && !(game && sindenBorderShown()))

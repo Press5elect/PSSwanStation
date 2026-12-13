@@ -446,11 +446,31 @@ float tiltSteer(const platform::Pad& pad)
 	return settings.motionInvert ? -steer : steer;
 }
 
+// The buttons held when the menu closed, kept from the game until each is let
+// go (after OGBox's ReleaseGate): the Cross or Circle that closed the menu is
+// not also a press in the game. Pressed again, they reach it as usual.
+uint32_t releaseGate[platform::MaxPads];
+
+platform::Pad gatedPad(int port)
+{
+	platform::Pad pad = platform::pad(port);
+	if (port < 0 || port >= platform::MaxPads)
+		return pad;
+	releaseGate[port] &= pad.buttons;
+	pad.buttons &= ~releaseGate[port];
+	pad.pressed &= ~releaseGate[port];
+	if ((releaseGate[port] & platform::L2) != 0)
+		pad.l2 = 0;
+	if ((releaseGate[port] & platform::R2) != 0)
+		pad.r2 = 0;
+	return pad;
+}
+
 // One player's pad as the emulator is given it.
 netplay::Input localInput(int port)
 {
 	netplay::Input in;
-	const platform::Pad& pad = platform::pad(port);
+	const platform::Pad pad = gatedPad(port);
 	if (!pad.connected || inputBlocked)
 		return in;
 	in.buttons = gameButtons(pad);
@@ -537,7 +557,7 @@ void takeFrameInput()
 		recorder::PortInput& out = frameInput[port];
 		// In netplay players 1 and 2 are the two consoles, the same on both.
 		const netplay::Input in = netOn ? (port < netplay::Players ? netInputs[port] : netplay::Input()) : localInput(port);
-		const platform::Pad& pad = platform::pad(port);
+		const platform::Pad pad = gatedPad(port);
 		out = recorder::PortInput();
 		out.buttons = in.buttons;
 		out.lx = in.lx;
@@ -2408,6 +2428,12 @@ float rewindSeconds()
 void setInputBlocked(bool blocked)
 {
 	inputBlocked = blocked;
+}
+
+void gateHeldButtons()
+{
+	for (uint32_t& gate : releaseGate)
+		gate = ~0u;
 }
 
 bool blackFrame()

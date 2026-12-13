@@ -710,6 +710,9 @@ bool rewinding();
 float rewindSeconds();
 // The pads are not the game's for now (a shortcut is being pressed).
 void setInputBlocked(bool blocked);
+// The menu closed over a game: the buttons held now reach the game only once
+// let go and pressed again.
+void gateHeldButtons();
 // With black frame insertion: this refresh shows black.
 bool blackFrame();
 // With frame generation: where this refresh is between the game's picture
