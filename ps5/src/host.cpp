@@ -148,6 +148,18 @@ bool diskSet;
 retro_core_options_update_display_callback_t updateDisplay;
 float rumble[platform::MaxPads][2];
 
+// Every motor stopped; with `forget`, what the game asked for too (a game
+// closed: the next starts still).
+void stopRumble(bool forget)
+{
+	for (int i = 0; i < platform::MaxPads; i++)
+	{
+		if (forget)
+			rumble[i][0] = rumble[i][1] = 0;
+		platform::padRumble(i, 0, 0);
+	}
+}
+
 // Fast forward and rewind, held from the shortcuts.
 bool ffOn, rewindOn;
 bool rewindDry;				// rewinding found nothing more to step back to
@@ -1795,6 +1807,8 @@ void stop()
 		std::lock_guard<std::mutex> lock(messageMutex);
 		messageList.clear();
 	}
+	// A motor running when the game closed stops, and the next game starts still.
+	stopRumble(true);
 	diag::mark("game: stopped");
 	platform::trimHeap(true, "after the game");
 	for (const std::string& line : { pacingwait::takeLine(), pacingwait::clockLine() })
@@ -1833,6 +1847,9 @@ void runOne(bool keep)
 		recordStop();
 	if (emulatedFrames == 60 && getenv("SWANSTATION_PLAY") != nullptr)
 		playbackStart(getenv("SWANSTATION_PLAY"));
+	// A test asks for Sync Now while the game runs.
+	if (const char *at = getenv("SWANSTATION_SYNC_NOW_AT"); at != nullptr && emulatedFrames == strtoull(at, nullptr, 10))
+		netfiles::now();
 	// A test reads a word of the game's memory (SWANSTATION_PEEK=800107F0) at frame 300.
 	if (emulatedFrames == 300 && getenv("SWANSTATION_PEEK") != nullptr)
 	{
@@ -2263,12 +2280,20 @@ void runFrame()
 		seen = options::generation();
 		updateDisplay();
 	}
+	static bool rumbleWasOn;
 	if (options::frontend().rumble)
 	{
 		// Vibration Strength (Settings, Controllers): the game's, scaled.
 		const float strength = (float)std::clamp(options::frontend().rumbleStrength, 10, 100) / 100.f;
 		for (int i = 0; i < platform::MaxPads; i++)
 			platform::padRumble(i, rumble[i][0] * strength, rumble[i][1] * strength);
+		rumbleWasOn = true;
+	}
+	else if (rumbleWasOn)
+	{
+		// Turned off while a motor ran: it is stopped, not left running.
+		rumbleWasOn = false;
+		stopRumble(false);
 	}
 }
 

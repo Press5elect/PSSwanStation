@@ -45,6 +45,12 @@ Build 30 (not yet released)
     or kept, the sync stops and the share's stays (it used to be replaced
     all the same). The same the other way: this console's copy is kept
     before the share's is brought.
+  - Sync Now ("Bring my files up to date now") and a cloud sign-in
+    finished in the menu over a game wait for the game to close: the
+    running game's card was otherwise brought up to date while the game
+    had it open. Everything is then brought up to date, not only the cards.
+  - A motor running when the game closes, or when Vibration is turned off,
+    stops (it went on; the next game could start with it on).
   - A file on an SMB or NFS share whose name is empty, "." or "..", or has
     a slash or a control character, is left out of the share's listing
     instead of being read under a different name.

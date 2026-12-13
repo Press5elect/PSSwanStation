@@ -905,14 +905,30 @@ void startUp()
 		runAsync("start");
 }
 
+// Sync Now asked for while a game ran: everything when it closes, not only
+// what a game changes.
+std::atomic<bool> askedInGame{false};
+
 void gameClosed()
 {
+	const bool asked = askedInGame.exchange(false);
 	if (wanted())
-		runAsync("a game closed", true);
+		runAsync(asked ? "asked for while the game ran" : "a game closed", !asked);
 }
 
 void now()
 {
+	// Nothing is sent or brought while a game runs (its memory card is open):
+	// Sync Now in the menu over a game, or a sign-in finished there, waits for
+	// the sync when the game closes.
+	if (host::running())
+	{
+		std::lock_guard<std::mutex> lock(statusMutex);
+		lastText = "Waits for the game to close: the files are brought up to date then.";
+		diag::mark("files: asked for while a game runs: done when it closes");
+		askedInGame = true;
+		return;
+	}
 	runAsync("asked for");
 }
 

@@ -112,5 +112,14 @@ check "a card changed on both: this console's, changed last, is on the share" \
     "$(cmp -s "$cards/Card Test.mcd" "$work/share/B/memory cards/Card Test.mcd" && echo 1 || echo 0)"
 check "and the other console's is kept beside it here" \
     "$(ls "$cards" | grep -q '^Card Test.mcd.conflict-' && cmp -s "$root2/data/saves/Card Test.mcd" "$cards"/Card\ Test.mcd.conflict-* && echo 1 || echo 0)"
+# Sync Now while a game runs waits for the game to close (its card is open),
+# and then everything is brought up to date, not only what a game changes.
+mkdir -p "$root/games"
+python3 "$ps5/tools/make-test-disc.py" "$root/games/Choice Test (Europe).cue" --serial SLES-01208 --colour 205030 >/dev/null
+SWANSTATION_SYNC_NOW_AT=120 SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=400 \
+    SWANSTATION_GAME="$root/games/Choice Test (Europe).cue" timeout 120 "$src/build-host/swanstation" > "$work/run-game.log" 2>&1 || true
+grep -h "files: " "$root/psswanstation-boot.log" || true
+check "Sync Now in a game waits for it to close" "$(grep -q "asked for while a game runs: done when it closes" "$root/psswanstation-boot.log" && ! grep -q "(asked for)" "$root/psswanstation-boot.log" && echo 1 || echo 0)"
+check "and everything is brought up to date when it closes" "$(grep -q "(asked for while the game ran)" "$root/psswanstation-boot.log" && echo 1 || echo 0)"
 [[ $fail == 0 ]] && echo "sync-place: passed"
 exit $fail
