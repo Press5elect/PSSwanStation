@@ -2477,6 +2477,11 @@ bool gameShortcuts()
 	{
 		// Let go: by itself it was the menu's button.
 		const bool tapped = optionsDown && !usedAsKey;
+		// Used as a shortcut's key: what is still held of the shortcut (R2 of
+		// fast forward, let go after OPTIONS) is not the game's until it is
+		// let go and pressed again.
+		if (optionsDown && usedAsKey)
+			host::gateHeldButtons();
 		optionsDown = false;
 		host::setInputBlocked(false);
 		host::setFastForward(false);

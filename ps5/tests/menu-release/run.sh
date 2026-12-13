@@ -36,3 +36,18 @@ ok = 1 <= len(held) <= 2 and (len(held) == 1 or held[1] - held[0] == 30)
 print("menu-release: " + ("passed" if ok else "FAILED (the closing press reached the game, or the second press did not)"))
 sys.exit(0 if ok else 1)
 PY
+# Fast forward (OPTIONS + R2) with OPTIONS let go first: R2, still held, is
+# not the game's (build 29 gave it to the game once OPTIONS was up), and a new
+# press of R2 is.
+printf '300 options 30\n300 r2 150\n520 r2 40\n' > "$work/script.txt"
+SWANSTATION_INPUT_LOG=1 SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$work" SWANSTATION_SCRIPT="$work/script.txt" \
+    SWANSTATION_FRAMES=600 SWANSTATION_GAME="$work/games/Choice Test (Europe).cue" "$build/swanstation" > "$work/run.log" 2>&1 || true
+python3 - "$work/psswanstation-boot.log" <<'PY'
+import re, sys
+samples = [(int(f), int(b, 16)) for f, b in re.findall(r"input: frame (\d+) buttons ([0-9a-f]+)", open(sys.argv[1]).read())]
+held = [f for f, b in samples if b & 0x2000]
+print("menu-release: R2 given to the game at its frames", held or "none")
+ok = 1 <= len(held) <= 2 and (len(held) == 1 or held[1] - held[0] == 30)
+print("menu-release (fast forward): " + ("passed" if ok else "FAILED (R2 of the shortcut reached the game, or the new press did not)"))
+sys.exit(0 if ok else 1)
+PY
