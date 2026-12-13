@@ -51,6 +51,10 @@ Build 30 (not yet released)
     had it open. Everything is then brought up to date, not only the cards.
   - A motor running when the game closes, or when Vibration is turned off,
     stops (it went on; the next game could start with it on).
+  - Reset Game and a change of disc are refused during netplay (from the
+    menu or the web remote): only this console's game was reset or given
+    the other disc, and the two consoles parted. A change of disc ends an
+    input recording, as a reset does (a recording keeps none).
   - The interface no longer stands still while the cloud's sign-in is
     renewed (up to the 30 seconds the service is given to answer), with
     Settings, Saving or the cloud's page open.

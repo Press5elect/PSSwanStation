@@ -1834,6 +1834,12 @@ void reset()
 {
 	if (!isRunning)
 		return;
+	// In netplay the other console would not be reset: the two part.
+	if (netOn)
+	{
+		addMessage("Not during netplay: the other console's game would go on.", 4.0);
+		return;
+	}
 	stopRecorder("the game was reset");
 	retro_reset();
 	if (!restricted() && !netOn)
@@ -3163,6 +3169,14 @@ bool setDisc(int index)
 		return false;
 	if (index == discIndex() && !disk.get_eject_state())
 		return true;
+	// The other console's disc stays: the two part. A recording keeps no
+	// disc changes: it ends here, as at a reset.
+	if (netOn)
+	{
+		addMessage("Not during netplay: the other console's disc would stay.", 4.0);
+		return false;
+	}
+	stopRecorder("the disc was changed");
 	if (!disk.get_eject_state() && !disk.set_eject_state(true))
 		return false;
 	const bool chosen = disk.set_image_index((unsigned)index);
