@@ -655,6 +655,23 @@ Image saveIcon(const std::string& cardPath, const memcard::Save& save)
 			16, 4);
 }
 
+// A new copy's name in a card's backups folder (ending in '/'): the time, and
+// a number after it when a copy of that second is there already (two changes
+// in one second kept one copy, the other written over it).
+std::string newCopyPath(const std::string& folder)
+{
+	char stamp[32];
+	const time_t t = time(nullptr) + localTimeOffset();
+	struct tm tm;
+	gmtime_r(&t, &tm);
+	strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tm);
+	std::string path = folder + stamp + ".mcd";
+	struct stat st;
+	for (int n = 2; stat(path.c_str(), &st) == 0 && n < 100; n++)
+		path = folder + stamp + "_" + std::to_string(n) + ".mcd";	// after the first in order
+	return path;
+}
+
 // The copies kept of a card, the newest first.
 std::vector<std::string> cardCopies(const std::string& cardPath)
 {
@@ -806,15 +823,15 @@ void cardPage(Frame& f)
 					OpenCard& card = openCard(path);
 					if (!card.ok)
 						return;
-					// The card as it was, among its copies.
+					// The card as it was, among its copies; without that copy
+					// nothing is deleted.
 					const std::string folder = savesDir() + "backups/" + fileTitle(path);
 					makeDir(folder);
-					char stamp[32];
-					const time_t t = time(nullptr) + localTimeOffset();
-					struct tm tm;
-					gmtime_r(&t, &tm);
-					strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tm);
-					memcard::save(folder + "/" + stamp + ".mcd", card.card);
+					if (!memcard::save(newCopyPath(folder + "/"), card.card))
+					{
+						message("The save was not deleted", "A copy of the card could not be kept first (" + folder + ").");
+						return;
+					}
 					if (!memcard::remove(card.card, block) || !memcard::save(path, card.card))
 						message("The save was not deleted", "The card could not be written.");
 					openCards.erase(path);
@@ -852,14 +869,10 @@ void cardPage(Frame& f)
 					return;
 				}
 				OpenCard& card = openCard(path);
-				if (card.ok)
+				if (card.ok && !memcard::save(newCopyPath(folder), card.card))
 				{
-					char stamp[32];
-					const time_t t = time(nullptr) + localTimeOffset();
-					struct tm tm;
-					gmtime_r(&t, &tm);
-					strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", &tm);
-					memcard::save(folder + stamp + ".mcd", card.card);
+					message("The card was not changed", "A copy of the card as it is now could not be kept first.");
+					return;
 				}
 				if (!memcard::save(path, earlier))
 					message("The card was not changed", "The card could not be written.");

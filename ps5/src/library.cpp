@@ -316,13 +316,21 @@ bool loadNetworkList(std::vector<Found>& found)
 
 void saveNetworkList(const std::vector<Found>& found)
 {
-	FILE *f = fopen(networkListFile().c_str(), "w");
+	// Written beside it and put in its place, so that a cut-off write
+	// leaves the list before, not half of one.
+	const std::string part = networkListFile() + ".part";
+	FILE *f = fopen(part.c_str(), "w");
 	if (f == nullptr)
 		return;
 	fprintf(f, "%s\n", networkListHeader().c_str());
 	for (const Found& file : found)
 		fprintf(f, "%llu\t%s\n", (unsigned long long)file.size, file.path.c_str());
-	fclose(f);
+	const bool written = fflush(f) == 0 && !ferror(f);
+	if (fclose(f) != 0 || !written || rename(part.c_str(), networkListFile().c_str()) != 0)
+	{
+		unlink(part.c_str());
+		return;
+	}
 	chmod(networkListFile().c_str(), 0666);
 }
 

@@ -51,6 +51,12 @@ Build 30 (not yet released)
     had it open. Everything is then brought up to date, not only the cards.
   - A motor running when the game closes, or when Vibration is turned off,
     stops (it went on; the next game could start with it on).
+  - Deleting a save in the card manager deletes nothing when the copy of
+    the card to keep first cannot be written (the save went all the same),
+    and two copies kept in the same second no longer write one over the
+    other (the same for "Go back to an earlier copy").
+  - The list of games found on network shares is written whole or not at
+    all: one cut off left a list with games missing.
   - A shortcut's button (R2 of fast forward, L2 of rewind) still held when
     OPTIONS is let go no longer reaches the game until it is pressed again.
   - The next game (or the same one started again) starts at the Internal
