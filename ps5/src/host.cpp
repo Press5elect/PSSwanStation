@@ -223,6 +223,15 @@ bool externalAimFresh(int port)
 	return port >= 0 && port < platform::MaxPads && externalAims[port].at >= 0 && now() - externalAims[port].at < 0.1;
 }
 
+// A Sinden Lightgun set for this port (Settings, Controllers) and coming in:
+// the port is played with it, a pad there or not (player 2's gun with one
+// pad in the console).
+bool gunOnPort(int port)
+{
+	return port >= 0 && port < platform::MaxPads && options::frontend().controller[port] == 5
+			&& (externalAimFresh(port) || (externalAims[port].buttonsAt >= 0 && now() - externalAims[port].buttonsAt < 0.1));
+}
+
 // Netplay: the two players' buttons for the frame being run, and what the
 // session changed that is put back when it ends.
 bool netOn;
@@ -483,9 +492,10 @@ netplay::Input localInput(int port)
 {
 	netplay::Input in;
 	const platform::Pad pad = gatedPad(port);
-	if (!pad.connected || inputBlocked)
+	if ((!pad.connected && !gunOnPort(port)) || inputBlocked)
 		return in;
-	in.buttons = gameButtons(pad);
+	if (pad.connected)
+		in.buttons = gameButtons(pad);
 	// The Sinden Lightgun's own buttons, with the pad's.
 	if (options::frontend().controller[port] == 5 && port < platform::MaxPads && externalAims[port].buttonsAt >= 0
 			&& now() - externalAims[port].buttonsAt < 0.1)
@@ -576,11 +586,11 @@ void takeFrameInput()
 		out.ly = in.ly;
 		out.rx = in.rx;
 		out.ry = in.ry;
-		out.connected = !netOn && pad.connected && !inputBlocked ? 1 : 0;
+		out.connected = !netOn && (pad.connected || gunOnPort(port)) && !inputBlocked ? 1 : 0;
 		if (out.connected)
 		{
-			out.l2 = (int16_t)std::lround(pad.l2 * 32767.f);
-			out.r2 = (int16_t)std::lround(pad.r2 * 32767.f);
+			out.l2 = pad.connected ? (int16_t)std::lround(pad.l2 * 32767.f) : 0;
+			out.r2 = pad.connected ? (int16_t)std::lround(pad.r2 * 32767.f) : 0;
 			out.aimX = (int16_t)std::lround(aims[port].x * 32767.f);
 			out.aimY = (int16_t)std::lround(aims[port].y * 32767.f);
 			if (options::frontend().controller[port] == 6)

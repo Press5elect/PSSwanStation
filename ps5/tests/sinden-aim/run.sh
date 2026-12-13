@@ -24,11 +24,15 @@ src=$(cd -- "$here/../../.." && pwd)
 guest="$src/tests/guest"
 out=$(mkdir -p "${OUT:-$src/build-host/sinden-aim-test}" && cd -- "${OUT:-$src/build-host/sinden-aim-test}" && pwd)
 
+cmake --build "$src/build-host" --target swanstation >/dev/null
 flags="--target=mipsel-unknown-none -march=mips1 -mno-abicalls -fno-pic -G0 -O2 -ffreestanding -fno-builtin -nostdlib"
 clang $flags -c "$guest/crt0.S" -o "$out/crt0.o" 2>/dev/null
 clang $flags -c "$here/gun_poll.c" -o "$out/gun_poll.o" 2> >(grep -v experimental >&2)
 ld.lld -T "$guest/rom.ld" "$out/crt0.o" "$out/gun_poll.o" -o "$out/gun_poll.elf"
 llvm-objcopy -O binary -j .reset -j .magic -j .params -j .exc -j .text -j .rodata "$out/gun_poll.elf" "$out/gun_poll.rom"
+clang $flags -DSLOT2 -c "$here/gun_poll.c" -o "$out/gun_poll2.o" 2> >(grep -v experimental >&2)
+ld.lld -T "$guest/rom.ld" "$out/crt0.o" "$out/gun_poll2.o" -o "$out/gun_poll2.elf"
+llvm-objcopy -O binary -j .reset -j .magic -j .params -j .exc -j .text -j .rodata "$out/gun_poll2.elf" "$out/gun_poll2.rom"
 
 # run NAME FAKE [FRONTEND-LINES]: prints the GunCon's reply as "buttons x y"
 run()
@@ -36,11 +40,12 @@ run()
     local name=$1 fake=$2 extra=${3:-} root="$out/root-$1"
     rm -rf "$root"
     mkdir -p "$root/bios" "$root/data"
-    python3 "$guest/mkrom.py" "$out/gun_poll.rom" "$root/bios/scph5501.bin" 1 0
+    python3 "$guest/mkrom.py" "$out/${ROM:-gun_poll}.rom" "$root/bios/scph5501.bin" 1 0
     cp -- "$src/ps5/CHANGELOG.txt" "$root/"
     {
         printf 'splash = 0\nseen_build = 1000000\nupdate_check = 0\ncovers = 0\n'
-        printf 'controller1 = 5\nsinden = 1\nsinden_border = 3\n'
+        printf '%b' "${PORTS:-controller1 = 5\nsinden = 1\n}"
+        printf 'sinden_border = 3\n'
         printf '%s\n' "$extra"
     } > "$root/frontend.cfg"
     printf 'swanstation_GPU_Renderer = "Software"\nswanstation_BIOS = "scph5501.bin"\n' > "$root/data/options.cfg"
@@ -103,6 +108,11 @@ for k in 5:b 7:d; do
 done
 read -r bm xm ym < <(run middle "0,0,4,0")
 check "third mouse button: the GunCon's B ($bm)" "$(( $(has "$bm" 0x4000) && $(hasnt "$bm" 0x2000) ))"
+# Player 2's gun with one pad in the console (port 2 has none): before build
+# 30 a port without a pad gave the game nothing, the gun's shots included.
+read -r b2 x2 y2 < <(ROM=gun_poll2 PORTS='controller2 = 5\nsinden = 2\n' run player2 "0.5,0.4,1,0")
+echo "player 2, no pad there: buttons $b2 at $x2,$y2"
+check "player 2's gun without a pad: the trigger fires on the screen" "$(( $(has "$b2" 0x2000) && ! $(offscreen "$b2" "$x2" "$y2") ))"
 
 read -r bc xc yc < <(run centre "0,0,1,0")
 read -r bk xk yk < <(run calibrated "0,0,1,0" "sinden_offset_x = 1000")

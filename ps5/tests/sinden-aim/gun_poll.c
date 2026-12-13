@@ -75,9 +75,16 @@ static u8 exchange(u8 out, u32* acked)
 #define GP0(v) (IO32(0x1810) = (v))
 #define GP1(v) (IO32(0x1814) = (v))
 
+/* -DSLOT2: the second controller port (JOY_CTRL bit 13 picks the slot). */
+#ifdef SLOT2
+#define CTRL_SLOT 0x2000u
+#else
+#define CTRL_SLOT 0u
+#endif
+
 static void poll_port0(void)
 {
-  const u16 ctrl = (u16)(CTRL_TXEN | CTRL_SELECT);
+  const u16 ctrl = (u16)(CTRL_TXEN | CTRL_SELECT | CTRL_SLOT);
   u32 i, acked;
   u8 reply;
 

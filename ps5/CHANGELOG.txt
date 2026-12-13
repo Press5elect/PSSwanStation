@@ -51,6 +51,9 @@ Build 30 (not yet released)
     had it open. Everything is then brought up to date, not only the cards.
   - A motor running when the game closes, or when Vibration is turned off,
     stops (it went on; the next game could start with it on).
+  - A Sinden Lightgun set for player 2 plays with no second pad in the
+    console: a port without a pad gave the game nothing, the gun's aim and
+    shots included.
   - A file on an SMB or NFS share whose name is empty, "." or "..", or has
     a slash or a control character, is left out of the share's listing
     instead of being read under a different name.
