@@ -1,133 +1,124 @@
-# PSSwanStation - SwanStation as a PS5 homebrew title
+# PSSwanStation
 
-This fork is SwanStation with a PS5 frontend of its own in [`ps5/`](ps5/): a native title (`PPSA99248`) for a jailbroken PS5, drawing with Vulkan through the RADV driver, with a library for the controller, every setting of the emulator, save states, cheats, RetroAchievements and more. The work is on the branch `ps5-port`.
+<img width="1280" height="640" alt="psswanstation-social-1280" src="https://github.com/user-attachments/assets/c83eeaa6-499e-4a8e-91ae-56933b21beda" />
 
-- **Latest release: [build 30](https://github.com/Press5elect/PSSwanStation/releases/latest)** (the ZIP to copy to the console and its SHA-256; the release names the public revision of every part's source)
-- The manual, every screen and setting: [`ps5/MANUAL.md`](ps5/MANUAL.md)
-- What it does and how to use it: [`ps5/README.txt`](ps5/README.txt)
-- What changed in each build: [`ps5/CHANGELOG.txt`](ps5/CHANGELOG.txt)
-- How it is built: [`ps5/docs/dev/building.md`](ps5/docs/dev/building.md); a release: [`ps5/docs/dev/releasing.md`](ps5/docs/dev/releasing.md)
-- What leaves the console and what is kept: [`ps5/PRIVACY.md`](ps5/PRIVACY.md)
-- Licences of every part: [`ps5/licenses/README.txt`](ps5/licenses/README.txt)
-- Working on it (building, testing, releasing, open work): [`ps5/docs/README.md`](ps5/docs/README.md)
 
-### Build 30
+**A native PlayStation 1 emulator for a homebrew-enabled PlayStation 5.**
 
-#### Added
+PSSwanStation brings **SwanStation** — the libretro fork of DuckStation — to PS5 as a standalone homebrew title with its own controller-first interface. It renders through **Vulkan using the RADV driver linked into the title**.
 
-- **Trophy notifications for RetroAchievements**: an unlock is the console's own trophy notification, with the achievement's badge and the trophy sound, and a mastered game the platinum trophy's (Settings, Network, RetroAchievements, Use System Trophy Notifications; on at first). Through libSceNotification, or a small payload sent to the payload loader when the title may not use it; without either, the title's own notice as before. Notifications still waiting when PSSwanStation closes are shown at once. From Crux2 (Crux2 by Press5elect).
-- **Go back to the build before**: an update keeps the build it replaces (unless the drive would be left with less than 256 MB free), and Triangle on the Update page ("Go back to build N") checks it and puts it back (after OGBox's, OGBox by Press5elect). A kept copy that is not whole, or does not belong to the build running, is not offered.
-- **Skip this build**: Square on the Update page stops a build being offered; a newer one is offered again.
-- **MDEC Deblocking** (Settings, Graphics, Movies; off at first): the faint grid of 8x8 squares in coarsely coded movies smoothed, with Strength (Low, Medium, High), Adaptive (follows the movie's own quantizer) and Chroma-Aware.
-- **Sinden Lightgun status** (Settings, Controllers, Lightgun): the gun's state, its camera's pictures and what it sees, the screen found, the aim and the buttons held, and Calibrate.
+[**Download the latest release**](https://github.com/Press5elect/PSSwanStation/releases/latest) · [Full user manual](ps5/MANUAL.md) · [Changelog](ps5/CHANGELOG.txt) · [Report a problem](https://github.com/Press5elect/PSSwanStation/issues)
 
-#### Changed
+| | |
+|---|---|
+| Latest release checked | **Build 30 — 13 December 2026** |
+| PS5 title ID | `PPSA99248` |
+| Development branch | `ps5-port` |
+| Platform | Jailbroken / homebrew-enabled PlayStation 5 |
+| Graphics API | Vulkan (RADV) |
 
-- **The graphics driver** takes Mesa main of 20 November 2026 and 20 later upstream fixes, as OGBox carries them; the boot log gives the time the display's open and its 119.88 Hz mode took.
-- **Frame generation**: a still, dithered picture no longer shimmers (the still guard, from OGBox). Real movement is drawn as before.
-- **Secure downloads** use mbedTLS 3.6.8, its security release (among its fixes, a server can no longer have part of the TLS handshake skipped).
-- **FFmpeg 9.0.3** (themes' videos, the Sinden Lightgun's camera) and **glslang 16.7.0** (shader presets from a USB drive), their newest releases.
-- **NFS shares**: libnfs of 10 December 2026: an empty file handle from the server refused, an absolute link followed from the share's root, a path too long for one request walked in parts.
-- **Sinden Lightgun**: the pump is the GunCon's reload (a shot off the screen), and the keys a and c are the GunCon's A, b and d its B, as Sinden's setup sends them.
-- **The boot log** names every settings change, its value and whether it is the general value or the game's own, and every ten seconds of a game says where the display's images were waited for and why.
-- **Log Mode and Data Location** are named "(Restart)", as they take effect at the next start.
-- **The frame clock's wait** pauses between looks instead of spinning.
-
-#### Fixed
-
-- **Memory cards on a share or in the cloud were moved to `data/sync/removed`** when the share's folder was changed or another account signed in to. A new place now starts as a first sync: nothing removed, the cards sent there.
-- **A share folder that refuses to be listed** stops the sync instead of being taken for an empty one (which also removed every card).
-- **A card changed both here and on the share** is sent only once the other copy is kept beside it; when it cannot be kept, the sync stops and nothing is replaced. The same the other way.
-- **Sync Now and a cloud sign-in over a running game** wait for the game to close, instead of changing the card the game has open.
-- **Quick Settings changed nothing** for a setting the game has its own value for (a game's own Internal Resolution Scale stayed as it was); they now change the value in effect.
-- **A setting held for now** (Internal Resolution Scale lowered by Adaptive Resolution, frame generation's run-ahead) shows the value chosen with a note of the one held, and Left and Right step from it; a new choice is taken at once.
-- **The general settings** show the general value while a game with its own value runs, not the game's.
-- **Undo (L3) in Game Settings** takes a game's own value away instead of writing the general one as the game's, and undoes only that game's changes.
-- **The next game started at the scale Adaptive Resolution held** in the one before, not at the one chosen.
-- **The button that closes the menu** (Cross on Resume, or Circle) no longer reaches the game as well.
-- **A shortcut's button** (R2 of fast forward, L2 of rewind) still held when OPTIONS is let go no longer reaches the game until pressed again.
-- **Closing a game crashed** when its own settings take the hardware renderer above 1x while the general renderer is Software (pull request 7, by Anostraca).
-- **Texture-pack blocks** whose palette shares a 32x32 tile with drawn video memory are replaced after a plain start (pull request 8, by Anostraca).
-- **A motor running when the game closes**, or when Vibration is turned off, stops; the next game could start with it on.
-- **The PlayStation Mouse on the touch pad**: the first touch after the menu is no longer a jump, and a fast swipe stops soon after the finger does.
-- **Netplay**: Reset Game and a change of disc are refused, as they parted the two consoles; a change of disc ends an input recording.
-- **A Sinden Lightgun set for player 2** plays with no second pad in the console.
-- **A GunCon shot off the screen** stays pulled while held (it reached the game for one frame).
-- **Play Input Recording** has its place on the board (Settings, System, Input Recording), not under Other.
-- **The interface stood still** while the cloud's sign-in was renewed (up to 30 seconds).
-- **Deleting a save in the card manager** deletes nothing when the copy to keep first cannot be written, and two copies kept in the same second no longer overwrite each other.
-- **The list of games found on network shares** is written whole or not at all; a cut-off list had games missing.
-- **A file written to an SMB share** is no longer lost when the share refuses the new one: the old file is moved aside and put back.
-- **A file on an SMB or NFS share named empty, "." or "..", or with a slash or control character** is left out instead of read under a different name.
-- **An update that was cut off** keeps its backup until the old files are put back; a new download no longer clears it.
-- **A secure download** (updates, covers, achievements, cloud saves) is no longer followed to a plain HTTP address.
-- **Memory**: what the title's heap frees is given back every ten seconds and when a game closes.
-- **Two threads failing at once** give one whole crash report, not two mixed.
-
-**Author and credit.** The PS5 title (everything in `ps5/` and the changes to SwanStation for it) is Copyright (C) 2026 [Press5elect](https://github.com/Press5elect), under the GNU General Public License, version 3 or later, with one additional term under its section 7(b): anyone who passes on this work or a work based on it, in source or binary form, must keep its author's attributions and credit "PSSwanStation by Press5elect" wherever the work shows its credits. That holds however a copy or an adaptation is made, AI tools included. The term is in [`ps5/licenses/ADDITIONAL-TERMS.txt`](ps5/licenses/ADDITIONAL-TERMS.txt). SwanStation and the libraries keep their own licences and authors.
-
-> **Piracy is not condoned.** Neither this repository nor any release of it contains games, BIOS files, console firmware or decryption keys, and none will ever be provided or linked to. Use only games you own, from your own discs, and BIOS files dumped from hardware you own.
-
-A work in progress: not every part has been checked on a console one by one, and each release says which has.
-
-PSSwanStation is an unofficial port. It is not affiliated with or endorsed by Sony Interactive Entertainment, the libretro team or the DuckStation project. "PlayStation" and "PS5" are trademarks of Sony Interactive Entertainment. Vulkan is a registered trademark of the Khronos Group; the RADV port in this title is not a conformant product.
-
-What follows is SwanStation's own README.
+> **Status:** PSSwanStation is a work in progress. The Build 30 test build passed the author's console test, but individual features introduced in that build are not all verified on hardware. The release notes identify the items that still need console testing.
 
 ---
 
-# SwanStation - PlayStation 1, aka. PSX Emulator
-[Features](#features) | [System Requirements](#system-requirements) | [Disclaimers](#disclaimers)
+## What it offers
 
-SwanStation is a hard fork and open-source Libretro core implementation of DuckStation, which is an emulator of the Sony PlayStation(TM) console, focusing on playability, speed, and long-term maintainability. The goal is to be as accurate as possible while maintaining performance suitable for low-end devices. "Hack" options are discouraged, the default configuration should support all playable games with only some of the enhancements having compatibility issues.
+PSSwanStation is more than a command-line port of an emulator core. The PS5 build includes a dedicated frontend, game library, settings system and console integration.
 
-A "BIOS" ROM image can be used, but is not required. You can use an image from any hardware version or region, although mismatching game regions and BIOS regions may have compatibility issues. A ROM image is not provided with the emulator for legal reasons, you should dump this from your own console using Caetla or other means. If no ROM image is provided, [OpenBIOS](https://pcsx-redux.consoledev.net/openbios/) will be used instead.
+### Emulation and graphics
 
-## Features
+- SwanStation's PlayStation emulation core, derived from the DuckStation project.
+- Vulkan rendering through the RADV driver bundled with the title, alongside the software renderer.
+- Resolution scaling, PGXP geometry correction, texture filtering and replacement, widescreen patches, and shader presets.
+- Display options that include 60 Hz and 120 Hz modes, variable refresh rate, HDR10 output, frame pacing and optional frame generation.
+- Optional MDEC deblocking for reducing visible 8×8 block artefacts in suitable pre-rendered video.
 
-SwanStation features include:
+### A frontend built for the PS5
 
- - CPU Recompiler/JIT (x86-64, armv7/AArch32 and AArch64)
- - Hardware (D3D11, OpenGL, Vulkan) and software rendering
- - Upscaling, texture filtering, and true colour (24-bit) in hardware renderers
- - PGXP for geometry precision, texture correction, and depth buffer emulation
- - Adaptive downsampling filter
- - Post processing shader chains
- - "Fast boot" for skipping BIOS splash/intro
- - Save state support
- - Supports bin/cue images, raw bin/img files, MAME CHD, single-track ECM, MDS/MDF, and unencrypted PBP formats.
- - Direct booting of homebrew executables
- - Direct loading of Portable Sound Format (psf) files
- - Digital and analog controllers for input (rumble is forwarded to host)
- - Namco GunCon lightgun support (simulated with mouse)
- - NeGcon support
- - Emulated CPU overclocking
- - Multitap controllers (up to 8 devices)
- - RetroAchievements
- - Automatic loading/applying of PPF patches
+- A DualSense-first interface and a browsable game library with covers, metadata, search, sorting, filters and favourites.
+- Multiple library layouts, including shelves, cover grids, lists and 3D-style cover views.
+- A settings board covering the emulator and the PS5 frontend, with search, undo, quick settings and per-game overrides.
+- Game-specific options, cheats and patches, save-state management, memory-card tools and play-time information.
 
-## System Requirements
- - A CPU faster than a potato. But it needs to be x86_64, AArch32/armv7, or AArch64/ARMv8, otherwise you won't get a recompiler and it'll be slow.
- - For the hardware renderers, a GPU capable of OpenGL 3.1/OpenGL ES 3.0/Direct3D 11 Feature Level 10.0 (or Vulkan 1.0) and above. So, basically anything made in 2013 or later.
+### Games, saves and connected features
 
-### Region detection and BIOS images
-By default, SwanStation will emulate the region check present in the CD-ROM controller of the console. This means that when the region of the console does not match the disc, it will refuse to boot, giving a "Please insert PlayStation CD-ROM" message. SwanStation supports automatic detection disc regions, and if you set the console region to auto-detect as well, this should never be a problem.
+- Game libraries from the console's storage, M.2 storage, USB drives and network shares.
+- Network game access over SMB, NFS and FTP; USB optical-disc-drive support is also available.
+- Save states, memory-card backups, rewind, input recording and netplay.
+- RetroAchievements, downloadable covers and an in-app updater.
+- Texture packs, imported shader presets and supported EmulationStation Desktop Edition (ES-DE) themes and media.
 
-The region checking can be disabled in the console options tab. This is the only way to play unlicensed games or homebrew which does not supply a correct region string on the disc, aside from using fastboot which skips the check entirely.
+Feature availability can depend on the game, display, connected hardware and settings. Consult the [manual](ps5/MANUAL.md) and the [release notes](ps5/releases/) for the exact behaviour and testing status of individual features.
 
-Mismatching the disc and console regions with the check disabled is supported, but may break games if they are patching the BIOS and expecting specific content.
+## Requirements
 
-### LibCrypt protection and SBI files
+You will need:
 
-A number of PAL region games use LibCrypt protection, requiring additional CD subchannel information to run properly. libcrypt not functioning usually manifests as hanging or crashing, but can sometimes affect gameplay too, depending on how the game implemented it.
+- A PlayStation 5 capable of running homebrew, with **kstuff running**.
+- A homebrew loader (such as ShadowMount) that can register title folders.
+- An FTP client on a computer to transfer the title folder to the console.
+- Your own PlayStation game dumps.
+- Optionally, a PlayStation BIOS dumped from hardware you own. The built-in OpenBIOS can start many games, while an original BIOS may improve compatibility.
 
-For these games, make sure that the CD image and its corresponding SBI (.sbi) file have the same name and are placed in the same directory. SwanStation will automatically load the SBI file when it is found next to the CD image.
+PSSwanStation is a PS5 homebrew title; it is not a standard Windows, Linux or macOS desktop application.
 
-For example, if your disc image was named `Spyro3.cue`, you would place the SBI file in the same directory, and name it `Spyro3.sbi`.
+## Install
 
-## Tests
- - Passes amidog's CPU and GTE tests in both interpreter and recompiler modes, partial passing of CPX tests
+1. Download the ZIP from [GitHub Releases](https://github.com/Press5elect/PSSwanStation/releases/latest) and extract it on your computer.
+2. Copy the complete `PPSA99248` folder to `/data/homebrew/` on the PS5. The resulting path must include `/data/homebrew/PPSA99248/eboot.bin`.
+3. Let your homebrew loader register the title folder. The PSSwanStation icon should then appear on the PS5 home screen.
+4. Start PSSwanStation and add your game folders in the library settings, or use the default `games/` folder inside the title directory.
 
-## Disclaimers
+For the full installation procedure, storage options, BIOS setup, controller mappings and troubleshooting, see the **[PSSwanStation Manual](ps5/MANUAL.md)**.
 
-"PlayStation" and "PSX" are registered trademarks of Sony Interactive Entertainment Europe Limited. This project is not affiliated in any way with Sony Interactive Entertainment.
+### Updating
+
+You can update from the title's **Update** menu or copy a newer release's `PPSA99248` folder over the existing one. Release packages contain the program files; your games, saves, save states, covers and settings are kept when updating an existing installation. Build 30 also adds an option to return to the build that was installed immediately before the update, when its backup is available.
+
+## Documentation
+
+| Document | Contents |
+|---|---|
+| [User manual](ps5/MANUAL.md) | Installation, every screen and setting, controls, storage, network features and troubleshooting |
+| [Bundled user guide](ps5/README.txt) | A guide included in the installed title folder |
+| [Changelog](ps5/CHANGELOG.txt) | Changes across builds |
+| [Release notes](ps5/releases/) | Build-specific additions, changes, fixes and testing notes |
+| [Documentation index](ps5/docs/README.md) | Map of player and developer documentation |
+| [Building from source](ps5/docs/dev/building.md) | Required repositories, pinned dependencies and build steps |
+| [Testing](ps5/docs/dev/testing.md) | Host-side tests and console-test workflow |
+| [Development workflow](ps5/docs/dev/workflow.md) | Project rules and the process for making changes |
+| [Open work](ps5/docs/dev/open-work.md) | Known gaps, untested work and recorded decisions |
+| [Privacy](ps5/PRIVACY.md) | What the title stores and what it sends over the network |
+| [Third-party licences](ps5/licenses/README.txt) | Licences and attributions for included components |
+
+## Reporting a problem
+
+Please open an [issue](https://github.com/Press5elect/PSSwanStation/issues) and include the log files from the title folder:
+
+- `psswanstation-boot.log`
+- `psswanstation-boot.1.log`, if present
+- `psswanstation-boot.2.log`, if present
+
+Copy the logs **before starting PSSwanStation again**, because the next run can replace them. When logging is set to **Only when something goes wrong**, use **Settings → System → Logging → Write Log Now** soon after reproducing the problem.
+
+Do not attach game images, BIOS files, console firmware, decryption keys, memory-card data or save files. Please describe the console environment, the game or feature involved, the steps to reproduce the problem and whether it happens every time.
+
+## Building from source
+
+The PS5 port is developed on the [`ps5-port`](https://github.com/Press5elect/PSSwanStation/tree/ps5-port) branch. Building it requires the pinned PS5 toolchain and supporting repositories; it is not a matter of running the upstream SwanStation CMake build unchanged.
+
+Start with **[Building PSSwanStation](ps5/docs/dev/building.md)**. That document describes the required checkouts, source revisions, dependencies and build commands. See also the [development documentation index](ps5/docs/README.md).
+
+## Source, licensing and attribution
+
+PSSwanStation incorporates SwanStation and other third-party components. Their authors and licences remain applicable; see [`ps5/licenses/README.txt`](ps5/licenses/README.txt) for the component-by-component notices.
+
+The PS5 title and the changes made for it are distributed under **GNU GPL version 3 or later**, with an additional attribution term under section 7(b). Anyone redistributing this work, or a work based on it, must preserve the author attribution **“PSSwanStation by Press5elect”** wherever credits are shown. Read [`ps5/licenses/ADDITIONAL-TERMS.txt`](ps5/licenses/ADDITIONAL-TERMS.txt) before redistributing binaries or modified source.
+
+**No copyrighted game images, original PlayStation BIOS files, console firmware or decryption keys are included or distributed.** Use only games and BIOS dumps obtained from hardware and discs you own.
+
+PSSwanStation is an unofficial project and is not affiliated with or endorsed by Sony Interactive Entertainment, the libretro team or the DuckStation project. PlayStation and PS5 are trademarks of Sony Interactive Entertainment. Vulkan is a registered trademark of the Khronos Group; this RADV-based port is not a Vulkan-conformant product.
+
+---
+
+**PSSwanStation by Press5elect**
