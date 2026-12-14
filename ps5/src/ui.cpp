@@ -3265,6 +3265,19 @@ void discsPage(Frame& f)
 // once on request needs the game running.
 void cheatItems(std::vector<Item>& items, bool running)
 {
+	// GameHacking.org's codes just saved: the list is loaded again, here on
+	// the interface's thread, before it is read.
+	static unsigned seenDownloads = cheats::gameHackingSaved();
+	if (seenDownloads != cheats::gameHackingSaved())
+	{
+		seenDownloads = cheats::gameHackingSaved();
+		if (!cheats::serial().empty())
+		{
+			const std::string serialNow = cheats::serial();
+			cheats::loadFor(serialNow);
+			cheats::apply();
+		}
+	}
 	std::vector<cheats::Cheat>& list = cheats::list();
 	bool anyMod = false, anyPatch = false, anyCheat = false;
 	for (const cheats::Cheat& cheat : list)
@@ -3397,6 +3410,42 @@ void cheatItems(std::vector<Item>& items, bool running)
 				});
 			});
 		}));
+		// GameHacking.org's codes for this game, on the player's word (after Crux2's).
+		const std::string serial = cheats::serial();
+		items.push_back(header("GAMEHACKING.ORG"));
+		const bool busy = cheats::gameHackingBusy();
+		Item download = action(icon::Download, "Download cheats for this game", "Asks GameHacking.org for the codes "
+				"of " + serial + ": its PlayStation list searched by the game's title, the entry of this very serial, and "
+				"its codes exported. The GameShark codes this emulator runs are kept in " + shownRoot() + "cheats/"
+				+ serial + ".gamehacking.cht and listed with the others, each switched on as you choose; encrypted "
+				"codes and codes with a value to fill in are left out. A few seconds go by between its pages. A game "
+				"it has nothing for is not asked again for a week."
+				+ (cheats::gameHackingStatus().empty() ? std::string() : "\n\nLast: " + cheats::gameHackingStatus()),
+				[serial] {
+					std::vector<std::string> titles;
+					if (host::running() && host::game().serial == serial && !host::game().title.empty())
+						titles.push_back(host::game().title);
+					gamedb::Info info;
+					if (gamedb::find(serial, info) && !info.name.empty())
+						titles.push_back(info.name);
+					const std::string redump = gamedb::redumpName(serial);
+					if (!redump.empty())
+						titles.push_back(redump);
+					cheats::downloadGameHacking(serial, titles);
+				},
+				!busy && httpAvailable());
+		download.value = busy ? "Asking\xe2\x80\xa6" : !httpAvailable() ? "No network" : "";
+		items.push_back(std::move(download));
+		if (fileExists(cheats::gameHackingFile(serial)))
+			items.push_back(action(icon::Trash, "Delete GameHacking.org's cheats", "Deletes " + shownRoot() + "cheats/"
+					+ serial + ".gamehacking.cht: its codes go from the list. They can be downloaded again.",
+					[serial] {
+						push(Page::Confirm, 0, 0, "Delete GameHacking.org's cheats?",
+								"The codes downloaded for " + serial + " go from the list.", [serial] {
+									if (cheats::removeGameHacking(serial))
+										host::addMessage("GameHacking.org's cheats deleted");
+								});
+					}, !busy));
 	}
 }
 

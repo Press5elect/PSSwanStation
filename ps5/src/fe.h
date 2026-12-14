@@ -1199,6 +1199,20 @@ std::string summary();
 void refresh();
 bool refreshing();
 std::string refreshStatus();
+// GameHacking.org's codes for one game (gamehacking.cpp, after Crux2's), asked
+// only by its player: the PlayStation list searched for `titles` (best first),
+// the game page of the exact `serial`, its codes exported and kept in
+// <cheats folder>/<serial>.gamehacking.cht, read beside the database's. On a
+// thread; each step is said (gameHackingStatus, and a notice). A game the site
+// has nothing for is not asked again for a week.
+void downloadGameHacking(const std::string& serial, const std::vector<std::string>& titles);
+bool gameHackingBusy();
+std::string gameHackingStatus();
+std::string gameHackingFile(const std::string& serial);
+// Counts the downloads saved: the interface loads the list again when it changes.
+unsigned gameHackingSaved();
+// Deletes that file, and the week's "nothing there" with it.
+bool removeGameHacking(const std::string& serial);
 }
 
 // ------------------------------------------------------------- discdrive.cpp

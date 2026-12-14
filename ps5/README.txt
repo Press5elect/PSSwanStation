@@ -607,6 +607,15 @@ within the regions the file names. Each says where it came from, and that it
 may not fit your version of the game. It is used only when chtdb and your
 own file give a game nothing.
 
+Cheats from GameHacking.org (from Crux2, Crux2 by Press5elect): "Download
+cheats for this game", at the end of a game's cheats, asks GameHacking.org
+for the codes of that disc's serial, only when you choose it. Its GameShark
+codes join the list, kept in cheats/<serial>.gamehacking.cht; codes in another
+form or with a value to fill in are left out, and the line says how many. A
+game the site has none for is not asked again for a week. "Delete
+GameHacking.org's cheats" removes them. When the site's Cloudflare check
+stops the request, the line says so.
+
 Your own codes: cheats/<serial>.cht in the same format, for example
 
   [Infinite Health]

@@ -11,6 +11,7 @@
 */
 #include "fe.h"
 #include "notify.h"
+#include "gamehacking.h"
 #include "cloud.h"
 #include "display.h"
 #include "tuning.h"
@@ -344,6 +345,44 @@ int main(int argc, char **argv)
 		printf("import %s: %s in %.2f s\n", preset, ok ? "brought in" : error.c_str(), now() - began);
 		fflush(stdout);
 		_exit(ok ? 0 : 1);
+	}
+	// The PC test: one game's GameHacking.org codes asked (of the tests' stand-in),
+	// as the cheats page asks: "<serial>|<title>|<title>...".
+	if (const char *ask = getenv("SWANSTATION_GAMEHACKING_TEST"))
+	{
+		std::vector<std::string> parts;
+		std::string part;
+		for (const char *c = ask;; c++)
+		{
+			if (*c == '|' || *c == 0)
+			{
+				parts.push_back(part);
+				part.clear();
+				if (*c == 0)
+					break;
+			}
+			else
+				part.push_back(*c);
+		}
+		const std::string serial = parts.front();
+		parts.erase(parts.begin());
+		cheats::downloadGameHacking(serial, parts);
+		while (cheats::gameHackingBusy())
+			usleep(50000);
+		printf("gamehacking: %s\n", cheats::gameHackingStatus().c_str());
+		// And the list as the cheats page loads it: what the file became.
+		cheats::loadFor(gamehacking::normalSerial(serial));
+		int fromSite = 0, runnable = 0;
+		for (const cheats::Cheat& cheat : cheats::list())
+			if (cheat.description.find("gamehacking.org/game/") != std::string::npos)
+			{
+				fromSite++;
+				runnable += cheat.supported && !cheat.own && !cheat.patch;
+				printf("gamehacking-list: [%s] %s\n", cheat.name.c_str(), cheat.code.c_str());
+			}
+		printf("gamehacking-list: %d from the site, %d runnable\n", fromSite, runnable);
+		fflush(stdout);
+		_exit(0);
 	}
 	if (getenv("SWANSTATION_SHARES_TEST") != nullptr)
 	{

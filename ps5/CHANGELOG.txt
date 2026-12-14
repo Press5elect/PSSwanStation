@@ -1,6 +1,17 @@
 PSSwanStation - what changed
 ============================
 
+Build 31 (not yet released)
+  Added
+  - Cheats from GameHacking.org, from Crux2 (Crux2 by Press5elect): "Download
+    cheats for this game" at the end of a game's cheats asks the site for
+    the disc's serial and keeps its GameShark codes in
+    cheats/<serial>.gamehacking.cht, each saying where it came from; codes
+    in another form are left out and counted. Only on the player's word; a
+    game the site has nothing for is not asked again for a week; a
+    Cloudflare check is said plainly. "Delete GameHacking.org's cheats"
+    removes them.
+
 Build 30
   Added
   - MDEC Deblocking (Settings, Graphics, Movies; off at first): the faint

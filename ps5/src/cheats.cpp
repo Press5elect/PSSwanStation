@@ -885,6 +885,10 @@ void loadFor(const std::string& gameSerial, const std::string& firstDisc)
 	// disc by name (tools/make-libretro-cheats.py), each saying so.
 	if (codes.empty() && readFromArchive(appDir + "assets/libretro-cheats.zip", loadedSerial + ".cht", text))
 		parse(text, false, codes);
+	// GameHacking.org's, when its player downloaded them (gamehacking.cpp).
+	std::vector<uint8_t> downloaded;
+	if (readFile(gameHackingFile(loadedSerial), downloaded))
+		parse(std::string(downloaded.begin(), downloaded.end()), false, codes);
 	// The cheat archive's files end with the game's patches again (under
 	// "PATCHES LISTED BELOW"): an entry both have is kept once, as a patch.
 	entries = patches;

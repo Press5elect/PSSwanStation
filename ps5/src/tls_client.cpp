@@ -697,6 +697,8 @@ struct Outgoing
 	std::string method = "GET";
 	std::vector<std::pair<std::string, std::string>> headers;
 	const std::string *body = nullptr;
+	// The answers' headers, every hop's (Set-Cookie of a redirect too), in order.
+	std::vector<std::pair<std::string, std::string>> *received = nullptr;
 };
 
 int request(const std::string& start, unsigned seconds, bool wholeTime, uint64_t *announced,
@@ -770,6 +772,8 @@ int request(const std::string& start, unsigned seconds, bool wholeTime, uint64_t
 				continue;
 			const std::string name = lower(trim(line.substr(0, colon)));
 			const std::string value = trim(line.substr(colon + 1));
+			if (outgoing.received != nullptr && outgoing.received->size() < 256)
+				outgoing.received->emplace_back(name, value);
 			if (name == "transfer-encoding")
 				chunked = lower(value).find("chunked") != std::string::npos;
 			else if (name == "content-length")
@@ -920,14 +924,18 @@ int get(const std::string& url, std::vector<uint8_t>& out, unsigned seconds, siz
 }
 
 int send(const std::string& method, const std::string& url, const std::vector<std::pair<std::string, std::string>>& headers,
-		const std::string& body, std::vector<uint8_t>& out, unsigned seconds, size_t limit, std::string *why)
+		const std::string& body, std::vector<uint8_t>& out, unsigned seconds, size_t limit, std::string *why,
+		std::vector<std::pair<std::string, std::string>> *received)
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	out.clear();
+	if (received != nullptr)
+		received->clear();
 	Outgoing outgoing;
 	outgoing.method = method;
 	outgoing.headers = headers;
 	outgoing.body = &body;
+	outgoing.received = received;
 	std::string reason;
 	bool tooLarge = false;
 	const int status = request(url, seconds, true, nullptr,

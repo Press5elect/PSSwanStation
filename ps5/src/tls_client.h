@@ -41,10 +41,11 @@ int get(const std::string& url, std::vector<uint8_t>& out, unsigned seconds, siz
 		std::string *why = nullptr);
 // Any request: `method` (POST, PATCH, PUT, DELETE...), headers of the
 // caller's (Content-Length is added), and a body. As get() otherwise; a
-// redirect is followed only for GET, and for a 303 as a GET.
+// redirect is followed only for GET, and for a 303 as a GET. `received`, when
+// given, gets the answers' headers (names in lower case; every hop's, in order).
 int send(const std::string& method, const std::string& url, const std::vector<std::pair<std::string, std::string>>& headers,
 		const std::string& body, std::vector<uint8_t>& out, unsigned seconds, size_t limit = 8u << 20,
-		std::string *why = nullptr);
+		std::string *why = nullptr, std::vector<std::pair<std::string, std::string>> *received = nullptr);
 // One GET written to `path` as it arrives (anything but 200 leaves no file).
 // `progress` is told how far it is (total: the server's Content-Length, else
 // 0) and stops it by answering false. `seconds`: the limit on each wait.

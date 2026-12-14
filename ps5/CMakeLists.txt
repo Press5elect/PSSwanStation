@@ -254,6 +254,7 @@ set(frontend_sources
 	src/swan.cpp
 	src/library.cpp
 	src/cheats.cpp
+	src/gamehacking.cpp
 	src/audio.cpp
 	src/sound.cpp
 	src/vfs.cpp

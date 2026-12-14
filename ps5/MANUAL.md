@@ -332,7 +332,11 @@ It makes nothing across a cut to another scene, starts again after a state is lo
 
 ## Extras
 
-**Cheats and patches.** After the cheat database is fetched (Settings, Network, "Update Cheat Database"), a game's cheats and patches are in its details and in the menu under Cheats and patches, found by the disc's serial number. Cross switches one on or off; Left and Right choose a value where a cheat has one. What is on is kept for that game. A game the database has no codes for gets the libretro database's cheats instead; they may not fit your version. Your own GameShark codes can be typed in: "Add a GameShark code" at the end of the list asks for a name, then the code on a keypad (8 digits, a space and 4 more, a line for each code, a new line begun by itself after twelve digits). It is switched on at once and kept in `cheats/<serial>.cht`; Square on one of your codes edits it, and emptied it is removed. The file's form, for codes written on a computer:
+**Cheats and patches.** After the cheat database is fetched (Settings, Network, "Update Cheat Database"), a game's cheats and patches are in its details and in the menu under Cheats and patches, found by the disc's serial number. Cross switches one on or off; Left and Right choose a value where a cheat has one. What is on is kept for that game. A game the database has no codes for gets the libretro database's cheats instead; they may not fit your version. Your own GameShark codes can be typed in: "Add a GameShark code" at the end of the list asks for a name, then the code on a keypad (8 digits, a space and 4 more, a line for each code, a new line begun by itself after twelve digits). It is switched on at once and kept in `cheats/<serial>.cht`; Square on one of your codes edits it, and emptied it is removed.
+
+**Cheats from GameHacking.org.** "Download cheats for this game", under GameHacking.org at the end of a game's cheats, asks GameHacking.org for the codes of that disc's serial (a few seconds; the line says how it went). The GameShark codes come into the list with the rest, kept in `cheats/<serial>.gamehacking.cht`, each saying where it came from; codes in another form or with a value to fill in are left out, and the line says how many. Nothing is downloaded unless you ask. A game the site has no codes for is not asked again for a week. "Delete GameHacking.org's cheats" takes them away again. The site sometimes checks visitors with Cloudflare; the line then says so, and asking later can help.
+
+The file's form, for codes written on a computer:
 
 ```
 [Infinite Health]

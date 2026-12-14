@@ -5,6 +5,14 @@ change; when a test build confirms something, move it from the first list to the
 
 ## Untested on the console (as of build 27)
 
+From build 31 (not yet in a test build):
+
+- Cheats from GameHacking.org: checked on the PC against a stand-in site only. The site's real PS1
+  pages could not be read from the development container (Cloudflare refuses it), so the page
+  reading follows Crux2's and public scripts' requests (`/system/psx/`, the game page's `codID[]`
+  and `sysID`, `/inc/sub.exportCodes.php` with `format=libretro`); a real download on the console
+  is the first test of that.
+
 Build 28 test 3 was confirmed on the console by the owner on 2026-11-16 ("everything is working as it
 supposed to") and released as build 28: the settings board, GPU on a separate core, folders of your
 choice, the touch pad's halves, covers by serial, and the sandbox left with the title's own elevator
