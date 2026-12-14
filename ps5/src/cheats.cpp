@@ -44,6 +44,7 @@
 #include <miniz.h>
 
 #include "core/cheats.h"
+#include "retroarch_cht.h"
 
 #include <algorithm>
 #include <atomic>
@@ -858,6 +859,78 @@ std::string modsSummary()
 	return modSummaryText.empty() ? std::string("None found") : modSummaryText;
 }
 
+namespace
+{
+// GameHacking.org's RetroArch files of a serial (gamehacking.cpp keeps them as
+// the site wrote them), read into entries (retroarch_cht.h): its GameShark
+// codes through parse(), as any cheat file's, '?' digits as a range to pick
+// from; any other code listed, greyed ("Not supported"), with the code as
+// written. A name another entry of the game has is told apart; an entry the
+// databases already have (same name, same code) is not listed twice.
+void addGameHacking(const std::string& serial, std::vector<Cheat>& codes)
+{
+	const std::vector<Cheat> before = codes;
+	std::set<std::string> names;
+	for (const Cheat& c : codes)
+		names.insert(c.group + "\\" + c.name);
+	unsigned listed = 0, greyed = 0;
+	for (const std::string& path : gameHackingFiles(serial))
+	{
+		std::vector<uint8_t> data;
+		if (!readFile(path, data))
+			continue;
+		const std::string file = path.substr(path.rfind('/') + 1);
+		for (const retroarch::Entry& e : retroarch::read(std::string(data.begin(), data.end())))
+		{
+			std::string name = retroarch::sectionName(e);
+			std::vector<Cheat> one;
+			if (!e.lines.empty())
+			{
+				std::string text = "[" + name + "]\nType = Gameshark\nActivation = EndFrame\nDescription = From GameHacking.org ("
+						+ file + ", entry " + std::to_string(e.index) + ")."
+						+ (e.unknownDigits > 0 ? " Its '?' digits are the value chosen with Left and Right." : "") + "\n";
+				if (e.unknownDigits > 0)
+					text += format("OptionRange = 0:%u\n", e.unknownDigits >= 8 ? 0xFFFFFFFFu : (1u << (4 * e.unknownDigits)) - 1);
+				for (const std::string& line : e.lines)
+					text += line + "\n";
+				parse(text, false, one);
+			}
+			if (one.empty())
+			{
+				Cheat c;
+				c.name = name;
+				c.code = e.code;
+				c.supported = false;
+				c.description = "From GameHacking.org (" + file + ", entry " + std::to_string(e.index)
+						+ "): not GameShark codes this emulator runs (an encrypted code, or another device's). "
+						"As the site wrote it: " + e.code;
+				one.push_back(std::move(c));
+			}
+			Cheat& c = one.front();
+			const bool same = std::any_of(before.begin(), before.end(), [&](const Cheat& b) {
+				return b.name == c.name && b.group == c.group && b.code == c.code;
+			});
+			if (same)
+				continue;
+			if (names.count(c.group + "\\" + c.name) != 0)
+			{
+				std::string unique = c.name + " (GameHacking.org)";
+				for (int n = 2; names.count(c.group + "\\" + unique) != 0; n++)
+					unique = c.name + " (GameHacking.org " + std::to_string(n) + ")";
+				c.name = unique;
+			}
+			names.insert(c.group + "\\" + c.name);
+			listed++;
+			greyed += !c.supported;
+			codes.push_back(std::move(c));
+		}
+	}
+	if (listed > 0)
+		diag::mark("cheats: %s: GameHacking.org: %u entries, %u of them greyed (not GameShark codes)", serial.c_str(), listed,
+				greyed);
+}
+}
+
 void loadFor(const std::string& gameSerial, const std::string& firstDisc)
 {
 	unload();
@@ -886,9 +959,7 @@ void loadFor(const std::string& gameSerial, const std::string& firstDisc)
 	if (codes.empty() && readFromArchive(appDir + "assets/libretro-cheats.zip", loadedSerial + ".cht", text))
 		parse(text, false, codes);
 	// GameHacking.org's, when its player downloaded them (gamehacking.cpp).
-	std::vector<uint8_t> downloaded;
-	if (readFile(gameHackingFile(loadedSerial), downloaded))
-		parse(std::string(downloaded.begin(), downloaded.end()), false, codes);
+	addGameHacking(loadedSerial, codes);
 	// The cheat archive's files end with the game's patches again (under
 	// "PATCHES LISTED BELOW"): an entry both have is kept once, as a patch.
 	entries = patches;

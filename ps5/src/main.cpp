@@ -347,7 +347,9 @@ int main(int argc, char **argv)
 		_exit(ok ? 0 : 1);
 	}
 	// The PC test: one game's GameHacking.org codes asked (of the tests' stand-in),
-	// as the cheats page asks: "<serial>|<title>|<title>...".
+	// as the cheats page asks: "<serial>|<disc's Redump name>|<title>|<title>...";
+	// SWANSTATION_GAMEHACKING_REFRESH=1 as its Update does; the serial "ALL" as
+	// Settings' "Bring GameHacking.org's cheats up to date" does.
 	if (const char *ask = getenv("SWANSTATION_GAMEHACKING_TEST"))
 	{
 		std::vector<std::string> parts;
@@ -366,21 +368,44 @@ int main(int argc, char **argv)
 		}
 		const std::string serial = parts.front();
 		parts.erase(parts.begin());
-		cheats::downloadGameHacking(serial, parts);
+		const std::string discName = parts.empty() ? std::string() : parts.front();
+		if (!parts.empty())
+			parts.erase(parts.begin());
+		const char *refresh = getenv("SWANSTATION_GAMEHACKING_REFRESH");
+		if (serial == "ALL")
+		{
+			std::vector<cheats::GameHackingGame> games;
+			for (const std::string& s : cheats::gameHackingDownloaded())
+				games.push_back({ s, discName, parts });
+			printf("gamehacking: %d downloaded before\n", (int)games.size());
+			cheats::updateAllGameHacking(games);
+		}
+		else
+			cheats::downloadGameHacking(serial, parts, discName, refresh != nullptr && *refresh == '1');
 		while (cheats::gameHackingBusy())
 			usleep(50000);
 		printf("gamehacking: %s\n", cheats::gameHackingStatus().c_str());
 		// And the list as the cheats page loads it: what the file became.
-		cheats::loadFor(gamehacking::normalSerial(serial));
-		int fromSite = 0, runnable = 0;
-		for (const cheats::Cheat& cheat : cheats::list())
-			if (cheat.description.find("gamehacking.org/game/") != std::string::npos)
+		std::vector<std::string> serials = serial == "ALL" ? cheats::gameHackingDownloaded()
+				: std::vector<std::string>{ gamehacking::normalSerial(serial) };
+		for (const std::string& s : serials)
+		{
+			cheats::loadFor(s);
+			int fromSite = 0, runnable = 0, total = 0;
+			for (const cheats::Cheat& cheat : cheats::list())
 			{
+				total++;
+				if (cheat.description.find("From GameHacking.org (") == std::string::npos)
+					continue;
 				fromSite++;
-				runnable += cheat.supported && !cheat.own && !cheat.patch;
-				printf("gamehacking-list: [%s] %s\n", cheat.name.c_str(), cheat.code.c_str());
+				runnable += cheat.supported;
+				printf("gamehacking-list: %s [%s] %s%s%s\n", s.c_str(), cheat.name.c_str(), cheat.code.c_str(),
+						cheat.supported ? "" : " (greyed)",
+						cheat.hasRange ? format(" (range %u-%u)", cheat.rangeLow, cheat.rangeHigh).c_str() : "");
 			}
-		printf("gamehacking-list: %d from the site, %d runnable\n", fromSite, runnable);
+			printf("gamehacking-list: %s: %d from the site, %d runnable, %d entries in all\n", s.c_str(), fromSite, runnable,
+					total);
+		}
 		fflush(stdout);
 		_exit(0);
 	}

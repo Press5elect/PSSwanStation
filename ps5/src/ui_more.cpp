@@ -4143,6 +4143,38 @@ void moreSettings(int kind, std::vector<Item>& items)
 			item.value = cheats::refreshing() ? "Fetching\xe2\x80\xa6" : !httpAvailable() ? "No network" : "";
 			items.push_back(item);
 		}
+		{
+			// The games whose cheats were downloaded from GameHacking.org, asked
+			// again one after another (gamehacking.cpp): only those, never the site's whole list.
+			const std::vector<std::string> downloaded = cheats::gameHackingDownloaded();
+			const bool busy = cheats::gameHackingBusy();
+			Item item = action(icon::Download, "Bring GameHacking.org's cheats up to date", "Asks GameHacking.org again for "
+					"the codes of every game whose cheats were downloaded from it (" + std::to_string(downloaded.size())
+					+ " now, in " + shownRoot() + "cheats), one after another with a pause between requests, and replaces "
+					"each game's file only when its new download is whole. What you switched on stays on. A file you "
+					"changed by hand is kept beside the new one (.edited)."
+					+ (cheats::gameHackingStatus().empty() ? std::string() : "\n\nLast: " + cheats::gameHackingStatus()),
+					[downloaded] {
+						std::vector<cheats::GameHackingGame> games;
+						for (const std::string& serial : downloaded)
+						{
+							cheats::GameHackingGame g;
+							g.serial = serial;
+							g.discName = gamedb::redumpName(serial);
+							gamedb::Info info;
+							if (gamedb::find(serial, info) && !info.name.empty())
+								g.titles.push_back(info.name);
+							if (!g.discName.empty())
+								g.titles.push_back(g.discName);
+							games.push_back(std::move(g));
+						}
+						cheats::updateAllGameHacking(games);
+					},
+					!busy && !downloaded.empty() && httpAvailable());
+			item.value = busy ? "Asking\xe2\x80\xa6" : !httpAvailable() ? "No network" : downloaded.empty() ? "None yet"
+					: std::to_string(downloaded.size()) + (downloaded.size() == 1 ? " game" : " games");
+			items.push_back(item);
+		}
 		break;
 	}
 	case 5:

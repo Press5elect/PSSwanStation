@@ -19,7 +19,7 @@ with cloud saves a copy in your own Google Drive or Dropbox.
 | Cover pictures | GitHub (raw.githubusercontent.com, libretro-thumbnails) and thumbnails.libretro.com: the request names the game's title; when neither has it, GitHub (raw.githubusercontent.com, xlenore/psx-covers): the request names the disc's serial | when a cover is downloaded |
 | ES-DE themes | GitLab (ES-DE's list of themes) and the theme's own repository on GitHub or GitLab | only when "Get themes" is used |
 | The cheat database | GitHub (DuckStation's chtdb release) | when it is downloaded |
-| A game's cheats from GameHacking.org: the game's title (to find it in the site's list), then the game's page and its codes' export, with the cookies the site sets during those requests | gamehacking.org | only when "Download cheats for this game" is used |
+| A game's cheats from GameHacking.org: the game's title (to find it in the site's list), then the game's page and its codes' export (the page's own form: the game's and its codes' ids on the site, the disc's serial as the file's name), with the cookies the site sets during those requests | gamehacking.org | only when "Download cheats for this game" or "Update cheats for this game" is used, or Settings, Network, "Bring GameHacking.org's cheats up to date" (for the games downloaded before) |
 | The update check | the GitHub API, this repository's latest release | when the check runs |
 | Netplay | the other console's address that I type in, directly | only during netplay |
 | Network game folders | the SMB, NFS or FTP server I name in `network.cfg` | when that folder is used, and a little as PSSwanStation starts (a file read to wake a NAS's disks) |

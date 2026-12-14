@@ -609,12 +609,18 @@ own file give a game nothing.
 
 Cheats from GameHacking.org (from Crux2, Crux2 by Press5elect): "Download
 cheats for this game", at the end of a game's cheats, asks GameHacking.org
-for the codes of that disc's serial, only when you choose it. Its GameShark
-codes join the list, kept in cheats/<serial>.gamehacking.cht; codes in another
-form or with a value to fill in are left out, and the line says how many. A
-game the site has none for is not asked again for a week. "Delete
-GameHacking.org's cheats" removes them. When the site's Cloudflare check
-stops the request, the line says so.
+for the codes of that disc, only when you choose it: the release with the
+disc's serial (and its revision), or, when the site lists no serial for the
+game, the one release of its exact title in the disc's region. The site's
+RetroArch file is kept as it is, in cheats/<serial>.gamehacking.cht, and its
+codes join the list; a code with a value to fill in is chosen with Left and
+Right, one this emulator does not run is listed greyed. A game the site has
+none for is not asked again for a week. "Update cheats for this game"
+replaces the file only when the new download is whole (what is switched on
+stays on; a file changed by hand is kept as .edited); Settings, Network,
+"Bring GameHacking.org's cheats up to date" does so for every game downloaded
+before. "Delete GameHacking.org's cheats" removes them. When the site's
+Cloudflare check stops the request, the line says so.
 
 Your own codes: cheats/<serial>.cht in the same format, for example
 

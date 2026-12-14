@@ -4,13 +4,22 @@ PSSwanStation - what changed
 Build 31 (not yet released)
   Added
   - Cheats from GameHacking.org, from Crux2 (Crux2 by Press5elect): "Download
-    cheats for this game" at the end of a game's cheats asks the site for
-    the disc's serial and keeps its GameShark codes in
-    cheats/<serial>.gamehacking.cht, each saying where it came from; codes
-    in another form are left out and counted. Only on the player's word; a
-    game the site has nothing for is not asked again for a week; a
-    Cloudflare check is said plainly. "Delete GameHacking.org's cheats"
-    removes them.
+    cheats for this game" at the end of a game's cheats finds the disc's
+    release in the site's PlayStation list (its serial, then its revision;
+    its exact title only where the list names no serial), sends the game
+    page's own export form with the format it offers for RetroArch, and
+    keeps the site's file as it is, in cheats/<serial>.gamehacking.cht. Its
+    codes are listed with the rest: values to fill in chosen with Left and
+    Right, codes this emulator does not run listed greyed. Only on the
+    player's word; a game the site has nothing for is not asked again for a
+    week; a Cloudflare check is said plainly. "Update cheats for this game"
+    and Settings, Network, "Bring GameHacking.org's cheats up to date"
+    replace a file only when the new download is whole (a file changed by
+    hand is kept as .edited). "Delete GameHacking.org's cheats" removes them.
+  - tools/make-libretro-cheats.py: --gamehacking adds downloaded
+    GameHacking.org files to the libretro database's zip (not in a
+    release), --fetch-gamehacking downloads them for serials named; the zip
+    is the same for the same files (fixed dates).
 
 Build 30
   Added

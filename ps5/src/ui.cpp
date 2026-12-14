@@ -3414,29 +3414,34 @@ void cheatItems(std::vector<Item>& items, bool running)
 		const std::string serial = cheats::serial();
 		items.push_back(header("GAMEHACKING.ORG"));
 		const bool busy = cheats::gameHackingBusy();
-		Item download = action(icon::Download, "Download cheats for this game", "Asks GameHacking.org for the codes "
-				"of " + serial + ": its PlayStation list searched by the game's title, the entry of this very serial, and "
-				"its codes exported. The GameShark codes this emulator runs are kept in " + shownRoot() + "cheats/"
-				+ serial + ".gamehacking.cht and listed with the others, each switched on as you choose; encrypted "
-				"codes and codes with a value to fill in are left out. A few seconds go by between its pages. A game "
-				"it has nothing for is not asked again for a week."
+		const bool have = !cheats::gameHackingFiles(serial).empty();
+		const std::string source = cheats::gameHackingSource(serial);
+		const auto ask = [serial](bool refresh) {
+			std::vector<std::string> titles;
+			if (host::running() && host::game().serial == serial && !host::game().title.empty())
+				titles.push_back(host::game().title);
+			gamedb::Info info;
+			if (gamedb::find(serial, info) && !info.name.empty())
+				titles.push_back(info.name);
+			const std::string redump = gamedb::redumpName(serial);
+			if (!redump.empty())
+				titles.push_back(redump);
+			cheats::downloadGameHacking(serial, titles, redump, refresh);
+		};
+		Item download = action(icon::Download, have ? "Update cheats for this game" : "Download cheats for this game",
+				std::string(have ? "Asks GameHacking.org again" : "Asks GameHacking.org") + " for the codes of " + serial
+				+ ": its PlayStation list searched by the game's title, the release of this very serial (and revision), "
+				"and its codes exported as the site writes them for RetroArch. The file is kept as it is, in "
+				+ shownRoot() + "cheats/" + serial + ".gamehacking.cht, and its codes are listed with the others, each "
+				"switched on as you choose; codes this emulator does not run (encrypted ones) are listed greyed. "
+				+ (have ? "The file is replaced only when the new download is whole; what you switched on stays on."
+						: "A few seconds go by between its pages. A game it has nothing for is not asked again for a week.")
+				+ (source.empty() ? std::string() : "\n\n" + source)
 				+ (cheats::gameHackingStatus().empty() ? std::string() : "\n\nLast: " + cheats::gameHackingStatus()),
-				[serial] {
-					std::vector<std::string> titles;
-					if (host::running() && host::game().serial == serial && !host::game().title.empty())
-						titles.push_back(host::game().title);
-					gamedb::Info info;
-					if (gamedb::find(serial, info) && !info.name.empty())
-						titles.push_back(info.name);
-					const std::string redump = gamedb::redumpName(serial);
-					if (!redump.empty())
-						titles.push_back(redump);
-					cheats::downloadGameHacking(serial, titles);
-				},
-				!busy && httpAvailable());
+				[ask, have] { ask(have); }, !busy && httpAvailable());
 		download.value = busy ? "Asking\xe2\x80\xa6" : !httpAvailable() ? "No network" : "";
 		items.push_back(std::move(download));
-		if (fileExists(cheats::gameHackingFile(serial)))
+		if (have)
 			items.push_back(action(icon::Trash, "Delete GameHacking.org's cheats", "Deletes " + shownRoot() + "cheats/"
 					+ serial + ".gamehacking.cht: its codes go from the list. They can be downloaded again.",
 					[serial] {

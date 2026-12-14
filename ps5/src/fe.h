@@ -1205,13 +1205,31 @@ std::string refreshStatus();
 // <cheats folder>/<serial>.gamehacking.cht, read beside the database's. On a
 // thread; each step is said (gameHackingStatus, and a notice). A game the site
 // has nothing for is not asked again for a week.
-void downloadGameHacking(const std::string& serial, const std::vector<std::string>& titles);
+// `discName` is the disc's Redump name ("Title (USA) (Rev 1)"): its revision
+// picks between releases of one serial. `refresh` asks again even when the
+// site had nothing this week (Update).
+void downloadGameHacking(const std::string& serial, const std::vector<std::string>& titles, const std::string& discName,
+		bool refresh = false);
+// Every game downloaded before, asked again one after another (at most 200, the
+// same pause between requests): what the cheats folder's *.gamehacking.cht name.
+struct GameHackingGame
+{
+	std::string serial, discName;
+	std::vector<std::string> titles;
+};
+void updateAllGameHacking(const std::vector<GameHackingGame>& games);
+std::vector<std::string> gameHackingDownloaded();
 bool gameHackingBusy();
 std::string gameHackingStatus();
+// <cheats folder>/<serial>.gamehacking.cht: the site's RetroArch file as it
+// wrote it; gameHackingFiles has a second release's too, when there is one.
 std::string gameHackingFile(const std::string& serial);
+std::vector<std::string> gameHackingFiles(const std::string& serial);
+// Where the download came from (data/cache/gamehacking/<serial>.source), or empty.
+std::string gameHackingSource(const std::string& serial);
 // Counts the downloads saved: the interface loads the list again when it changes.
 unsigned gameHackingSaved();
-// Deletes that file, and the week's "nothing there" with it.
+// Deletes those files, their source note and the week's "nothing there".
 bool removeGameHacking(const std::string& serial);
 }
 

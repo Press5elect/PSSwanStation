@@ -7,11 +7,20 @@ change; when a test build confirms something, move it from the first list to the
 
 From build 31 (not yet in a test build):
 
-- Cheats from GameHacking.org: checked on the PC against a stand-in site only. The site's real PS1
-  pages could not be read from the development container (Cloudflare refuses it), so the page
-  reading follows Crux2's and public scripts' requests (`/system/psx/`, the game page's `codID[]`
-  and `sysID`, `/inc/sub.exportCodes.php` with `format=libretro`); a real download on the console
-  is the first test of that.
+- Cheats from GameHacking.org: checked on the PC against a stand-in site only. Build 31 test 1's
+  download did not work on the console (the owner, 2026-12-14; its line and log lines were not
+  seen). The site refuses the development container (Cloudflare: "Sorry, you have been blocked")
+  and the Wayback Machine's copies could not be fetched either, so the real PS1 pages were not
+  seen. What is known from evidence: the system is `psx` (ManicEMU's GameHacking.org page, and the
+  Wayback Machine lists /system/psx, 2026-11-11); the list and the export form are as browsers
+  save them for other systems (mq1/TinyWiiBackupManager's saved list pages; EmuWiz's saved game
+  pages: #exportCodes, format and filename selects, hidden sysID, gamID, download; codID[]
+  checkboxes); the page's script joins the codes' ids with commas and adds the codMods values
+  (ManicEMU's copy of it). Not known: the PS1 sysID and the exact RetroArch format value; the
+  title reads both from the page and says what the page offers when it has no RetroArch format.
+  The boot log's `cheats: gamehacking.org:` lines of a download on the console say which step
+  fails.
+- `tools/make-libretro-cheats.py --fetch-gamehacking` was run against the stand-in only.
 
 Build 28 test 3 was confirmed on the console by the owner on 2026-11-16 ("everything is working as it
 supposed to") and released as build 28: the settings board, GPU on a separate core, folders of your
@@ -228,6 +237,15 @@ a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
   code. The largest of these.
 
 ## Decisions on record
+
+- **GameHacking.org's codes are not in a release's libretro-cheats.zip** (2026-12-14, waiting for
+  the owner): `make-libretro-cheats.py --gamehacking` can add them, but the site gives no licence to
+  pass its codes on, as chtdb's are not carried; `build.sh` does not pass it. A player downloads a
+  game's codes on the console instead.
+- **The title's own HTTPS client, not libcurl, for GameHacking.org** (2026-12-14): Crux2 uses curl
+  with OpenSSL, which it builds for the console; PSSwanStation has neither, and its mbedTLS
+  client (cloud saves, RetroAchievements, the update check) does what Crux2's download needs:
+  redirects, cookies, timeouts, a size limit.
 
 - **PS5SX2 is named only where its code is** (the owner's decision, 2026-12-13): the USB pad
   decoder copied from it (`ps5/third_party/ps5sx2-usbpad`, swordpdf, GPL-3.0-or-later) and

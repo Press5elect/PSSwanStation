@@ -376,6 +376,8 @@
 	"Controls PSSwanStation from a browser on a phone or computer on the same network.", -2 },
 { "Fetch the newest cheat database", Network, "Remote", "Update Cheat Database",
 	"Downloads the newest release of the chtdb cheat database.", -2 },
+{ "Bring GameHacking.org's cheats up to date", Network, "Remote", "Update GameHacking.org Cheats",
+	"Downloads again the GameHacking.org cheats of every game they were downloaded for, one game after another.", -2 },
 { "Check for updates", Network, "Updates", "Check For Updates",
 	"Checks for a newer build at startup and shows it in the header. Nothing is downloaded until Update is "
 	"chosen.", 1 },

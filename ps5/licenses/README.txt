@@ -35,8 +35,8 @@ The PS5 frontend (ps5/)      GPL-3.0-or-later GPL-3.0.txt,             Copyright
   (src/notify.cpp,                                                     the trophy-style notification and its relay
   notify-relay.elf)                                                    payload (ps5/notify-relay)
   GameHacking.org cheats     GPL-3.0-or-later GPL-3.0.txt              Crux2's (Crux2 by Press5elect): reading the
-  (src/gamehacking.h,                                                  site's pages and its RetroArch export into
-  src/gamehacking.cpp)                                                 GameShark codes
+  (src/gamehacking.h,                                                  site's pages and asking its export; the
+  src/gamehacking.cpp)                                                 RetroArch file read by src/retroarch_cht.h
 Mesa RADV (Vulkan driver)    MIT and others   Mesa-license.rst         the PS5 Mesa port (Mesa 27.0-devel),
                                                                        with Crux2's patches (Crux2 by Press5elect);
                                                                        two from PS5CEMU-HAR, GPL-3.0 (GPL-3.0.txt)
