@@ -185,6 +185,18 @@ After build 28 (not in a test build yet):
   there. Carrying them means a new message layout (both consoles on the new build) and a test
   of two consoles; found in the build 30 bug hunt, not changed without that test.
 
+## To do
+
+- **Texture packs made for newer DuckStation releases, named `texupload-*.png`** (asked for on
+  GitHub, 2026-12-15, by a player who offers to test on a PS5 and send logs; their pack is a
+  well-known HD pack that works on DuckStation for Android). The title reads two kinds today
+  (MANUAL.md, Texture packs): `block-<4|8|15>-<hash>.png` and `vram-write-<number>.png`; `texupload-`
+  names are not read. Not looked into yet: what the name's fields are, how the picture is matched to
+  an upload, what else such packs carry (a configuration file, aliases, mipmaps), and whether the
+  Vulkan renderer's upload path can match it. Learn the format only from the packs' own files and
+  public documentation by their makers, never from DuckStation's code (the owner's rule); if it
+  cannot be learned so, say so and stop. Needs the player's pack for a console test.
+
 ## Ideas not taken up yet
 
 Offered to the owner and not asked for, or found in OGBox and not ported:
