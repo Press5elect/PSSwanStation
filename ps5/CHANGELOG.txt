@@ -25,6 +25,13 @@ Build 31
     release), --fetch-gamehacking downloads them for serials named; the zip
     is the same for the same files (fixed dates); one serial's two
     releases' entries of the same name are told apart.
+  Changed
+  - The game database and the libretro cheats are made from the libretro
+    database of 13 December 2026: six more discs, the details of four
+    corrected, and one game's cheat file with a new code.
+  - PRIVACY.md, README.txt and the manual say what is sent to
+    GameHacking.org and when (only on a download or an update).
+  - The repository's README is rewritten (by Press5elect).
 
 Build 30
   Added

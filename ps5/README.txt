@@ -617,7 +617,7 @@ codes join the list; a code with a value to fill in is chosen with Left and
 Right, one this emulator does not run is listed greyed. A game the site has
 none for is not asked again for a week. "Update cheats for this game"
 replaces the file only when the new download is whole (what is switched on
-stays on; a file changed by hand is kept as .edited); Settings, Network,
+stays on; a file changed by hand is kept as .edited, .edited.2 ...); Settings, Network,
 "Bring GameHacking.org's cheats up to date" does so for every game downloaded
 before. "Delete GameHacking.org's cheats" removes them. When the site's
 Cloudflare check stops the request, the line says so.
