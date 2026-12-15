@@ -1,7 +1,7 @@
 PSSwanStation - what changed
 ============================
 
-Build 32 (not yet released)
+Build 32
   Fixed
   - GameHacking.org: a cheats file changed by hand twice lost the first
     change at the second update (both were kept as .edited); each is now
