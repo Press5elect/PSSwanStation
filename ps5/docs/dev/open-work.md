@@ -5,16 +5,14 @@ change; when a test build confirms something, move it from the first list to the
 
 ## Untested on the console (as of build 27)
 
-Build 32 test 1 was confirmed on the console by the owner on 2026-12-15 ("Test passed") and released
-as build 32: the GameHacking.org fixes (a second hand change kept as `.edited.2`, a failed save
-leaving the changed file in place, the week's "nothing" with its reason, a game brought up to date
-from Settings loaded again). Not reported one by one. `make-libretro-cheats.py --gamehacking` with
-one serial's two files was run on the PC only.
-
-Build 31 test 2 was confirmed on the console by the owner on 2026-12-15 ("cheats are working") and
-released as build 31: GameHacking.org's cheats download and work. Not reported one by one: Update,
-"Bring GameHacking.org's cheats up to date", Delete, and a game the site has nothing for.
-`tools/make-libretro-cheats.py --fetch-gamehacking` was run against the PC's stand-in site only.
+Build 31's test builds were confirmed on the console by the owner on 2026-12-15: test 2 ("cheats
+are working": GameHacking.org's cheats download and work), then the test build of the bug hunt's
+fixes, numbered build32-test1 though build 31 was not yet out ("Test passed": a second hand change
+kept as `.edited.2`, a failed save leaving the changed file in place, the week's "nothing" with its
+reason, a game brought up to date from Settings loaded again). Released as build 31. Not reported
+one by one: Update, "Bring GameHacking.org's cheats up to date", Delete. `make-libretro-cheats.py
+--fetch-gamehacking` was run against the PC's stand-in site only, and `--gamehacking` with one
+serial's two files on the PC only.
 
 Build 28 test 3 was confirmed on the console by the owner on 2026-11-16 ("everything is working as it
 supposed to") and released as build 28: the settings board, GPU on a separate core, folders of your
