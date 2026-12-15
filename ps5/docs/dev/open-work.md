@@ -5,22 +5,10 @@ change; when a test build confirms something, move it from the first list to the
 
 ## Untested on the console (as of build 27)
 
-From build 31 (not yet in a test build):
-
-- Cheats from GameHacking.org: checked on the PC against a stand-in site only. Build 31 test 1's
-  download did not work on the console (the owner, 2026-12-14; its line and log lines were not
-  seen). The site refuses the development container (Cloudflare: "Sorry, you have been blocked")
-  and the Wayback Machine's copies could not be fetched either, so the real PS1 pages were not
-  seen. What is known from evidence: the system is `psx` (ManicEMU's GameHacking.org page, and the
-  Wayback Machine lists /system/psx, 2026-11-11); the list and the export form are as browsers
-  save them for other systems (mq1/TinyWiiBackupManager's saved list pages; EmuWiz's saved game
-  pages: #exportCodes, format and filename selects, hidden sysID, gamID, download; codID[]
-  checkboxes); the page's script joins the codes' ids with commas and adds the codMods values
-  (ManicEMU's copy of it). Not known: the PS1 sysID and the exact RetroArch format value; the
-  title reads both from the page and says what the page offers when it has no RetroArch format.
-  The boot log's `cheats: gamehacking.org:` lines of a download on the console say which step
-  fails.
-- `tools/make-libretro-cheats.py --fetch-gamehacking` was run against the stand-in only.
+Build 31 test 2 was confirmed on the console by the owner on 2026-12-15 ("cheats are working") and
+released as build 31: GameHacking.org's cheats download and work. Not reported one by one: Update,
+"Bring GameHacking.org's cheats up to date", Delete, and a game the site has nothing for.
+`tools/make-libretro-cheats.py --fetch-gamehacking` was run against the PC's stand-in site only.
 
 Build 28 test 3 was confirmed on the console by the owner on 2026-11-16 ("everything is working as it
 supposed to") and released as build 28: the settings board, GPU on a separate core, folders of your

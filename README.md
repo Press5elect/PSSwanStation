@@ -11,13 +11,13 @@ PSSwanStation brings **SwanStation** — the libretro fork of DuckStation — to
 
 | | |
 |---|---|
-| Latest release checked | **Build 30 — 13 December 2026** |
+| Latest release checked | **Build 31 — 15 December 2026** |
 | PS5 title ID | `PPSA99248` |
 | Development branch | `ps5-port` |
 | Platform | Jailbroken / homebrew-enabled PlayStation 5 |
 | Graphics API | Vulkan (RADV) |
 
-> **Status:** PSSwanStation is a work in progress. The Build 30 test build passed the author's console test, but individual features introduced in that build are not all verified on hardware. The release notes identify the items that still need console testing.
+> **Status:** PSSwanStation is a work in progress. The Build 31 test build passed the author's console test, but individual features introduced in recent builds are not all verified on hardware. The release notes identify the items that still need console testing.
 
 ---
 
@@ -45,7 +45,7 @@ PSSwanStation is more than a command-line port of an emulator core. The PS5 buil
 - Game libraries from the console's storage, M.2 storage, USB drives and network shares.
 - Network game access over SMB, NFS and FTP; USB optical-disc-drive support is also available.
 - Save states, memory-card backups, rewind, input recording and netplay.
-- RetroAchievements, downloadable covers and an in-app updater.
+- RetroAchievements, downloadable covers, cheats (including downloads from GameHacking.org) and an in-app updater.
 - Texture packs, imported shader presets and supported EmulationStation Desktop Edition (ES-DE) themes and media.
 
 Feature availability can depend on the game, display, connected hardware and settings. Consult the [manual](ps5/MANUAL.md) and the [release notes](ps5/releases/) for the exact behaviour and testing status of individual features.

@@ -1,7 +1,7 @@
 PSSwanStation - what changed
 ============================
 
-Build 31 (not yet released)
+Build 31
   Added
   - Cheats from GameHacking.org, from Crux2 (Crux2 by Press5elect): "Download
     cheats for this game" at the end of a game's cheats finds the disc's
