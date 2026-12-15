@@ -5,6 +5,13 @@ change; when a test build confirms something, move it from the first list to the
 
 ## Untested on the console (as of build 27)
 
+From build 32 (not yet in a test build), checked on the PC only (ps5/tests/gamehacking):
+
+- GameHacking.org: a second hand change kept as `.edited.2`; a download that cannot be saved leaves
+  the changed file in place; the week's "nothing" says its reason; a game brought up to date from
+  Settings is loaded again when its cheats are next shown.
+- `make-libretro-cheats.py --gamehacking`: one serial's two files with an entry of the same name.
+
 Build 31 test 2 was confirmed on the console by the owner on 2026-12-15 ("cheats are working") and
 released as build 31: GameHacking.org's cheats download and work. Not reported one by one: Update,
 "Bring GameHacking.org's cheats up to date", Delete, and a game the site has nothing for.

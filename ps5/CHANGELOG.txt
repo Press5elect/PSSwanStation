@@ -1,6 +1,20 @@
 PSSwanStation - what changed
 ============================
 
+Build 32 (not yet released)
+  Fixed
+  - GameHacking.org: a cheats file changed by hand twice lost the first
+    change at the second update (both were kept as .edited); each is now
+    kept (.edited, .edited.2 ...), and a download that cannot be saved
+    leaves the changed file where it was instead of moving it aside.
+  - GameHacking.org: a game asked again within the week says why it had
+    nothing then (no codes, or no release that is this disc's).
+  - GameHacking.org: a game brought up to date from Settings while it runs
+    is listed with its new codes when its cheats are next shown.
+  - tools/make-libretro-cheats.py --gamehacking: two releases' files of one
+    serial with entries of the same name are told apart, not written twice
+    under one name.
+
 Build 31
   Added
   - Cheats from GameHacking.org, from Crux2 (Crux2 by Press5elect): "Download

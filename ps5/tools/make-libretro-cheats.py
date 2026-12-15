@@ -242,6 +242,9 @@ def gamehacking_sections(directory, notes_dir, existing):
     left out (not GameShark codes) and already there."""
     added = left = twice = 0
     per_serial = {}
+    # The names a serial's file has, across its downloads (.gamehacking.cht and
+    # .gamehacking.2.cht): no two sections of one file named the same.
+    used = {}
     if not os.path.isdir(directory):
         raise SystemExit(f"make-libretro-cheats.py: {directory}: no such folder")
     for name in sorted(os.listdir(directory)):
@@ -256,7 +259,7 @@ def gamehacking_sections(directory, notes_dir, existing):
             continue
         page = notes_pages(notes_dir, serial).get(name, "")
         have = existing.get(serial, {})
-        names = set(have)
+        names = used.setdefault(serial, set(have))
         for index, desc, code in read_retroarch(text):
             lines, unknown = gameshark_lines(code)
             if lines is None:

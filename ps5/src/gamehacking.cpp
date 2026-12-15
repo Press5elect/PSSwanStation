@@ -214,7 +214,13 @@ Fetched fetch(const std::string& serial, const std::vector<std::string>& titles,
 	struct stat st;
 	if (!refresh && stat(nothingFile(serial).c_str(), &st) == 0 && time(nullptr) - st.st_mtime < NothingKeptSeconds)
 	{
-		f.text = "GameHacking.org had no codes for " + serial + " when it was asked this week.";
+		// (With the reason it gave then: no codes, or no release that is this disc's.)
+		std::vector<uint8_t> then;
+		std::string why = readFile(nothingFile(serial), then) ? std::string(then.begin(), then.end()) : std::string();
+		if (why.size() > 300)
+			why.resize(300);
+		f.text = "GameHacking.org had no codes for " + serial + " when it was asked this week"
+				+ (why.empty() ? std::string(".") : " (" + why + ")");
 		return f;
 	}
 	const auto blockedText = [](const Answer& a) {
@@ -341,19 +347,6 @@ Fetched fetch(const std::string& serial, const std::vector<std::string>& titles,
 		return f.text = why, f;
 	}
 
-	// A file changed by hand since its download is kept, renamed.
-	const std::vector<std::string> noted = notedFingerprints(serial);
-	std::string kept;
-	for (unsigned n = 0; n < gamehacking::MostPages; n++)
-	{
-		const std::string path = fileOf(serial, n);
-		const std::string now = fingerprintOf(path);
-		if (now.empty() || std::find(noted.begin(), noted.end(), now) != noted.end())
-			continue;
-		if (rename(path.c_str(), (path + ".edited").c_str()) == 0)
-			kept += (kept.empty() ? "" : ", ") + path.substr(path.rfind('/') + 1) + ".edited";
-	}
-
 	// Every file written beside its place, then renamed into it.
 	makeDir(folders::folder(folders::Cheats));
 	makeDir(cacheDir());
@@ -371,6 +364,32 @@ Fetched fetch(const std::string& serial, const std::vector<std::string>& titles,
 			unlink(t.c_str());
 		return f.text = "GameHacking.org's codes could not be saved in " + folders::folder(folders::Cheats) + ".", f;
 	}
+
+	// A file changed by hand since its download is kept, renamed (only now
+	// that the new one is written: a download that could not be saved leaves
+	// it in place), under a name no earlier kept change has.
+	const std::vector<std::string> noted = notedFingerprints(serial);
+	std::string kept;
+	for (unsigned n = 0; n < gamehacking::MostPages; n++)
+	{
+		const std::string path = fileOf(serial, n);
+		const std::string now = fingerprintOf(path);
+		if (now.empty() || std::find(noted.begin(), noted.end(), now) != noted.end())
+			continue;
+		std::string keep = path + ".edited";
+		for (unsigned k = 2; fileExists(keep) && k < 1000; k++)
+			keep = path + ".edited." + std::to_string(k);
+		if (fileExists(keep) || rename(path.c_str(), keep.c_str()) != 0)
+		{
+			// (Never overwritten unseen: nothing replaced at all.)
+			for (const std::string& t : temps)
+				unlink(t.c_str());
+			return f.text = "GameHacking.org's codes were not saved: your changed " + path.substr(path.rfind('/') + 1)
+					+ " could not be kept aside.", f;
+		}
+		kept += (kept.empty() ? "" : ", ") + keep.substr(keep.rfind('/') + 1);
+	}
+
 	char when[32] = "";
 	const time_t now = time(nullptr);
 	struct tm utc;
@@ -378,10 +397,18 @@ Fetched fetch(const std::string& serial, const std::vector<std::string>& titles,
 		strftime(when, sizeof(when), "%Y-%m-%d %H:%M UTC", &utc);
 	std::string note = "From GameHacking.org, " + std::string(when) + ", for " + serial
 			+ (discName.empty() ? std::string() : " (" + discName + ")") + ", matched by " + found.how + ".\n";
+	unsigned placed = 0;
 	for (unsigned n = 0; n < got.size(); n++)
 	{
 		const std::string path = fileOf(serial, n);
-		rename(temps[n].c_str(), path.c_str());
+		// (A file not put in its place is not noted as the download's.)
+		if (rename(temps[n].c_str(), path.c_str()) != 0)
+		{
+			unlink(temps[n].c_str());
+			diag::mark("cheats: gamehacking.org: %s could not be put in place", path.c_str());
+			continue;
+		}
+		placed++;
 		const gamehacking::Row& r = got[n].row;
 		std::string serials;
 		for (const std::string& s : r.serials)
@@ -397,6 +424,8 @@ Fetched fetch(const std::string& serial, const std::vector<std::string>& titles,
 		f.cheats += got[n].cheats;
 		f.runnable += got[n].runnable;
 	}
+	if (placed == 0)
+		return f.text = "GameHacking.org's codes could not be saved in " + folders::folder(folders::Cheats) + ".", f;
 	// A second release's file from an earlier download that this one has not.
 	for (unsigned n = (unsigned)got.size(); n < gamehacking::MostPages; n++)
 		unlink(fileOf(serial, n).c_str());

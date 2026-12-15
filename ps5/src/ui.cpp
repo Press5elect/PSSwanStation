@@ -3267,7 +3267,9 @@ void cheatItems(std::vector<Item>& items, bool running)
 {
 	// GameHacking.org's codes just saved: the list is loaded again, here on
 	// the interface's thread, before it is read.
-	static unsigned seenDownloads = cheats::gameHackingSaved();
+	// (From none: a game brought up to date from Settings before this page was
+	// first shown is loaded again too.)
+	static unsigned seenDownloads = 0;
 	if (seenDownloads != cheats::gameHackingSaved())
 	{
 		seenDownloads = cheats::gameHackingSaved();

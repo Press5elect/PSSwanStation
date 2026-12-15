@@ -123,6 +123,7 @@ file "12 remembered for a week" $cache/SLUS-01003.none 'has no codes'
 : > asked.log
 out=$(ask $base "SLUS-01003|Empty Game (USA)|Empty Game")
 expect "12 not asked again within the week" "$out" "when it was asked this week"
+expect "  with the reason it was given then" "$out" "page for SLUS-01003 has no codes"
 if [[ -s asked.log ]]; then echo "FAIL  12 the site was asked again"; failures=$((failures + 1)); else echo "ok    12 the site not asked again"; fi
 out=$(ask $base "SLUS-01003|Empty Game (USA)|Empty Game" 1)
 file "12 Update asks again" asked.log '^GET /system/psx/Empty Game '
@@ -155,6 +156,23 @@ out=$(ask $base "SLUS-00594|Test Game (USA)|Test Game" 1)
 expect "10 a changed download kept beside the new one" "$out" "Your changed file was kept as SLUS-00594.gamehacking.cht.edited"
 file "10 with the change" $saved.edited 'cheat9_desc = "Mine"'
 refuse "  the new file is the site's" "$(cat $saved)" 'Mine'
+# Changed again: the first kept change is not overwritten by the second.
+echo 'cheat9_desc = "Mine again"' >> $saved
+out=$(ask $base "SLUS-00594|Test Game (USA)|Test Game" 1)
+expect "10 a second change kept beside the first" "$out" "Your changed file was kept as SLUS-00594.gamehacking.cht.edited.2"
+file "  the first change still there" $saved.edited 'cheat9_desc = "Mine"$'
+file "  the second change kept" $saved.edited.2 'Mine again'
+rm -f $saved.edited.2
+# A change kept only once the new download is saved: a download that cannot
+# be saved (here a folder where its temporary file goes) leaves the changed
+# file in place.
+echo 'cheat9_desc = "Mine, unsaved"' >> $saved
+mkdir $saved.tmp
+out=$(ask $base "SLUS-00594|Test Game (USA)|Test Game" 1)
+rmdir $saved.tmp
+expect "  a download that cannot be saved: said" "$out" "could not be saved"
+file "  the changed file left in place" $saved 'Mine, unsaved'
+absent "  and not renamed" $saved.edited.2
 
 # Every downloaded game brought up to date, one after another.
 : > asked.log
@@ -215,6 +233,13 @@ expect "15 a serial only GameHacking.org has" "$(grep '^with.zip SLES-00123.cht'
 expect "15 a value to fill in kept as a range" "$(grep '^with.zip SLUS-00594.cht' zip.txt)" "OptionRange = 0:255"
 expect "15 what was not added said, not dropped silently" "$(cat with.txt)" "not GameShark codes: [0-9]+"
 expect "15 the other serials' files as before" "$(grep '^with.zip SLES-02000.cht' zip.txt)" "Lib Code"
+# Two releases' files of one serial with an entry of the same name: told apart.
+mkdir two
+printf 'cheats = 1\ncheat0_desc = "Same Name"\ncheat0_code = "800A0000+0001"\n' > two/SLES-03000.gamehacking.cht
+printf 'cheats = 1\ncheat0_desc = "Same Name"\ncheat0_code = "800B0000+0002"\n' > two/SLES-03000.gamehacking.2.cht
+python3 "$tools/make-libretro-cheats.py" db two.zip --gamehacking two > /dev/null 2>&1 || true
+names=$(python3 -c 'import sys, zipfile; print(zipfile.ZipFile(sys.argv[1]).read("SLES-03000.cht").decode())' two.zip 2>&1 | grep '^\[')
+expect "15 one serial's two files: no two entries of one name" "$names" "^\\[Same Name \\(GameHacking.org\\)\\]$"
 # The script's own download, as the title's: one serial named, then --update.
 fetchpy() {
     SSL_CERT_FILE="$work/ca.pem" NO_PROXY=localhost no_proxy=localhost SWANSTATION_GAMEHACKING_BASE=$base \
