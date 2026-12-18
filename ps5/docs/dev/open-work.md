@@ -242,6 +242,12 @@ a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
 
 ## Decisions on record
 
+- **Nothing taken from goosestation-builder (codeberg.org/hueponik)** (2026-12-18, the owner asked
+  what could be used): its front page says it fetches a pinned DuckStation tarball, patches it
+  (`goosify.sh`) and builds a libretro core, and that the result is CC-BY-NC-ND-4.0 (no
+  derivatives, no redistribution). DuckStation's code and anything made from it are not read here
+  (the owner's rule), and that licence could not be combined with this title's GPL-3.0 anyway; only
+  its front page was read, none of its files.
 - **GameHacking.org's codes are not in a release's libretro-cheats.zip** (2026-12-14, waiting for
   the owner): `make-libretro-cheats.py --gamehacking` can add them, but the site gives no licence to
   pass its codes on, as chtdb's are not carried; `build.sh` does not pass it. A player downloads a
