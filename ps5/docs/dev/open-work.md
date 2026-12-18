@@ -251,6 +251,12 @@ a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
 
 ## Decisions on record
 
+- **Nothing taken from hpsx64 (sourceforge.net/projects/hpsx64)** (2026-12-18, the owner asked):
+  a PlayStation emulator of its own (GPL-3.0, Windows, x64), but in its newest source (v0510) the
+  GPU, MDEC, SPU, CD-ROM, timer, DMA, SIO and bus files explain their behaviour by DuckStation's,
+  some quoting DuckStation's source. Taking those parts would be deriving from DuckStation's code
+  (the owner's rule): only the lines naming DuckStation were looked at, to find that out, and the
+  downloaded copy was deleted. Its project pages describe no feature to take as an idea.
 - **Nothing taken from goosestation-builder (codeberg.org/hueponik)** (2026-12-18, the owner asked
   what could be used, then to read it): it fetches a pinned DuckStation tarball, patches it
   (`goosify.sh`) and builds a libretro core whose licence it gives as CC-BY-NC-ND-4.0 (no
