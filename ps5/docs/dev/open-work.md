@@ -201,6 +201,15 @@ After build 28 (not in a test build yet):
 
 Offered to the owner and not asked for, or found in OGBox and not ported:
 
+- Loading screens skipped (the idea of goosestation-builder's "skip engine", from its README only;
+  2026-12-18): per game (by serial), a start and an end condition on the game's memory, written as
+  rcheevos conditions, and a frame cap; between them the game runs at full speed with no picture
+  and no sound, every frame still emulated, so loads end sooner and nothing is faked. Its rules are
+  learned by a "trainer" while playing (the player marks loading and play). Not looked into: how
+  much time it saves on the PS5, which already runs fast forward. Would be ours from the idea: the
+  title has rcheevos (its condition reader) and fast forward; none of its code, rules or format
+  copied without a licence that allows it.
+
 - libsmb2 `3284118` (82 commits after our `161b89e`; found 2026-12-13) refuses
   SMB authentication without a system random source, and none of its sources is chosen by
   `ps5/smb/config.h`: taking it needs a source of ours (`smb2_set_random_provider()` or the
@@ -243,11 +252,15 @@ a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
 ## Decisions on record
 
 - **Nothing taken from goosestation-builder (codeberg.org/hueponik)** (2026-12-18, the owner asked
-  what could be used): its front page says it fetches a pinned DuckStation tarball, patches it
-  (`goosify.sh`) and builds a libretro core, and that the result is CC-BY-NC-ND-4.0 (no
-  derivatives, no redistribution). DuckStation's code and anything made from it are not read here
-  (the owner's rule), and that licence could not be combined with this title's GPL-3.0 anyway; only
-  its front page was read, none of its files.
+  what could be used, then to read it): it fetches a pinned DuckStation tarball, patches it
+  (`goosify.sh`) and builds a libretro core whose licence it gives as CC-BY-NC-ND-4.0 (no
+  derivatives, no redistribution). Read: its README, SKIP_TRAINER.md, Makefile, Dockerfiles,
+  dependency scripts, its two RetroArch patches and its Switch shader-compiler scripts. Not read:
+  `goosify.sh` and `UPSTREAM_COMMIT` (DuckStation's code: the owner's rule). Its own files are
+  build scripts for Linux, Windows, macOS, Android and the Switch around RetroArch, nothing a PS5
+  title built with our SDK uses, and their licence is GPL-2.0 with no "or later" stated, which
+  could not be copied into a GPL-3.0 title anyway. One idea is listed under "Ideas not taken up
+  yet" (its skip engine), to be made our own way if wanted.
 - **GameHacking.org's codes are not in a release's libretro-cheats.zip** (2026-12-14, waiting for
   the owner): `make-libretro-cheats.py --gamehacking` can add them, but the site gives no licence to
   pass its codes on, as chtdb's are not carried; `build.sh` does not pass it. A player downloads a
