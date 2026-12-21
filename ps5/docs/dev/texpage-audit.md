@@ -2,7 +2,7 @@
 
 Phase 1 of the owner's request "DuckStation Texpage Texture Replacement Support". Nothing in the
 code has been changed for it yet. Read: PSSwanStation's own sources only. Not read: any DuckStation
-code or documentation (the owner's rule).
+code or documentation (the owner's rule), save the one public description the owner allowed (below).
 
 ## What the request names, and what is here
 
@@ -78,6 +78,26 @@ suggest, and see whether they equal names in the pack. Candidates:
 
 A candidate that gives the pack's names for many different pages is the definition. Then Phase 2
 follows. If none does, the work stops and is recorded; no hash is assumed.
+
+### What the format's public description adds (read 2026-12-21, with the owner's leave)
+
+The owner supplied a saved copy of the public page that introduced this replacement scheme, and
+allowed it to be read. Only its prose description of the file names and options was used; no code
+was read or copied, and the copy was deleted. It says:
+- The upload form is `texupload-P4-<texture hash>-<palette hash>-<W>x<H>-<X>-<Y>-<W>x<H>-P<a>-<b>`.
+  The first size is the original CPU upload (VRAM write), the offset is into that upload, and the
+  texture hash is of the upload's data (the indices).
+- `texpage-` names come from a per-game "dump texture pages" mode: whole 256x256 texel pages instead
+  of uploads. So in a `texpage-` name the source is the page (P4: 64x256 halfwords, P8: 128x256),
+  which is what this pack's names show.
+- The palette hash covers only the named range `P<a>-<b>`. A "reduce palette range" option derives
+  that range from the smallest and largest index the texture uses.
+- Direct (16-bit) textures have no palette fields. Replacements may be PNG, JPEG or WebP.
+- A per-game `config.yaml` holds the options; aliases are described there but marked not implemented.
+
+It does not name the hash function. The finder already tries the page as hashed bytes (W read as
+halfwords) and palette ranges, with XXH3-64, XXH64 and both halves of XXH3-128, so it needs no
+change; the console run still decides which, if any, matches.
 
 ## Plan, once the hashes are known
 
