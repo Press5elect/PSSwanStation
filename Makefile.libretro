@@ -373,6 +373,7 @@ SOURCES_CXX += \
    $(CORE_SRC_DIR)/interrupt_controller.cpp \
    $(CORE_SRC_DIR)/libcrypt_game_codes.cpp \
    $(CORE_SRC_DIR)/mdec.cpp \
+   $(CORE_SRC_DIR)/mdec_deblock.cpp \
    $(CORE_SRC_DIR)/memory_card.cpp \
    $(CORE_SRC_DIR)/memory_card_image.cpp \
    $(CORE_SRC_DIR)/multitap.cpp \
