@@ -275,6 +275,9 @@ void TextureReplacements::Reload()
 
   if (g_settings.texture_replacements.AnyReplacementsEnabled())
     FindTextures(GetSourceDirectory());
+  else if (!m_game_id.empty())
+    Log_InfoPrintf("Texture replacement off (texture blocks and VRAM write replacements); '%s' not read",
+                   GetSourceDirectory().c_str());
   if (!m_texpage_names.empty())
     Log_InfoPrintf("Texpage hash finder: %zu texpage- names in the pack (nothing is replaced by them)",
                    m_texpage_names.size());
@@ -372,6 +375,7 @@ void TextureReplacements::FindTextures(const std::string& dir)
 {
   FileSystem::FindResultsArray files;
   FileSystem::FindFiles(dir.c_str(), "*", FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_RECURSIVE, &files);
+  size_t texpage_names_unused = 0;
 
   for (FILESYSTEM_FIND_DATA& fd : files)
   {
@@ -381,10 +385,14 @@ void TextureReplacements::FindTextures(const std::string& dir)
       title = title ? title + 1 : fd.FileName.c_str();
       // texpage-...: its name kept for the hash finder (HasTexpageNames).
       TexpageName texpage;
-      if (g_settings.texture_replacements.enable_texture_blocks && ParseTexpageName(title, &texpage) &&
+      if (ParseTexpageName(title, &texpage) &&
           fd.FileName.find(FS_OSPATH_SEPARATOR_STR "dump" FS_OSPATH_SEPARATOR_STR) == std::string::npos)
       {
-        m_texpage_names.push_back(texpage);
+        // Counted either way, so the log can say the setting is what keeps the finder off.
+        if (g_settings.texture_replacements.enable_texture_blocks)
+          m_texpage_names.push_back(texpage);
+        else
+          texpage_names_unused++;
         continue;
       }
       unsigned bits = 0;
@@ -424,8 +432,16 @@ void TextureReplacements::FindTextures(const std::string& dir)
     }
   }
 
-  Log_InfoPrintf("Found %zu replacement VRAM writes and %zu texture blocks for '%s'", m_vram_write_replacements.size(),
-                 m_texture_block_replacements.size(), m_game_id.c_str());
+  Log_InfoPrintf("Found %zu replacement VRAM writes and %zu texture blocks for '%s' in '%s'%s (texture blocks %s, VRAM "
+                 "write replacements %s)",
+                 m_vram_write_replacements.size(), m_texture_block_replacements.size(), m_game_id.c_str(), dir.c_str(),
+                 path_is_directory(dir.c_str()) ? "" : ", a folder that is not there",
+                 g_settings.texture_replacements.enable_texture_blocks ? "on" : "off",
+                 g_settings.texture_replacements.enable_vram_write_replacements ? "on" : "off");
+  if (texpage_names_unused > 0)
+    Log_WarningPrintf("Texpage hash finder: %zu texpage- names in the pack, not looked for while texture blocks "
+                      "(\"HD Texture Packs\") are off",
+                      texpage_names_unused);
 }
 
 const TextureReplacementTexture* TextureReplacements::LoadTexture(const std::string& filename)

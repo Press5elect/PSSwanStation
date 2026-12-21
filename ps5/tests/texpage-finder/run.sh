@@ -95,5 +95,25 @@ check "the palette range 4-9 by XXH64" "$(has "palette (4 bits) hash $range64 is
 check "the decoy's hashes not reported" "$( ! grep -q "0123456789ABCDEF\|FEDCBA9876543210" "$log" && echo 1 || echo 0)"
 check "a summary counted them" "$(has "texture hashes and .* palette hashes found so far")"
 check "nothing loaded for the names" "$( ! grep -qi "texpage-P4.*\(load\|replac\)ed" "$log" && echo 1 || echo 0)"
+check "the pack's folder and the settings named" "$(has "texture blocks for '$serial' in '.*/textures/$serial' (texture blocks on")"
+
+# With HD Texture Packs off (VRAM write replacements on) the finder stays
+# off, and the log says why.
+printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "false"\nswanstation_TextureReplacements_EnableVRAMWriteReplacements = "true"\n' \
+    > "$root/data/options.cfg"
+rm -f "$log"
+SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=300 \
+    SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-off.log" 2>&1 || true
+check "off: the names counted and the setting named" "$(has "3 texpage- names in the pack, not looked for while texture blocks")"
+check "off: the finder not on" "$( ! grep -q "Texpage hash finder on" "$log" && echo 1 || echo 0)"
+
+# Both off: the folder is not read, and the log says so.
+printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "false"\n' \
+    > "$root/data/options.cfg"
+rm -f "$log"
+SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=300 \
+    SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-none.log" 2>&1 || true
+check "all off: said, the folder named" "$(has "Texture replacement off (texture blocks and VRAM write replacements); '.*/textures/$serial' not read")"
+
 [[ $fail == 0 ]] && echo "texpage-finder: passed"
 exit $fail
