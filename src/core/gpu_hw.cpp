@@ -966,7 +966,7 @@ void GPU_HW::LoadVertices()
           max_v = std::max(max_v, tv);
         }
         uint32_t replacement, replacement_slots;
-        if (LookupTextureBlocks(min_u, max_u, min_v, max_v, &replacement, &replacement_slots))
+        if (LookupTextureBlocks(min_u, max_u, min_v, max_v, true, &replacement, &replacement_slots))
         {
           for (uint32_t i = 0; i < num_vertices; i++)
           {
@@ -1155,7 +1155,8 @@ void GPU_HW::LoadVertices()
           const uint16_t t16 = static_cast<uint16_t>(tex_top << 4), b16 = static_cast<uint16_t>(tex_bottom << 4);
           uint32_t replacement = 0, replacement_slots = 0;
           if (m_texture_blocks_active && rc.texture_enable)
-            LookupTextureBlocks(tex_left, tex_right - 1, tex_top, tex_bottom - 1, &replacement, &replacement_slots);
+            LookupTextureBlocks(tex_left, tex_right - 1, tex_top, tex_bottom - 1, false, &replacement,
+                                &replacement_slots);
           AddNewVertex(quad_start_x, quad_start_y, depth, 1.0f, color, texpage, l16, t16, uv_limits);
           AddNewVertex(quad_end_x, quad_start_y, depth, 1.0f, color, texpage, r16, t16, uv_limits);
           AddNewVertex(quad_start_x, quad_end_y, depth, 1.0f, color, texpage, l16, b16, uv_limits);

@@ -151,10 +151,12 @@ def texpage_data():
     return page, clut
 
 
-def texpage_program(colour):
+def texpage_program(colour, polygon=False):
     """A texture for the texpage hash finder's test: the page and the palette
     of texpage_data() uploaded by the CPU, then a 128 x 128 rectangle drawn
-    from them, again and again."""
+    from them, again and again (with polygon, also a 64 x 64 four-point
+    polygon at 200, 32 from texture coordinates 0, 0 to 64, 64: its last
+    texels 63, 63)."""
     code = []
 
     def li(reg, value):
@@ -195,6 +197,12 @@ def texpage_program(colour):
     again = len(code)
     gp0_words((0xE100040A,								# page 640, 0; 4 bits
                0x64808080, 0x00200020, 0x78000000, 0x00800080))	# 128 x 128 at 32, 32, palette at 0, 480
+    if polygon:
+        gp0_words((0x2C808080,							# four points, textured
+                   0x002000C8, 0x78000000,				# 200, 32; palette at 0, 480; 0, 0
+                   0x00200108, 0x000A0040,				# 264, 32; page 640, 0, 4 bits; 64, 0
+                   0x006000C8, 0x00004000,				# 200, 96; 0, 64
+                   0x00600108, 0x00004040))				# 264, 96; 64, 64
     li(T3, 200000)										# a while
     code.append(0x24000000 | T3 << 21 | T3 << 16 | 0xFFFF)
     code.append(0x14000000 | T3 << 21 | 0xFFFE)
@@ -294,10 +302,12 @@ def main():
     parser.add_argument("--texpage", metavar="DIR",
                         help="a 4-bit texture uploaded and drawn from (the texpage hash finder's test); its page and "
                              "palette are written to DIR as page.bin and clut.bin")
+    parser.add_argument("--texpage-polygon", action="store_true",
+                        help="with --texpage: a 64 x 64 polygon drawn from the texture as well")
     args = parser.parse_args()
     exe = None
     if args.texpage:
-        exe = texpage_program(int(args.colour, 16))
+        exe = texpage_program(int(args.colour, 16), args.texpage_polygon)
         page, clut = texpage_data()
         with open(os.path.join(args.texpage, "page.bin"), "wb") as f:
             f.write(struct.pack("<%dH" % len(page), *page))

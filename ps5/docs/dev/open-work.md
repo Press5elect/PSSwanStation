@@ -242,7 +242,8 @@ After build 28 (not in a test build yet):
   Blocks are looked for after, as before; the atlas's slots are given out by one allocator for
   both. The finder is on only with "Write Out Texture Blocks" now. `ps5/tests/texpage-pictures`
   checks it on the test disc (shown and the right way round, with a 1030-pixel picture; not with
-  the setting off, another palette, a rectangle read beyond, a broken picture). Not done: shapes
+  the setting off, another palette, a rectangle read beyond, a broken picture; why not, in the
+  log; a polygon to the rectangle's far edges shown). Not done: shapes
   reading across two named rectangles (kept as the game's), 15-bit (direct) pictures, `texupload-`
   names, a pack's config.yaml. First console run (build32-test5, the issue's game and whole pack,
 the menu): "Texpage picture shown" for the 4-bit 32x32 name (page 960,256, palette 256,480); the
@@ -252,6 +253,22 @@ yet seen: what the pictures look like on the screen (the owner's eyes), any batt
 picture. Three stalls of 1.4-3.6 s came after changing the texture filter (to JINC2, JINC2
 BinAlpha, xBR); the textured shaders' SPIR-V changed in this build, so their pipelines were made
 anew at first use; not yet checked whether a second run stalls.
+The owner's report on test5: the menu portraits did not look as on the PC, and in a battle not
+everything was replaced. From its log: no battle palette hashed to any of the pack's 129 palette
+hashes; the portraits' texels and palette matched in the finder, but why they were not shown the
+log could not say. And the finder had run with "Write Out Texture Blocks" off (126k uploads
+hashed) — a bug: it started with the names alone; the test that should have caught it ran 300
+frames, before the test disc draws. Fixed: the finder starts only with Write Out on, and the
+test runs 920 frames and checks the page was drawn. Now a name whose texels a shape reads but
+that is not shown says why, once a name and reason ("Texpage picture not shown": another palette
+(its hash), texels read beyond the rectangle (which), a texture window, texels or palette drawn by
+the GPU). A polygon's far coordinates count as within the rectangle (a polygon does not read the
+texels at its far edges; a sprite's last texels are given as such): a 64 x 64 polygon from 0,0 to
+64,64 is shown the 64 x 64 rectangle's picture (test disc, `--texpage-polygon`; with the old rule
+it was not). Not yet known whether that is why the portraits were not shown: the next console log
+says. Capture files carry the generation (`g<N>-page-...`), so turning the option off and on in a
+game no longer overwrites them; a battle's pages and palettes can be captured that way and
+checked against the pack's names off the console.
 
 ## Ideas not taken up yet
 

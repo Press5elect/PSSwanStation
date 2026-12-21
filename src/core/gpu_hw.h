@@ -634,14 +634,17 @@ protected:
   // The pack's pictures for a primitive reading texels [min_u, max_u] x
   // [min_v, max_v] of the current page; false when there are none (it reads
   // more than 2 x 2 blocks, a texture window, a block drawn by the GPU...).
+  // A polygon gives its vertices' coordinates (whose far edges it does not
+  // read, so a texpage- rectangle ending there counts), a sprite its texels.
   // May flush the batch (a slot reused), and leaves room for the primitive.
-  bool LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, uint32_t* replacement,
-                           uint32_t* replacement_slots);
+  bool LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
+                           uint32_t* replacement, uint32_t* replacement_slots);
   // PSSwanStation: texpage-*.png pictures (gpu_hw_texture_pages.cpp), looked for first by
   // LookupTextureBlocks: a primitive reading only texels within one named rectangle whose
   // texels and palette entries hash to a name's.
-  bool LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, uint32_t* replacement,
-                     uint32_t* replacement_slots);
+  // With a texture window it shows nothing, and only says why in the log.
+  bool LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
+                     bool texture_window, uint32_t* replacement, uint32_t* replacement_slots);
 
   // PSSwanStation: the texpage hash finder (gpu_hw_texpage_finder.cpp), on
   // while the game's texture folder has texpage-*.png names. It replaces

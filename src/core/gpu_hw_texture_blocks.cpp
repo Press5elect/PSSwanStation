@@ -295,7 +295,7 @@ void GPU_HW::TextureBlocksReadBack(const Common::Rectangle<uint32_t>& rect)
   TouchTiles(s, rect.left, rect.top, right - rect.left, bottom - rect.top, 1, true);
 }
 
-bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v,
+bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
                                  uint32_t* replacement, uint32_t* replacement_slots)
 {
   if (!m_texture_blocks_active)
@@ -303,12 +303,13 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
   if (m_texpage_finder)
     TexpageFinderDraw();
   const GPUTextureWindow& window = m_draw_mode.texture_window;
-  if (window.and_x != 0xFF || window.and_y != 0xFF || window.or_x != 0 || window.or_y != 0)
-    return false;
+  const bool texture_window = window.and_x != 0xFF || window.and_y != 0xFF || window.or_x != 0 || window.or_y != 0;
   // A texpage- picture first; then blocks, when there is a pack of them (or they are written out).
   if (g_texture_replacements.HasTexpageNames() &&
-      LookupTexpage(min_u, max_u, min_v, max_v, replacement, replacement_slots))
+      LookupTexpage(min_u, max_u, min_v, max_v, polygon, texture_window, replacement, replacement_slots))
     return true;
+  if (texture_window)
+    return false;
   if (!g_texture_replacements.HasTextureBlocks() && !g_texture_replacements.DumpingTextureBlocks())
     return false;
 

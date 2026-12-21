@@ -16,8 +16,9 @@ Build 32 (not yet released)
     How their names' hashes are made is published nowhere; it was learned on
     the console with a hash finder (both are XXH3-64: of the named rectangle
     of the texture page, and of the named palette entries). A shape the game
-    draws from within one named rectangle, whose texels and palette match a
-    name, shows its picture; anything else is drawn as before, and packs of
+    draws from within one named rectangle (a polygon up to its far edges,
+    which it does not read), whose texels and palette match a name, shows
+    its picture; anything else is drawn as before, and packs of
     texture blocks and of whole uploads work as they did. Not yet checked in
     a game on the console.
   - The hash finder stays, as a diagnosis: with "Write Out Texture Blocks"
@@ -25,7 +26,11 @@ Build 32 (not yet released)
     textures give ("Texpage hash finder" lines), and the pages and palettes
     it looked at, raw, to dump/texpage-finder/ in the game's texture folder.
     The boot log names the folder a game's pack was looked for in and the
-    settings that apply, and the first texpage- picture shown.
+    settings that apply, each texpage- picture shown, and why a shape whose
+    texture matches a name keeps the game's own (another palette, texels
+    outside the rectangle, a texture window, texture drawn by the game).
+    The finder's files start with g<number>, so turning it off and on in a
+    game does not overwrite them.
   Fixed
   - The button that closes the menu over a game (Cross on Resume, Circle,
     OPTIONS, or Cross on a save state to load) reached the game for one of

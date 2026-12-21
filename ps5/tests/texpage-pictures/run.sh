@@ -13,7 +13,12 @@
 #     is 1030 x 1030: made smaller, to 1028, and in 4 x 4 slots of the atlas);
 #   2 with them off, it is not;
 #   3 a name whose palette hash is not the palette's is not shown;
-#   4 a name whose rectangle the sprite reads beyond (64 x 64) is not shown;
+#   4 a name whose rectangle the sprite reads beyond (64 x 64, and 127 x 127:
+#     a sprite reads its last texels, unlike a polygon its far edges) is not
+#     shown;
+#   3 and 4 say why in the log ("Texpage picture not shown");
+#   6 a polygon drawn from coordinates 0,0 to 64,64 (on a second disc) is
+#     shown the 64 x 64 rectangle's picture: it does not read its far edges.
 #   5 a picture that cannot be read is not shown, and the game goes on.
 # Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
 #
@@ -50,16 +55,22 @@ serial=SLES-01208
 games="$work/games"
 mkdir -p "$games"
 python3 "$ps5/tools/make-test-disc.py" "$games/Page Test (Europe).cue" --serial $serial --texpage "$work" >/dev/null
+mkdir -p "$work/polygon"
+python3 "$ps5/tools/make-test-disc.py" "$work/polygon/Page Test (Europe).cue" --serial $serial --texpage "$work/polygon" \
+    --texpage-polygon >/dev/null
 # The sprite's rectangle: 128 x 128 texels at 0,0 of the 4-bit page, 32 halfwords a row.
 python3 - "$work" <<'PY'
 import sys
 w = sys.argv[1]
 page = open(f"{w}/page.bin", "rb").read()
 open(f"{w}/rect.bin", "wb").write(b"".join(page[row * 128:row * 128 + 64] for row in range(128)))
+# 127 x 127: ceil(127 * 4 / 16) = 32 halfwords a row, 127 rows
+open(f"{w}/rect127.bin", "wb").write(b"".join(page[row * 128:row * 128 + 64] for row in range(127)))
 open(f"{w}/rect64.bin", "wb").write(b"".join(page[row * 128:row * 128 + 32] for row in range(64)))
 PY
 rect=$("$work/hash" "$work/rect.bin")
 rect64=$("$work/hash" "$work/rect64.bin")
+rect127=$("$work/hash" "$work/rect127.bin")
 clut=$("$work/hash" "$work/clut.bin")
 python3 - "$work/picture.png" <<'PY'
 import sys
@@ -70,6 +81,8 @@ img.save(sys.argv[1])
 PY
 
 # run NAME ENABLE [FILE...]: the game with these pack files; the screen in NAME.png
+# (the disc in $disc_dir)
+disc_dir=$games
 run()
 {
     local name=$1 enable=$2 root="$work/root-$1"
@@ -82,7 +95,7 @@ run()
         "$enable" > "$root/data/options.cfg"
     printf '900 shot %s\n' "$name" > "$root/script.txt"
     SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_SCRIPT="$root/script.txt" \
-        SWANSTATION_FRAMES=920 SWANSTATION_SIZE=1280x720 SWANSTATION_GAME="$games/Page Test (Europe).cue" \
+        SWANSTATION_FRAMES=920 SWANSTATION_SIZE=1280x720 SWANSTATION_GAME="$disc_dir/Page Test (Europe).cue" \
         timeout 300 "$build/swanstation" > "$root/run.log" 2>&1 || true
     [[ -f $root/$name.png ]] || { echo "texpage-pictures: $name took no picture"; tail -20 "$root/psswanstation-boot.log"; exit 1; }
 }
@@ -125,10 +138,25 @@ check "off: nothing in the log" "$(shown "$rect" off | sed 's/1/0/;t;s/0/1/')"
 run palette true "texpage-P4-$rect-0123456789ABCDEF-64x256-0-0-128x128-P0-15.png"
 read -r g m _ < <(colours palette)
 check "another palette: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && echo 1 || echo 0)"
+check "another palette: said why" "$(grep -q "Texpage picture not shown: texpage-P4-$rect-0123456789ABCDEF-.*: the palette at 0,480 is another (its hash $clut)" "$work/root-palette/psswanstation-boot.log" && echo 1 || echo 0)"
 
 run small true "texpage-P4-$rect64-$clut-64x256-0-0-64x64-P0-15.png"
 read -r g m _ < <(colours small)
 check "a rectangle the sprite reads beyond: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && echo 1 || echo 0)"
+check "a rectangle the sprite reads beyond: said why" "$(grep -q "Texpage picture not shown: texpage-P4-$rect64-$clut-.*: the shape reads texels 0-127 x 0-127, beyond the rectangle" "$work/root-small/psswanstation-boot.log" && echo 1 || echo 0)"
+
+run edge true "texpage-P4-$rect127-$clut-64x256-0-0-127x127-P0-15.png"
+read -r g m _ < <(colours edge)
+check "a sprite's last texels past the rectangle: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && echo 1 || echo 0)"
+check "a sprite's last texels past the rectangle: said why" "$(grep -q "Texpage picture not shown: texpage-P4-$rect127-.*beyond the rectangle" "$work/root-edge/psswanstation-boot.log" && echo 1 || echo 0)"
+
+disc_dir="$work/polygon"
+run polygon true "texpage-P4-$rect64-$clut-64x256-0-0-64x64-P0-15.png"
+disc_dir=$games
+read -r g m _ < <(colours polygon)
+check "a polygon to its rectangle's far edges: shown (log)" "$(shown "$rect64-$clut" polygon)"
+check "a polygon to its rectangle's far edges: on the screen" "$([[ $g -gt 500 && $m -gt 500 ]] && echo 1 || echo 0)"
+check "a polygon to its rectangle's far edges: the sprite beyond it said why" "$(grep -q "Texpage picture not shown: texpage-P4-$rect64-$clut-.*: the shape reads texels 0-127 x 0-127, beyond the rectangle" "$work/root-polygon/psswanstation-boot.log" && echo 1 || echo 0)"
 
 run broken true "$good"
 printf 'not a picture' > "$work/root-broken/textures/$serial/$good"

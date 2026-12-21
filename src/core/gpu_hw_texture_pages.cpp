@@ -12,11 +12,16 @@
 // both little-endian, as the CPU wrote them.
 //
 // A primitive drawn with a 4- or 8-bit texture, no texture window, and
-// texture coordinates all within one named rectangle of its page, whose
+// texture coordinates all within one named rectangle of its page (for a
+// polygon, its far edges counted as within: a polygon does not read the
+// texels at its far coordinates), whose
 // texels and palette (neither drawn by the GPU) give a name's two hashes,
 // shows that name's picture: its texels sample the picture where they lie in
 // the rectangle. Every other primitive is drawn as before (texture blocks
-// next, then the console's texels).
+// next, then the console's texels). A name whose texels a shape reads but
+// that is not shown for it says why in the log, once a name and reason
+// ("Texpage picture not shown": another palette, texels beyond the rectangle,
+// a texture window, or texels or palette drawn by the GPU).
 //
 // The picture goes into the texture blocks' atlas (gpu_hw_texture_blocks.cpp),
 // in as many 256 x 256 slots as it needs (at most 4 x 4: a picture larger than
@@ -84,8 +89,8 @@ uint64_t HashRect(const std::vector<uint16_t>& vram, uint32_t x, uint32_t y, uin
 }
 } // namespace
 
-bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, uint32_t* replacement,
-                           uint32_t* replacement_slots)
+bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
+                           bool texture_window, uint32_t* replacement, uint32_t* replacement_slots)
 {
   const uint32_t mode = static_cast<uint32_t>(m_draw_mode.mode_reg.texture_mode.GetValue()) & 3u;
   if (mode > 1 || max_u < min_u || max_v < min_v || max_u > 255 || max_v > 255)
@@ -123,10 +128,17 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
   int found = -1;
   for (const TextureBlockState::TexpageRect& r : s.texpage_rects[mode])
   {
-    if (min_u < r.u || max_u >= r.u + r.width || min_v < r.v || max_v >= r.v + r.height)
+    // A shape reading any texel of the rectangle: its hashes are taken (they are kept), so that
+    // a name it matches but is not shown for can say why.
+    if (max_u < r.u || min_u >= r.u + r.width || max_v < r.v || min_v >= r.v + r.height)
       continue;
     if (page_y + r.v + r.height > VRAM_HEIGHT)
       continue;
+    // Within it. A polygon's far coordinates are edges it does not read: a rectangle ending there
+    // counts (a sprite gives its last texels).
+    const uint32_t edge = polygon ? 1 : 0;
+    const bool within =
+      min_u >= r.u && max_u < r.u + r.width + edge && min_v >= r.v && max_v < r.v + r.height + edge;
 
     // The rectangle's texels: hashed again when a tile under them changed.
     const uint32_t x = page_x + r.u * bits / 16, y = page_y + r.v;
@@ -140,10 +152,8 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     {
       texels.epoch = std::max(s.epoch, 1u);
       texels.valid = !Drawn(s, x, y, width, r.height);
-      texels.hash = texels.valid ? HashRect(s.vram, x, y, width, r.height) : 0;
+      texels.hash = HashRect(s.vram, x, y, width, r.height);
     }
-    if (!texels.valid)
-      continue;
 
     for (const uint32_t i : r.names)
     {
@@ -160,12 +170,46 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       {
         palette.epoch = std::max(s.epoch, 1u);
         palette.valid = !Drawn(s, first, clut_y, count, 1);
-        palette.hash = palette.valid ? HashRect(s.vram, first, clut_y, count, 1) : 0;
+        palette.hash = HashRect(s.vram, first, clut_y, count, 1);
       }
-      if (palette.valid && palette.hash == n.palette_hash)
+
+      // Its texels are the name's: shown, or why not.
+      int reason = -1;
+      char why[160];
+      if (palette.hash != n.palette_hash)
+      {
+        reason = 0;
+        std::snprintf(why, sizeof(why), "the palette at %u,%u is another (its hash %016" PRIX64 ")", clut_x, clut_y,
+                      palette.hash);
+      }
+      else if (!within)
+      {
+        reason = 1;
+        std::snprintf(why, sizeof(why), "the shape reads texels %u-%u x %u-%u, beyond the rectangle", min_u, max_u,
+                      min_v, max_v);
+      }
+      else if (texture_window)
+      {
+        reason = 2;
+        std::snprintf(why, sizeof(why), "drawn with a texture window");
+      }
+      else if (!texels.valid || !palette.valid)
+      {
+        reason = 3;
+        std::snprintf(why, sizeof(why), "its %s drawn by the GPU", !texels.valid ? "texels were" : "palette was");
+      }
+      if (reason < 0)
       {
         found = static_cast<int>(i);
         break;
+      }
+      if (s.texpage_why_not.insert((uint64_t(i) << 8) | static_cast<uint32_t>(reason)).second &&
+          s.texpage_why_not.size() <= 200)
+      {
+        Log_InfoPrintf("Texpage picture not shown: texpage-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page "
+                       "%u,%u): %s",
+                       n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width, n.rect_height,
+                       page_x, page_y, why);
       }
     }
     if (found >= 0)

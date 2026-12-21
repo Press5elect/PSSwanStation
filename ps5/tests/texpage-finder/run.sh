@@ -116,9 +116,9 @@ SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=600 \
     SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-capture.log" 2>&1 || true
 cap="$root/textures/$serial/dump/texpage-finder"
 check "capture: said once" "$([[ $(grep -c "written raw to dump/texpage-finder" "$log") == 1 ]] && echo 1 || echo 0)"
-check "capture: the page as uploaded" "$(for f in "$cap"/page-4-640-0-*.bin; do cmp -s <(head -c 32768 "$f") "$work/page.bin" && echo 1 && break; done | grep -q 1 && echo 1 || echo 0)"
-check "capture: the palette as uploaded" "$(for f in "$cap"/clut-4-0-480-*.bin; do cmp -s "$f" "$work/clut.bin" && echo 1 && break; done | grep -q 1 && echo 1 || echo 0)"
-check "capture: listed in index.txt" "$(grep -q "^page-4-640-0-1.bin 64x256 halfwords, drawn with the palette at 0,480" "$cap/index.txt" && grep -q "^clut-4-0-480-[0-9]*.bin 16 entries" "$cap/index.txt" && echo 1 || echo 0)"
+check "capture: the page as uploaded" "$(for f in "$cap"/g*-page-4-640-0-*.bin; do cmp -s <(head -c 32768 "$f") "$work/page.bin" && echo 1 && break; done | grep -q 1 && echo 1 || echo 0)"
+check "capture: the palette as uploaded" "$(for f in "$cap"/g*-clut-4-0-480-*.bin; do cmp -s "$f" "$work/clut.bin" && echo 1 && break; done | grep -q 1 && echo 1 || echo 0)"
+check "capture: listed in index.txt" "$(grep -q "^g[0-9]*-page-4-640-0-1.bin 64x256 halfwords, drawn with the palette at 0,480" "$cap/index.txt" && grep -q "^g[0-9]*-clut-4-0-480-[0-9]*.bin 16 entries" "$cap/index.txt" && echo 1 || echo 0)"
 check "capture: counted at the end" "$(has "Texpage hash finder, at the end: .* [1-9][0-9]* pages and [1-9][0-9]* palettes captured")"
 rm -rf "$root/textures/$serial/dump"
 
@@ -126,8 +126,11 @@ rm -rf "$root/textures/$serial/dump"
 printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "true"\n' \
     > "$root/data/options.cfg"
 rm -f "$log"
-SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=300 \
+# (Long enough for the disc to draw the page, ~300 frames in, so that the
+# finder had something to look at: a name it matches says why it is not shown.)
+SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=920 \
     SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-quiet.log" 2>&1 || true
+check "not writing out: the page was drawn" "$(has "Texpage picture not shown: texpage-P4-.*: the palette at 0,480 is another")"
 check "not writing out: the finder not on" "$( ! grep -q "Texpage hash finder on" "$log" && echo 1 || echo 0)"
 check "not writing out: nothing captured" "$([[ ! -e "$root/textures/$serial/dump/texpage-finder" ]] && echo 1 || echo 0)"
 

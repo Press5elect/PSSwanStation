@@ -98,7 +98,7 @@ bool GPU_HW::TexpageFinderWanted() const
 
 void GPU_HW::UpdateTexpageFinder()
 {
-  if (!g_texture_replacements.HasTexpageNames() || !m_texture_blocks_active)
+  if (!TexpageFinderWanted() || !m_texture_blocks_active)
   {
     m_texpage_finder.reset();
     return;
@@ -282,7 +282,8 @@ void GPU_HW::TexpageFinderDraw()
         if (f.captured_pages < MAX_CAPTURED_PAGES)
         {
           char file[64], line[96];
-          std::snprintf(file, sizeof(file), "page-%u-%u-%u-%u.bin", bits, page_x, page_y, f.captured_pages + 1);
+          std::snprintf(file, sizeof(file), "g%u-page-%u-%u-%u-%u.bin", f.generation, bits, page_x, page_y,
+                        f.captured_pages + 1);
           std::snprintf(line, sizeof(line), "%ux%u halfwords, drawn with the palette at %u,%u", page_width,
                         static_cast<uint32_t>(rect.size() / page_width), clut_x, clut_y);
           if (g_texture_replacements.WriteTexpageFinderCapture(file, rect.data(), rect.size() * sizeof(uint16_t), line))
@@ -365,7 +366,8 @@ void GPU_HW::TexpageFinderDraw()
   if (f.captured_palettes < MAX_CAPTURED_PALETTES)
   {
     char file[64], line[64];
-    std::snprintf(file, sizeof(file), "clut-%u-%u-%u-%u.bin", bits, clut_x, clut_y, f.captured_palettes + 1);
+    std::snprintf(file, sizeof(file), "g%u-clut-%u-%u-%u-%u.bin", f.generation, bits, clut_x, clut_y,
+                  f.captured_palettes + 1);
     std::snprintf(line, sizeof(line), "%u entries", entries);
     if (g_texture_replacements.WriteTexpageFinderCapture(file, palette.data(), palette.size() * sizeof(uint16_t), line))
       f.captured_palettes++;

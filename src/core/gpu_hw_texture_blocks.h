@@ -74,5 +74,6 @@ struct GPU_HW::TextureBlockState
   // The names whose pictures were shown (each said once in the log, the first 100), and a count
   // said when the game stops.
   std::unordered_set<uint32_t> texpage_shown;
+  std::unordered_set<uint64_t> texpage_why_not; // (name << 8) | reason, said once
   ~TextureBlockState();
 };
