@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <dirent.h>
+#include <mutex>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -180,7 +181,15 @@ int migrate(const std::string& from, const std::string& to)
 	return copied;
 }
 
-std::string chosenFolder(const std::string& appDir)
+namespace
+{
+// chosenFolder()'s answer, read once per title folder: the settings page asks
+// for it on every frame it shows. setChosenFolder() keeps it up to date.
+std::mutex chosenMutex;
+std::string chosenFor, chosenCached;
+bool chosenRead;
+
+std::string readChosen(const std::string& appDir)
 {
 	std::vector<uint8_t> bytes;
 	if (!readFile(appDir + "files-folder.txt", bytes))
@@ -198,12 +207,34 @@ std::string chosenFolder(const std::string& appDir)
 	return folder;
 }
 
+void rememberChosen(const std::string& appDir, const std::string& folder)
+{
+	std::lock_guard<std::mutex> lock(chosenMutex);
+	chosenFor = appDir;
+	chosenCached = folder;
+	chosenRead = true;
+}
+}
+
+std::string chosenFolder(const std::string& appDir)
+{
+	{
+		std::lock_guard<std::mutex> lock(chosenMutex);
+		if (chosenRead && chosenFor == appDir)
+			return chosenCached;
+	}
+	const std::string folder = readChosen(appDir);
+	rememberChosen(appDir, folder);
+	return folder;
+}
+
 bool setChosenFolder(const std::string& appDir, const std::string& folderGiven, std::string& why)
 {
 	const std::string file = appDir + "files-folder.txt";
 	if (folderGiven.empty())
 	{
 		unlink(file.c_str());
+		rememberChosen(appDir, std::string());
 		return true;
 	}
 	std::string folder = folderGiven;
@@ -234,6 +265,7 @@ bool setChosenFolder(const std::string& appDir, const std::string& folderGiven, 
 		why = "the title's folder cannot be written to";
 		return false;
 	}
+	rememberChosen(appDir, folder);
 	return true;
 }
 
