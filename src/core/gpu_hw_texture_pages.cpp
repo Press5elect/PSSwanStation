@@ -261,11 +261,15 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     if (found >= 0)
       break;
 
-    // Within the rectangle (or off it by at most 2 texels a side), but texels no name gives: said
+    // Within the rectangle (or off it by at most 2 texels a side), reading at least a quarter of
+    // it, but texels no name gives: said
     // once a rectangle, texels and palette (at most 4 times a rectangle), with the palette's hash and whether a name there has
     // it (the pack made with other texels around, another texture, or another palette).
+    // (Not a shape much smaller than the rectangle: under a quarter of it is another texture
+    // drawn from within a large one, said for nothing.)
     const bool near = min_u + 2 >= r.u && read_max_u < r.u + r.width + 2 && min_v + 2 >= r.v &&
-                      read_max_v < r.v + r.height + 2;
+                      read_max_v < r.v + r.height + 2 &&
+                      (read_max_u - min_u + 1) * (read_max_v - min_v + 1) * 4 >= r.width * r.height;
     if (!any_texels && near && !r.names.empty() && s.texpage_unknown.size() < 200)
     {
       uint32_t with_palette = 0;

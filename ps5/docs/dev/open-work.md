@@ -294,6 +294,14 @@ pack does not name there, or not within its rectangles; which, the log could not
 shape within a named rectangle (or off it by at most 2 texels a side) whose texels no name gives
 says so whatever its palette, with the shape's texels, the palette's place and hash and whether a
 name there has it (at most 4 lines a rectangle).
+test8 (menu and other screens, Write Out on, with the finder's capture): 10 pictures shown (5 of
+them larger pictures of other screens, two more portraits). The capture, hashed off the console
+against all 252 names, proves why the rest are not: on the full portrait page (832,256) the
+rectangles 0,96 and 48,96 take in row 144, empty in this save and a character in the pack
+maker's; on the party page (960,256) one slot held a portrait whose 48 x 48 texels are nowhere
+else in the capture (no name gives it). The reference emulator matches the same way. The "not
+in the pack" lines had run out (200) on shapes inside the pack's large rectangles: no longer
+said for a shape under a quarter of the rectangle.
 
 ## Ideas not taken up yet
 

@@ -25,7 +25,8 @@
 #     reading those is shown it too, by the texels the name matched;
 #   8 a polygon within a named rectangle whose texels no name gives says so,
 #     with its palette ("Texpage texture not in the pack"), also with a
-#     palette no name there has;
+#     palette no name there has (not for a shape under a quarter of the
+#     rectangle: the 64 x 64 polygon in a 256 x 256 one, said for the sprite);
 #   9 a name of palette entries 4-9 is shown when its palette hash is of
 #     those entries, or (as older packs made it) of entries 0-5.
 #   5 a picture that cannot be read is not shown, and the game goes on.
@@ -219,6 +220,11 @@ disc_dir="$work/polygon"
 run unknown2 true "texpage-P4-0123456789ABCDEF-0123456789ABCDEF-64x256-0-0-64x65-P0-15.png"
 disc_dir=$games
 check "texels and palette no name gives: said" "$(grep -q "Texpage texture not in the pack: P4 0,0 64x65 of page 640,0, its hash $rect65; the shape reads 0-63 x 0-63; palette at 0,480, entries 0-15 hash $clut (0 of the pack's 1 names there have its palette)" "$work/root-unknown2/psswanstation-boot.log" && echo 1 || echo 0)"
+
+disc_dir="$work/polygon"
+run large true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-256x256-P0-15.png"
+disc_dir=$games
+check "a shape much smaller than a large rectangle: nothing said" "$(! grep -q "Texpage texture not in the pack: P4 0,0 256x256 of page 640,0, .*the shape reads 0-63 x 0-63" "$work/root-large/psswanstation-boot.log" && grep -q "Texpage texture not in the pack: P4 0,0 256x256 of page 640,0, .*the shape reads 0-127 x 0-127" "$work/root-large/psswanstation-boot.log" && echo 1 || echo 0)"
 
 run broken true "$good"
 printf 'not a picture' > "$work/root-broken/textures/$serial/$good"
