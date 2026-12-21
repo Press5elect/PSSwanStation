@@ -5,6 +5,13 @@ change; when a test build confirms something, move it from the first list to the
 
 ## Untested on the console (as of build 27)
 
+From build 32 (not yet in a test build), checked on the PC only:
+
+- The button that closes the menu kept from the game from that moment (issue 11):
+  `ps5/tests/menu-release` now looks at every frame; build 31 gave the game Circle or Cross for
+  the one frame after the menu closed. The report also names a save state loaded; that closes the
+  menu the same way, and was not run on the PC.
+
 Build 31's test builds were confirmed on the console by the owner on 2026-12-15: test 2 ("cheats
 are working": GameHacking.org's cheats download and work), then the test build of the bug hunt's
 fixes, numbered build32-test1 though build 31 was not yet out ("Test passed": a second hand change
@@ -186,6 +193,14 @@ After build 28 (not in a test build yet):
   of two consoles; found in the build 30 bug hunt, not changed without that test.
 
 ## To do
+
+- **Data Location on the console's extended storage (`/mnt/ext0`) or the M.2 storage
+  (`/mnt/ext1`)** (issue 10, 2026-12-20): asked for so that the files survive a factory reset.
+  "Data Location" already offers `/data/psswanstation`, a USB drive (`/mnt/usbN/PSSwanStation`) and
+  the network share; the reporter looked under Library, Sources, Data Folders, which now points to
+  it. Not offered: `/mnt/ext0` and `/mnt/ext1`, which the title reads games from. Needs a new
+  choice (not folded into "A USB drive", where a console without a USB drive would move the files
+  there unasked), and a console check that the title, out of its sandbox, can write there.
 
 - **Texture packs made for newer DuckStation releases, named `texupload-*.png`** (asked for on
   GitHub, 2026-12-15, by a player who offers to test on a PS5 and send logs; their pack is a

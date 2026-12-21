@@ -1903,11 +1903,13 @@ void runOne(bool keep)
 		memsearch::frame();
 #if defined(SWANSTATION_HOST)
 	// A test reads what the game is given.
-	if (getenv("SWANSTATION_INPUT_LOG") != nullptr && emulatedFrames % 30 == 0)
+	// (SWANSTATION_INPUT_LOG=every: each frame, to see a press that lasts one.)
+	static const char *inputLog = getenv("SWANSTATION_INPUT_LOG");
+	if (inputLog != nullptr && (emulatedFrames % 30 == 0 || strcmp(inputLog, "every") == 0))
 	{
 		const netplay::Input in = localInput(0);
 		diag::mark("input: frame %llu buttons %04x left %d %d aim %.2f %.2f trigger %d analog R2 %d",
-				(unsigned long long)emulatedFrames, in.buttons, in.lx, in.ly, aims[0].x, aims[0].y,
+				(unsigned long long)emulatedFrames, (unsigned)frameInput[0].buttons, in.lx, in.ly, aims[0].x, aims[0].y,
 				inputState(0, RETRO_DEVICE_LIGHTGUN, 0, RETRO_DEVICE_ID_LIGHTGUN_TRIGGER),
 				inputState(0, RETRO_DEVICE_ANALOG, RETRO_DEVICE_INDEX_ANALOG_BUTTON, RETRO_DEVICE_ID_JOYPAD_R2));
 	}

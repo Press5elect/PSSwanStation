@@ -36,6 +36,34 @@ ok = 1 <= len(held) <= 2 and (len(held) == 1 or held[1] - held[0] == 30)
 print("menu-release: " + ("passed" if ok else "FAILED (the closing press reached the game, or the second press did not)"))
 sys.exit(0 if ok else 1)
 PY
+# Every frame looked at (SWANSTATION_INPUT_LOG=every): the closing press is not
+# the game's even for the one frame the game runs before the interface's
+# next frame (build 31 gave it that frame), whether Circle closes the menu or
+# Cross on Resume does.
+for button in circle cross; do
+    bit=$([[ $button == circle ]] && echo 0x100 || echo 0x1)
+    printf '300 options\n340 %s 100\n520 %s 40\n' $button $button > "$work/script.txt"
+    SWANSTATION_INPUT_LOG=every SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$work" SWANSTATION_SCRIPT="$work/script.txt" \
+        SWANSTATION_FRAMES=600 SWANSTATION_GAME="$work/games/Choice Test (Europe).cue" "$build/swanstation" > "$work/run.log" 2>&1 || true
+    python3 - "$work/psswanstation-boot.log" $button $bit <<'PY'
+import re, sys
+log, name, bit = sys.argv[1], sys.argv[2], int(sys.argv[3], 16)
+samples = [(int(f), int(b, 16)) for f, b in re.findall(r"input: frame (\d+) buttons ([0-9a-f]+)", open(log).read())]
+held = [f for f, b in samples if b & bit]
+# The presses the game saw: runs of consecutive frames.
+runs = []
+for f in held:
+    if runs and f == runs[-1][1] + 1:
+        runs[-1][1] = f
+    else:
+        runs.append([f, f])
+print(f"menu-release ({name}, every frame): given to the game at frames", [tuple(r) for r in runs] or "none")
+# Only the second press, about 40 frames long.
+ok = len(runs) == 1 and runs[0][1] - runs[0][0] >= 20
+print(f"menu-release ({name}, every frame): " + ("passed" if ok else "FAILED (the closing press reached the game, or the second press did not)"))
+sys.exit(0 if ok else 1)
+PY
+done
 # Fast forward (OPTIONS + R2) with OPTIONS let go first: R2, still held, is
 # not the game's (build 29 gave it to the game once OPTIONS was up), and a new
 # press of R2 is.

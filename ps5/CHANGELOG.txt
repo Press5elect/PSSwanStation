@@ -1,6 +1,17 @@
 PSSwanStation - what changed
 ============================
 
+Build 32 (not yet released)
+  Fixed
+  - The button that closes the menu over a game (Cross on Resume, Circle,
+    OPTIONS, or Cross on a save state to load) reached the game for one of
+    its frames when still held: build 30 kept it from the game only from
+    the interface's next frame, and the game's frame runs before it. Now
+    from the moment the menu closes (issue 11).
+  Changed
+  - Settings, Library, Sources, Data Folders says where to move all of the
+    files: Settings, Saving, Storage, Data Location (issue 10).
+
 Build 31
   Added
   - Cheats from GameHacking.org, from Crux2 (Crux2 by Press5elect): "Download

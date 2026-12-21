@@ -5700,6 +5700,15 @@ void frame()
 	const bool wantPause = host::running() && !stack.empty();
 	if (host::running() && host::paused() != wantPause)
 		host::setPaused(wantPause);
+	// The menu closed over the game in this frame (Resume, Circle, OPTIONS, a
+	// save state loaded): the buttons held now are kept from the game before
+	// its next frame runs, which comes before this interface's next frame
+	// (main.cpp: the game's frame, then the interface's).
+	if (menuWasOpen && host::running() && stack.empty())
+	{
+		host::gateHeldButtons();
+		menuWasOpen = false;
+	}
 }
 
 }

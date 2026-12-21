@@ -3937,7 +3937,8 @@ void moreSettings(int kind, std::vector<Item>& items)
 			items.push_back(fact("Folders", shownRoot(),
 					"Games go in " + shownRoot() + "games, BIOS files in bios, covers in covers, your own cheat "
 					"files in cheats, replacement pictures (texture packs) in textures/<serial>/. Memory cards, states "
-					"and settings are kept in data."));
+					"and settings are kept in data. To keep all of them elsewhere (" + std::string(storage::OutsideDir)
+					+ ", a USB drive or a network share): Settings, Saving, Storage, Data Location."));
 			items.push_back(toggle("USB drives", &f.usb,
 					"Lets PSSwanStation read games from USB drives (a folder named psx, ps1 or playstation at the top "
 					"of the drive). For that PSSwanStation has to leave its sandbox when it starts, which needs the "
