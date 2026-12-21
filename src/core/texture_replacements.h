@@ -85,6 +85,9 @@ public:
   const std::vector<TexpageName>& GetTexpageNames() const { return m_texpage_names; }
   // The picture of GetTexpageNames()[index] (gpu_hw_texture_pages.cpp).
   bool LoadTexpage(size_t index, TextureReplacementTexture* out) const;
+  // XXH3-64 of that picture's file, byte for byte (0 when it cannot be read): names whose files
+  // give the same are the same picture.
+  uint64_t TexpageFileHash(size_t index) const;
   // A name, parsed (false when it is not one); for the finder and its test.
   static bool ParseTexpageName(const char* title, TexpageName* out);
   // Changes whenever the replacements are looked for again (a new game, a setting).

@@ -28,7 +28,10 @@
 #     palette no name there has (not for a shape under a quarter of the
 #     rectangle: the 64 x 64 polygon in a 256 x 256 one, said for the sprite);
 #   9 a name of palette entries 4-9 is shown when its palette hash is of
-#     those entries, or (as older packs made it) of entries 0-5.
+#     those entries, or (as older packs made it) of entries 0-5;
+#  10 by palette: two names of the polygon's palette and rectangle size, the
+#     same picture file, neither of its texels: shown; one such name, or two
+#     with different pictures: not.
 #   5 a picture that cannot be read is not shown, and the game goes on.
 # Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
 #
@@ -97,6 +100,10 @@ from PIL import Image
 img = Image.new("RGBA", (1030, 1030), (255, 0, 255, 255))
 img.paste((0, 255, 0, 255), (0, 0, 515, 1030))
 img.save(sys.argv[1])
+# another picture: magenta left, green right
+img = Image.new("RGBA", (1030, 1030), (0, 255, 0, 255))
+img.paste((255, 0, 255, 255), (0, 0, 515, 1030))
+img.save(sys.argv[1].replace("picture.png", "other.png"))
 PY
 
 # run NAME ENABLE [FILE...]: the game with these pack files; the screen in NAME.png
@@ -108,7 +115,11 @@ run()
     shift 2
     rm -rf "$root"
     mkdir -p "$root/data" "$root/textures/$serial"
-    for f in "$@"; do cp -- "$work/picture.png" "$root/textures/$serial/$f"; done
+    # (FILE=SOURCE: that file from $work/SOURCE instead of picture.png)
+    for f in "$@"; do
+        if [[ $f == *=* ]]; then cp -- "$work/${f#*=}" "$root/textures/$serial/${f%%=*}"
+        else cp -- "$work/picture.png" "$root/textures/$serial/$f"; fi
+    done
     printf 'splash = 0\nseen_build = 1000000\nupdate_check = 0\ncovers = 0\n' > "$root/frontend.cfg"
     printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "%s"\n' \
         "$enable" > "$root/data/options.cfg"
@@ -225,6 +236,20 @@ disc_dir="$work/polygon"
 run large true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-256x256-P0-15.png"
 disc_dir=$games
 check "a shape much smaller than a large rectangle: nothing said" "$(! grep -q "Texpage texture not in the pack: P4 0,0 256x256 of page 640,0, .*the shape reads 0-63 x 0-63" "$work/root-large/psswanstation-boot.log" && grep -q "Texpage texture not in the pack: P4 0,0 256x256 of page 640,0, .*the shape reads 0-127 x 0-127" "$work/root-large/psswanstation-boot.log" && echo 1 || echo 0)"
+
+disc_dir="$work/polygon"
+run bypal true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png" \
+    "texpage-P4-FEDCBA9876543210-$clut-64x256-0-0-64x65-P0-15.png"
+read -r g m left < <(colours bypal)
+check "by palette, two names one picture: shown" "$([[ $g -gt 500 && $m -gt 500 && $left == 1 ]] && grep -q "Texpage picture shown by its palette (2 of the pack's 2 names of it agree; the texels no name's): texpage-P4-.*-$clut-...-0-0-64x65, at 0,0 of page 640,0" "$work/root-bypal/psswanstation-boot.log" && echo 1 || echo 0)"
+run bypal1 true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png"
+read -r g m _ < <(colours bypal1)
+check "by palette, one name: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && ! grep -q "shown by its palette" "$work/root-bypal1/psswanstation-boot.log" && echo 1 || echo 0)"
+run bypal2 true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png" \
+    "texpage-P4-FEDCBA9876543210-$clut-64x256-0-0-64x65-P0-15.png=other.png"
+read -r g m _ < <(colours bypal2)
+check "by palette, two names two pictures: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && ! grep -q "shown by its palette" "$work/root-bypal2/psswanstation-boot.log" && echo 1 || echo 0)"
+disc_dir=$games
 
 run broken true "$good"
 printf 'not a picture' > "$work/root-broken/textures/$serial/$good"

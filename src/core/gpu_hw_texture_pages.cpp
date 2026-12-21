@@ -37,6 +37,15 @@
 // placed as it was then ("Texpage picture shown by the texels it matched
 // before"). For as long as the game runs.
 //
+// And, as the owner chose, by palette: when neither matches, a shape within a
+// named rectangle, with a palette a name there has, shows the picture that
+// more than half (at least 2) of the pack's names of that palette (hash and
+// range), depth and rectangle size share, file for file, whatever texels lie
+// there ("Texpage picture shown by its palette"). A pack that gives one
+// picture for a palette across several texel states (portraits) says the
+// palette is the picture's; one name, or names that disagree, do not.
+// Each group's files are read once, when first asked.
+//
 // The picture goes into the texture blocks' atlas (gpu_hw_texture_blocks.cpp),
 // in as many 256 x 256 slots as it needs (at most 4 x 4: a picture larger than
 // 1024 is made smaller, keeping its shape; its sides are made multiples of
@@ -91,6 +100,14 @@ uint32_t Latest(const State& s, uint32_t x, uint32_t y, uint32_t width, uint32_t
   return latest;
 }
 
+// The pack's names with the same depth, palette (hash and range) and rectangle size.
+uint64_t PaletteGroupKey(const TextureReplacements::TexpageName& n)
+{
+  const uint64_t parts[4] = {n.palette_hash, (uint64_t(n.bits) << 32) | (n.palette_first << 16) | n.palette_last,
+                             (uint64_t(n.rect_width) << 32) | n.rect_height, 0x7061676570616Cull};
+  return XXH3_64bits(parts, sizeof(parts));
+}
+
 // XXH3-64 of a rectangle of the copy of video memory, its columns wrapping at
 // the right edge as the GPU's do.
 uint64_t HashRect(const std::vector<uint16_t>& vram, uint32_t x, uint32_t y, uint32_t width, uint32_t height)
@@ -126,11 +143,14 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     s.texpage_learned_sizes.clear();
     for (auto& rects : s.texpage_rects)
       rects.clear();
+    s.texpage_palette_groups.clear();
+    s.texpage_shown_by_palette.clear();
     for (uint32_t i = 0; i < names.size(); i++)
     {
       const TextureReplacements::TexpageName& n = names[i];
       if (n.offset_x + n.rect_width > 256 || n.offset_y + n.rect_height > 256)
         continue; // not within a page
+      s.texpage_palette_groups[PaletteGroupKey(n)].names.push_back(i);
       auto& rects = s.texpage_rects[n.bits == 8 ? 1 : 0];
       auto it = std::find_if(rects.begin(), rects.end(), [&n](const TextureBlockState::TexpageRect& r) {
         return r.u == n.offset_x && r.v == n.offset_y && r.width == n.rect_width && r.height == n.rect_height;
@@ -179,6 +199,8 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
   int found = -1;
   uint32_t found_u = 0, found_v = 0; // the rectangle's corner, for the shader
   bool learned = false;
+  int by_palette_name = -1;
+  uint32_t by_palette_u = 0, by_palette_v = 0, by_palette_agree = 0, by_palette_of = 0;
   for (const TextureBlockState::TexpageRect& r : s.texpage_rects[mode])
   {
     // A shape reading any texel of the rectangle.
@@ -260,6 +282,26 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     }
     if (found >= 0)
       break;
+
+    // Within it, texels no name gives, a palette a name there has: the first such, for the
+    // pictures shown by palette (below).
+    if (!any_texels && within && texels.valid && by_palette_name < 0)
+    {
+      for (const uint32_t i : r.names)
+      {
+        const TextureReplacements::TexpageName& n = names[i];
+        if (clut_x + n.palette_last >= VRAM_WIDTH)
+          continue;
+        const TextureBlockState::Hashed& palette = palette_for(n);
+        if (palette.valid && palette.hash == n.palette_hash)
+        {
+          by_palette_name = static_cast<int>(i);
+          by_palette_u = r.u;
+          by_palette_v = r.v;
+          break;
+        }
+      }
+    }
 
     // Within the rectangle (or off it by at most 2 texels a side), reading at least a quarter of
     // it, but texels no name gives: said
@@ -371,6 +413,47 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       }
     }
   }
+  // Neither: a rectangle the shape is within, with a palette a name there has, shows the
+  // picture more than half (at least 2) of the pack's names of that palette and size have.
+  bool by_palette = false;
+  if (found < 0 && by_palette_name >= 0 && !texture_window)
+  {
+    auto group = s.texpage_palette_groups.find(PaletteGroupKey(names[by_palette_name]));
+    if (group != s.texpage_palette_groups.end())
+    {
+      TextureBlockState::TexpagePaletteGroup& g = group->second;
+      if (!g.decided)
+      {
+        g.decided = true;
+        std::unordered_map<uint64_t, std::pair<uint32_t, uint32_t>> files; // hash: (count, first name)
+        for (const uint32_t i : g.names)
+        {
+          const uint64_t file = g_texture_replacements.TexpageFileHash(i);
+          if (file == 0)
+            continue;
+          auto it = files.emplace(file, std::make_pair(0u, i)).first;
+          it->second.first++;
+        }
+        for (const auto& f : files)
+        {
+          if (f.second.first >= 2 && f.second.first * 2 > g.names.size())
+          {
+            g.picture = static_cast<int>(f.second.second);
+            g.agree = f.second.first;
+          }
+        }
+      }
+      if (g.picture >= 0)
+      {
+        found = g.picture;
+        found_u = by_palette_u;
+        found_v = by_palette_v;
+        by_palette = true;
+        by_palette_agree = g.agree;
+        by_palette_of = static_cast<uint32_t>(g.names.size());
+      }
+    }
+  }
   if (found < 0)
     return false;
   const TextureReplacements::TexpageName& n = names[found];
@@ -452,7 +535,19 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       s.slots[i].flush_serial = m_flush_serial;
     }
   }
-  if (!learned && s.texpage_shown.insert(static_cast<uint32_t>(found)).second && s.texpage_shown.size() <= 100)
+  if (by_palette &&
+      s.texpage_shown_by_palette.insert((uint64_t(found) << 40) ^ (uint64_t(page_x) << 24) ^
+                                        (uint64_t(page_y) << 16) ^ (found_u << 8) ^ found_v).second &&
+      s.texpage_shown_by_palette.size() <= 100)
+  {
+    Log_InfoPrintf("Texpage picture shown by its palette (%u of the pack's %u names of it agree; the texels "
+                   "no name's): texpage-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u, at %u,%u of page %u,%u "
+                   "(palette %u,%u)",
+                   by_palette_agree, by_palette_of, n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y,
+                   n.rect_width, n.rect_height, found_u, found_v, page_x, page_y, clut_x, clut_y);
+  }
+  if (!learned && !by_palette && s.texpage_shown.insert(static_cast<uint32_t>(found)).second &&
+      s.texpage_shown.size() <= 100)
   {
     Log_InfoPrintf("Texpage picture shown: texpage-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page %u,%u, "
                    "palette %u,%u; %zu so far)",

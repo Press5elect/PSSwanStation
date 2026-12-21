@@ -42,6 +42,11 @@ Build 32 (not yet released)
   - Texpage- names whose rectangle does not end on a halfword, and names of
     a palette range hashed the older way (from entry 0), are matched as the
     packs' emulator matches them.
+  - When a texpage- picture's texels match no name, a shape within a named
+    rectangle whose palette more than half (at least 2) of the pack's names
+    of that palette and size give one picture for shows that picture
+    ("Texpage picture shown by its palette"): packs made in another save
+    (portraits whose neighbours differ) then show too.
   Fixed
   - The button that closes the menu over a game (Cross on Resume, Circle,
     OPTIONS, or Cross on a save state to load) reached the game for one of

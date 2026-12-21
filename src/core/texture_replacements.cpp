@@ -180,6 +180,16 @@ bool TextureReplacements::LoadTexpage(size_t index, TextureReplacementTexture* o
   return true;
 }
 
+uint64_t TextureReplacements::TexpageFileHash(size_t index) const
+{
+  if (index >= m_texpage_paths.size())
+    return 0;
+  const std::optional<std::vector<uint8_t>> data = FileSystem::ReadBinaryFile(m_texpage_paths[index].c_str());
+  if (!data.has_value() || data->empty())
+    return 0;
+  return XXH3_64bits(data->data(), data->size());
+}
+
 bool TextureReplacements::WriteTexpageFinderCapture(const char* file_name, const void* data, size_t size,
                                                     const char* index_line)
 {

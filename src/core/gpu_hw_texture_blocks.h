@@ -90,5 +90,17 @@ struct GPU_HW::TextureBlockState
   std::unordered_set<uint64_t> texpage_learned_sizes; // (bits << 32) | (width << 16) | height
   std::unordered_map<uint64_t, Hashed> texpage_areas;  // hashes of the texels shapes read
   std::unordered_set<uint32_t> texpage_shown_learned;
+  // The pack's names by depth, palette (hash and range) and rectangle size; and, once asked, the
+  // name whose picture more than half of them (at least 2) have, -1 when none: such a picture is
+  // that palette's in those rectangles, whatever texels lie there.
+  struct TexpagePaletteGroup
+  {
+    std::vector<uint32_t> names;
+    int picture = -1;
+    uint32_t agree = 0;
+    bool decided = false;
+  };
+  std::unordered_map<uint64_t, TexpagePaletteGroup> texpage_palette_groups;
+  std::unordered_set<uint64_t> texpage_shown_by_palette;
   ~TextureBlockState();
 };

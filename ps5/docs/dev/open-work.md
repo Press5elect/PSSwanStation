@@ -302,6 +302,14 @@ maker's; on the party page (960,256) one slot held a portrait whose 48 x 48 texe
 else in the capture (no name gives it). The reference emulator matches the same way. The "not
 in the pack" lines had run out (200) on shapes inside the pack's large rectangles: no longer
 said for a shape under a quarter of the rectangle.
+The owner chose the palette fallback: when neither the exact match nor the texels matched
+before apply, a shape within a named rectangle with a palette a name there has shows the
+picture more than half (at least 2) of the pack's names of that palette, depth and rectangle
+size share (the files compared byte for byte, once a group). In the issue's pack each
+character's palette has one picture across both portrait pages (10 to 18 names), save two names
+that carry another character's picture (outvoted). Tested on the test disc (two names one
+picture: shown; one name, or two pictures: not). Not yet seen on the console; reading a group's
+files (about 7 MB for a character there) may show as a hitch the first time.
 
 ## Ideas not taken up yet
 
