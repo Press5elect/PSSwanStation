@@ -1,0 +1,97 @@
+# `texpage-` texture packs: source audit and plan (2026-12-21)
+
+Phase 1 of the owner's request "DuckStation Texpage Texture Replacement Support". Nothing in the
+code has been changed for it yet. Read: PSSwanStation's own sources only. Not read: any DuckStation
+code or documentation (the owner's rule).
+
+## What the request names, and what is here
+
+The request lists `src/core/gpu_hw_texture_cache.{cpp,h}`. PSSwanStation has no such file: it is
+SwanStation's 2021 core, which samples textures straight from video memory in the fragment shader
+and has no texture cache of the kind those names belong to. What it has instead:
+
+| File | What it is |
+|---|---|
+| `src/core/texture_replacements.{cpp,h}` | SwanStation's GPL loader: `vram-write-<32 hex>.png`, and PSSwanStation's `block-<4\|8\|15>-<16 hex>.png` |
+| `src/core/gpu_hw_texture_blocks.{cpp,h}` | PSSwanStation's own texture blocks (2026, ours): CPU shadow of video memory, block hashing, atlas slots |
+| `src/core/gpu_hw.cpp`, `gpu_hw_vulkan.cpp` | the batch path: `LookupTextureBlocks()` per primitive, `UploadTextureBlock()` into the atlas |
+| `src/core/gpu_hw_shadergen.cpp` (+ `batch_texture_blocks.glslinc`) | the fragment shader that samples the atlas in place of video memory |
+| `src/libretro/libretro_core_options.h` | `TextureReplacements_EnableVRAMWriteReplacements`, `_EnableTextureBlocks`, `_DumpTextureBlocks`, `_PreloadTextures` |
+| `ps5/src/...` | the PS5 front end: settings board and per-game settings (`data/game-options/<serial>.cfg`), `textures/<serial>/` |
+
+## The six questions
+
+1. **Block replacement** (`block-*`, ours). A block is the GPU texture cache's unit (psx-spx):
+   64x64 texels at 4 bits, 32x64 at 8 bits, 32x32 at 15 bits. Its hash is XXH3-64 over the block's
+   halfwords row by row, then its palette's (16 or 256 entries). The hash is ours, made up for our
+   own dumps, so packs for it are dumped by PSSwanStation itself.
+2. **VRAM write replacement** (`vram-write-*`, SwanStation's). XXH3-128 over a CPU upload's
+   halfwords (`GetVRAMWriteHash`). A match blits the picture into the upscaled video memory
+   (`BlitVRAMReplacementTexture`), so it needs a resolution scale above 1x. It cannot follow a
+   palette.
+3. **Lifecycle and invalidation.** `TextureBlockState` keeps a CPU copy of video memory (uploads,
+   fills, copies and read-backs go into it). It keeps an epoch per 32x32 tile and, per row, a bit for
+   each 16-halfword segment the GPU drew into. A block whose tile epoch changed is hashed again; one
+   in drawn rows (render-to-texture) is never replaced. A palette upload makes its row known again
+   (`0bc89f4`). Save states and resets rebuild the state.
+4. **P4, P8 and palettes.** `m_draw_mode.mode_reg.texture_mode` (0 = 4-bit, 1 = 8-bit, 2 = 15-bit),
+   the page from `texture_page_x/y`, the palette (CLUT) position from the primitive's palette word,
+   and the texture window. Blocks are keyed by mode, place and palette position.
+5. **Vulkan upload.** One 4096x4096 RGBA8 atlas of 255 slots of 256x256 (`TEXTURE_BLOCK_ATLAS_SIZE`,
+   `TEXTURE_BLOCK_SLOT_SIZE`), written with `UpdateFromBuffer` on the frame's own command buffer
+   (no extra queue, device or submission). LRU slot reuse is guarded by a flush serial, so a slot
+   is not overwritten while a batch still uses it. Pictures are resized to 256x256 on load.
+6. **Where page-based replacement would go.** Beside `LookupTextureBlocks()`: per primitive, find a
+   texpage entry whose rectangle holds the primitive's UV range, and give the shader the entry's
+   resource and its rectangle in place of a block slot. The block system's shadow memory, epochs and
+   drawn-row tracking can be shared. Two things don't fit as they stand:
+   - the slots are 256x256, while this pack's pictures are much larger;
+   - a block lookup only covers primitives within 2x2 blocks.
+   So texpage needs its own resources (a texture per entry, or larger atlas pages) and its own
+   descriptor binding.
+
+## What blocks Phase 2
+
+A `texpage-` name, as the pack's files give it:
+
+    texpage-P8-038C3EB890AA0FDD-CDF0505B740473E4-128x256-0-128-256x128-P0-255.png
+            |  |                |                |       |     |       |
+            |  texture hash     palette hash     source  offset rect   palette range
+            mode                (64-bit each)    size
+
+The field meanings above come from the names' structure and the request. **How the two hashes are
+computed is written nowhere that may be read:**
+- not in the pack (pictures only, no readme or config);
+- not on its maker's page ("made for DuckStation texture replacement");
+- not in the GPL fork of before the licence change (which knows only `vram-write-`).
+
+Without that definition no picture can be matched. The rest of the format (the source size, the
+rectangle, the palette range) has no meaning without it either: what the "source" is (an upload? a
+page?) and which bytes were hashed are the same question.
+
+It can be learned from evidence, without DuckStation's code, from the pack and the game together.
+Run the game; for each 4- or 8-bit page it draws, compute the hashes that the names' fields
+suggest, and see whether they equal names in the pack. Candidates:
+- XXH3-64 (the hash this lineage uses, as `vram-write-` shows) and XXH64, seed 0;
+- over the CPU upload the texture came from, its rectangle, or the page's;
+- the palette over the named range.
+
+A candidate that gives the pack's names for many different pages is the definition. Then Phase 2
+follows. If none does, the work stops and is recorded; no hash is assumed.
+
+## Plan, once the hashes are known
+
+1. `texture_replacements.cpp`: parse `texpage-` names (all fields kept as given, recursive scan of
+   `textures/<serial>/`), a separate index beside `vram-write-` and `block-`.
+2. `gpu_hw_texture_pages.{cpp,h}` (new, ours): a lookup per primitive on the shared shadow memory.
+   The source's hash is cached by epoch, so it is hashed again only when its tiles change. The
+   palette hash is cached by row epoch.
+3. Vulkan: a texture per loaded entry (any size, so different scales on one page work), created and
+   uploaded on the frame's command buffer, kept for the run (LRU-limited by memory), with its own
+   descriptor. Primitives with no entry use the existing path unchanged.
+4. Shader: sample the entry's texture at the primitive's UV within the entry's rectangle. Outside
+   it, or with no match, the original texels are used.
+5. Setting "Enable DuckStation Texpage Replacements", default off, global and per game (the board).
+6. Tests: a parser test of all 229 names; synthetic pages (P4, P8, two entries on one page, two
+   scales, a partly covered page, a palette swap, a re-upload); a save-state load on the PC build.
+   Then the console.
