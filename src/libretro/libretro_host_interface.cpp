@@ -1409,6 +1409,7 @@ bool HostInterface::UpdateCoreOptionsDisplay(bool controller)
   option_display.key = "swanstation_GPU_PGXPDepthClearThreshold";
   g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
+  TinyString port_key; // kept while the frontend reads it
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
     if (multitap_mode == MultitapMode::Port1Only || multitap_mode == MultitapMode::Port2Only)
@@ -1426,27 +1427,35 @@ bool HostInterface::UpdateCoreOptionsDisplay(bool controller)
     const bool guncon_active = (port_allowed && active_controller == RETRO_DEVICE_PS_GUNCON);
 
     option_display.visible = analog_active;
-    option_display.key = (TinyString::FromFormat("swanstation_Controller%u_AxisScale", (i + 1)));
+    port_key.Format("swanstation_Controller%u_AxisScale", (i + 1));
+    option_display.key = port_key;
     g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-    option_display.key = (TinyString::FromFormat("swanstation_Controller%u_VibrationBias", (i + 1)));
+    port_key.Format("swanstation_Controller%u_VibrationBias", (i + 1));
+    option_display.key = port_key;
     g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
     option_display.visible = dualshock_active;
-    option_display.key = (TinyString::FromFormat("swanstation_Controller%u_AnalogDPadInDigitalMode", (i + 1)));
+    port_key.Format("swanstation_Controller%u_AnalogDPadInDigitalMode", (i + 1));
+    option_display.key = port_key;
     g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-    option_display.key = (TinyString::FromFormat("swanstation_Controller%u_ForceAnalog", (i + 1)));
+    port_key.Format("swanstation_Controller%u_ForceAnalog", (i + 1));
+    option_display.key = port_key;
     g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
     option_display.visible = negcon_active;
-    option_display.key = (TinyString::FromFormat("swanstation_Controller%u_SteeringDeadzone", (i + 1)));
+    port_key.Format("swanstation_Controller%u_SteeringDeadzone", (i + 1));
+    option_display.key = port_key;
     g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-    option_display.key = (TinyString::FromFormat("swanstation_Controller%u_TwistResponse", (i + 1)));
+    port_key.Format("swanstation_Controller%u_TwistResponse", (i + 1));
+    option_display.key = port_key;
     g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
 
     option_display.visible = guncon_active;
-    option_display.key = (TinyString::FromFormat("swanstation_Controller%u_XScale", (i + 1)));
+    port_key.Format("swanstation_Controller%u_XScale", (i + 1));
+    option_display.key = port_key;
     g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
-    option_display.key = (TinyString::FromFormat("swanstation_Controller%u_YScale", (i + 1)));
+    port_key.Format("swanstation_Controller%u_YScale", (i + 1));
+    option_display.key = port_key;
     g_retro_environment_callback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS_DISPLAY, &option_display);
   }
 
