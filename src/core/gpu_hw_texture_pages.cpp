@@ -23,7 +23,8 @@
 // that is not shown for it says why in the log, once a name and reason
 // ("Texpage picture not shown": another palette, texels beyond the rectangle,
 // a texture window, or texels or palette drawn by the GPU); a shape within a
-// rectangle, with a palette names there give but texels none does, says that
+// rectangle (or off it by at most 2 texels a side) whose texels no name there
+// gives says that, with its palette's hash and whether a name there has it
 // ("Texpage texture not in the pack").
 //
 // A name's rectangle can be larger than the texels its shapes read (a pack
@@ -119,6 +120,8 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     s.texpage_textures.clear();
     s.texpage_palettes.clear();
     s.texpage_areas.clear();
+    s.texpage_unknown.clear();
+    s.texpage_unknown_said.clear();
     s.texpage_learned.clear();
     s.texpage_learned_sizes.clear();
     for (auto& rects : s.texpage_rects)
@@ -258,30 +261,35 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     if (found >= 0)
       break;
 
-    // Within the rectangle, with a palette the pack names there, but texels no name gives: said
-    // once a rectangle and hash (the pack was made with other texels around, or another texture).
-    if (!any_texels && within && s.texpage_unknown.size() < 200)
+    // Within the rectangle (or off it by at most 2 texels a side), but texels no name gives: said
+    // once a rectangle, texels and palette (at most 4 times a rectangle), with the palette's hash and whether a name there has
+    // it (the pack made with other texels around, another texture, or another palette).
+    const bool near = min_u + 2 >= r.u && read_max_u < r.u + r.width + 2 && min_v + 2 >= r.v &&
+                      read_max_v < r.v + r.height + 2;
+    if (!any_texels && near && !r.names.empty() && s.texpage_unknown.size() < 200)
     {
-      uint64_t palette_hash = 0;
       uint32_t with_palette = 0;
       for (const uint32_t i : r.names)
       {
         const TextureReplacements::TexpageName& n = names[i];
-        if (clut_x + n.palette_last >= VRAM_WIDTH)
-          continue;
-        const TextureBlockState::Hashed& palette = palette_for(n);
-        if (palette.hash == n.palette_hash)
-        {
-          palette_hash = palette.hash;
+        if (clut_x + n.palette_last < VRAM_WIDTH && palette_for(n).hash == n.palette_hash)
           with_palette++;
-        }
       }
-      if (with_palette > 0 && s.texpage_unknown.insert(tkey ^ texels.hash).second)
+      const TextureReplacements::TexpageName& first = names[r.names.front()];
+      const uint64_t palette_hash =
+        clut_x + first.palette_last < VRAM_WIDTH ? palette_of(first.palette_first, first.palette_last).hash : 0;
+      const uint64_t said = XXH3_64bits(&tkey, sizeof(tkey)) ^ texels.hash ^ (palette_hash * 0x9E3779B97F4A7C15ull) ^
+                            (uint64_t(clut_x) << 48) ^ (uint64_t(clut_y) << 32);
+      uint32_t& lines = s.texpage_unknown_said[tkey];
+      if (lines < 4 && s.texpage_unknown.insert(said).second)
       {
+        lines++;
         Log_InfoPrintf("Texpage texture not in the pack: P%u %u,%u %ux%u of page %u,%u, its hash %016" PRIX64
-                       ", palette %016" PRIX64 " at %u,%u (%u of the pack's names there have that palette)",
-                       bits, r.u, r.v, r.width, r.height, page_x, page_y, texels.hash, palette_hash, clut_x, clut_y,
-                       with_palette);
+                       "; the shape reads %u-%u x %u-%u; palette at %u,%u, entries %u-%u hash %016" PRIX64
+                       " (%u of the pack's %zu names there have its palette)",
+                       bits, r.u, r.v, r.width, r.height, page_x, page_y, texels.hash, min_u, read_max_u, min_v,
+                       read_max_v, clut_x, clut_y, first.palette_first, first.palette_last, palette_hash, with_palette,
+                       r.names.size());
       }
     }
   }

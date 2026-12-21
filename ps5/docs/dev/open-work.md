@@ -287,6 +287,13 @@ shown. And a shape within a named rectangle, with a palette names there have, bu
 gives, says so ("Texpage texture not in the pack"). Not done (the owner's call): keeping the
 learned texels across runs; showing a rectangle's picture by palette alone when all its names
 there share one picture.
+test7 (the menu, Write Out off): the same 3 pictures as test6, and no other texpage line at all:
+no shape within a named rectangle had texels no name gives with a palette a name there has, and
+none was shown by texels matched before. So the portraits not shown are drawn with palettes the
+pack does not name there, or not within its rectangles; which, the log could not say. Now a
+shape within a named rectangle (or off it by at most 2 texels a side) whose texels no name gives
+says so whatever its palette, with the shape's texels, the palette's place and hash and whether a
+name there has it (at most 4 lines a rectangle).
 
 ## Ideas not taken up yet
 

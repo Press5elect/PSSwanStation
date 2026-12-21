@@ -76,6 +76,7 @@ struct GPU_HW::TextureBlockState
   std::unordered_set<uint32_t> texpage_shown;
   std::unordered_set<uint64_t> texpage_why_not; // (name << 8) | reason, said once
   std::unordered_set<uint64_t> texpage_unknown; // texels not in the pack, said once a rectangle and hash
+  std::unordered_map<uint64_t, uint32_t> texpage_unknown_said; // lines said for each rectangle (at most 4)
   // The texels a shape read when a name matched it, as name: a shape reading the same texels
   // (and palette) shows the name's picture too, whatever lies around them in the named
   // rectangle. By a hash of depth, size and texels.

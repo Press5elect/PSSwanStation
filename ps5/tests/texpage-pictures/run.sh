@@ -23,8 +23,9 @@
 #     polygon reads: shown, and (on a third disc, the same texels uploaded
 #     again lower in the page, with other texels below them) a polygon
 #     reading those is shown it too, by the texels the name matched;
-#   8 a polygon within a named rectangle with the name's palette but other
-#     texels says so ("Texpage texture not in the pack");
+#   8 a polygon within a named rectangle whose texels no name gives says so,
+#     with its palette ("Texpage texture not in the pack"), also with a
+#     palette no name there has;
 #   9 a name of palette entries 4-9 is shown when its palette hash is of
 #     those entries, or (as older packs made it) of entries 0-5.
 #   5 a picture that cannot be read is not shown, and the game goes on.
@@ -206,13 +207,18 @@ check "the same texels elsewhere, other texels around: on the screen" "$([[ $g -
 disc_dir="$work/polygon"
 run unknown true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png"
 disc_dir=$games
-check "texels no name gives, the palette one does: said" "$(grep -q "Texpage texture not in the pack: P4 0,0 64x65 of page 640,0, its hash $rect65, palette $clut at 0,480 (1 of the pack's names there have that palette)" "$work/root-unknown/psswanstation-boot.log" && echo 1 || echo 0)"
+check "texels no name gives, the palette one does: said" "$(grep -q "Texpage texture not in the pack: P4 0,0 64x65 of page 640,0, its hash $rect65; the shape reads 0-63 x 0-63; palette at 0,480, entries 0-15 hash $clut (1 of the pack's 1 names there have its palette)" "$work/root-unknown/psswanstation-boot.log" && echo 1 || echo 0)"
 
 run range true "texpage-P4-$rect-$clut49-64x256-0-0-128x128-P4-9.png"
 check "palette entries 4-9: shown (log)" "$(shown "$rect-$clut49" range)"
 run older true "texpage-P4-$rect-$clut05-64x256-0-0-128x128-P4-9.png"
 read -r g m _ < <(colours older)
 check "palette entries 4-9 hashed from entry 0 (older packs): shown" "$([[ $(shown "$rect-$clut05" older) == 1 && $g -gt 2000 && $m -gt 2000 ]] && echo 1 || echo 0)"
+
+disc_dir="$work/polygon"
+run unknown2 true "texpage-P4-0123456789ABCDEF-0123456789ABCDEF-64x256-0-0-64x65-P0-15.png"
+disc_dir=$games
+check "texels and palette no name gives: said" "$(grep -q "Texpage texture not in the pack: P4 0,0 64x65 of page 640,0, its hash $rect65; the shape reads 0-63 x 0-63; palette at 0,480, entries 0-15 hash $clut (0 of the pack's 1 names there have its palette)" "$work/root-unknown2/psswanstation-boot.log" && echo 1 || echo 0)"
 
 run broken true "$good"
 printf 'not a picture' > "$work/root-broken/textures/$serial/$good"
