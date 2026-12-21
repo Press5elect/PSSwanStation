@@ -206,7 +206,7 @@ After build 28 (not in a test build yet):
 
 ## To do
 
-- **Texture packs made for newer DuckStation releases (`texpage-`), issue 9: shown; not yet seen in a game on the console** (2026-12-21).
+- **Texture packs made for newer DuckStation releases (`texpage-`), issue 9: shown (on the console in the menus; battles on the PC only)** (2026-12-21).
   At first not taken up (looked into at the owner's word): The pack the issue names (a GameBanana mod) was downloaded into a folder outside the repository and listed, then
   deleted: its Russian part and part 1 (part 2 not downloaded). They hold only pictures (230 in
   part 1, 1 in the Russian part), with no readme, configuration or alias list. They are named
@@ -316,6 +316,29 @@ D30D... was in the 0,0 slot, where the pack names only three other palettes ("0 
 rectangle. Now the shape's palette and the rectangle's size find the group, wherever the pack
 named it (the palette has 17 names of 50 x 49 there, one picture). Tested on the test disc (the
 palette named only in another rectangle of the size: shown).
+
+Then the owner gave the game itself, for the PC build (llvmpipe, OpenBIOS; not the console).
+Found there and fixed:
+- With any filter but Nearest a picture was read at whole texels (the filters call the texel
+  function at texel centres), so its detail was lost: JINC2 is the Beautiful preset's. Now
+  `SamplePicture` (batch_texture_blocks.glslinc) reads it at the pixel, before the filter, which
+  works on the console's texels only.
+- A picture drawn smaller than it is was read at one point a pixel (speckled at 1x to 4x): now
+  averaged over the pixel's footprint, up to 4 x 4 linear taps. The clamp to the shape's limits
+  (PGXP, or a filter) stopped at the start of the last texel: its far edge is read now.
+- A scale changed in the game was never drawn at: `UpdateSettings` (libretro_host_interface.cpp)
+  marks the change done after SET_SYSTEM_AV_INFO, as RetroArch makes the context anew then; ours
+  only keeps the numbers. Now, when the renderer was not made anew, the common check changes it in
+  place (GPU_HW_Vulkan::UpdateSettings, there already). Adaptive Resolution depended on it.
+Seen on the PC with the issue's pack, 6x and 3x: the portraits of all nine characters in the menu,
+the equipment screen, the full portrait page, the list of saves and the battle results, by name, and by
+the palette fallback with a party the pack's maker did not have (11 of 11 names). Of the 99 names
+that are no portraits, 94 match (texture and palette) a battle arena's data on the disc, 31 arenas in
+all; ten of these put in the place of the first battle's: 25 of 25 pictures shown. The first
+battle's own arena is not in the pack (none of its palettes), so it stays as it is.
+The host build's `SWANSTATION_RESUME` starts a game from its resume state. For long PC runs with
+llvmpipe set `swanstation_GPU_ShaderPrecompile = "Disabled"`: the background compile of every
+pipeline takes all of the memory there (about 230 MB a second), which is llvmpipe's, not a leak.
 
 ## Ideas not taken up yet
 

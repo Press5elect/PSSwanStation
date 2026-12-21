@@ -214,10 +214,10 @@ void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
   vec4 fcoords        = max(coords.xyxy + vec4(0.0, 0.0, texel_offset.x, texel_offset.y),
                             vec4(0.0, 0.0, 0.0, 0.0));
 
-  vec4 s00 = SampleFromVRAM(texpage, clamp(fcoords.xy, uv_limits.xy, uv_limits.zw));
-  vec4 s10 = SampleFromVRAM(texpage, clamp(fcoords.zy, uv_limits.xy, uv_limits.zw));
-  vec4 s01 = SampleFromVRAM(texpage, clamp(fcoords.xw, uv_limits.xy, uv_limits.zw));
-  vec4 s11 = SampleFromVRAM(texpage, clamp(fcoords.zw, uv_limits.xy, uv_limits.zw));
+  vec4 s00 = SampleFromVRAMBase(texpage, clamp(fcoords.xy, uv_limits.xy, uv_limits.zw));
+  vec4 s10 = SampleFromVRAMBase(texpage, clamp(fcoords.zy, uv_limits.xy, uv_limits.zw));
+  vec4 s01 = SampleFromVRAMBase(texpage, clamp(fcoords.xw, uv_limits.xy, uv_limits.zw));
+  vec4 s11 = SampleFromVRAMBase(texpage, clamp(fcoords.zw, uv_limits.xy, uv_limits.zw));
 
   // Per-corner alpha: 1 if the texel is non-transparent, 0 if it is the
   // VRAM "0000h" sentinel.
@@ -268,7 +268,13 @@ void main()
 
   vec4 texcol;
   float ialpha;
-  FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
+  // A pack's picture is read where the pixel is; the filter is for the
+  // console's own texels (batch_texture_blocks.glslinc).
+  vec2 dcoords = max(abs(dFdx(coords)), abs(dFdy(coords)));
+  if (SamplePicture(v_texpage, coords, uv_limits, true, dcoords, texcol))
+    ialpha = all(equal(texcol, vec4(0.0))) ? 0.0 : 1.0;
+  else
+    FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
   if (ialpha < 0.5)
     discard;
 

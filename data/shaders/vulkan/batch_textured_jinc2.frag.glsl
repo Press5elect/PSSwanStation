@@ -212,7 +212,7 @@ void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
                                     dist2d(pc, tc        + dx + 2.0 * dy),
                                     dist2d(pc, tc + 2.0 * dx + 2.0 * dy)));
 
-  #define SAMP(c) SampleFromVRAM(texpage, clamp((c), uv_limits.xy, uv_limits.zw))
+  #define SAMP(c) SampleFromVRAMBase(texpage, clamp((c), uv_limits.xy, uv_limits.zw))
   vec4 c00 = SAMP(tc         - dx        - dy); float a00 = any(notEqual(c00, vec4(0.0))) ? 1.0 : 0.0;
   vec4 c10 = SAMP(tc                     - dy); float a10 = any(notEqual(c10, vec4(0.0))) ? 1.0 : 0.0;
   vec4 c20 = SAMP(tc         + dx        - dy); float a20 = any(notEqual(c20, vec4(0.0))) ? 1.0 : 0.0;
@@ -307,7 +307,13 @@ void main()
 
   vec4 texcol;
   float ialpha;
-  FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
+  // A pack's picture is read where the pixel is; the filter is for the
+  // console's own texels (batch_texture_blocks.glslinc).
+  vec2 dcoords = max(abs(dFdx(coords)), abs(dFdy(coords)));
+  if (SamplePicture(v_texpage, coords, uv_limits, true, dcoords, texcol))
+    ialpha = all(equal(texcol, vec4(0.0))) ? 0.0 : 1.0;
+  else
+    FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
   if (ialpha < 0.5)
     discard;
 

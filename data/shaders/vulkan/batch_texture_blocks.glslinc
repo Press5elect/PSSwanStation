@@ -25,9 +25,12 @@
 //   v_replacement.y  the named rectangle of the page: X (bits 0-7), Y (8-15),
 //                    width - 1 (16-23), height - 1 (24-31), in texels
 //
-// SampleFromVRAM then returns the picture's colour, filtered, with the
-// console's own texel for the semi-transparency bit. A picture's transparent
-// pixels (alpha below one half) are the console's transparent texel, 0000h.
+// SamplePicture gives the picture's colour where the pixel is, whatever the
+// texture filter (the filters read whole texels of the console's, and a
+// picture has more than one pixel to a texel), with the console's own texel
+// for the semi-transparency bit. A picture drawn smaller than it is has the
+// pixels it covers averaged. Its transparent pixels (alpha below one half) are
+// the console's transparent texel, 0000h.
 //
 // SPDX-FileCopyrightText: 2026 Press5elect
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -36,16 +39,48 @@ layout(set = 0, binding = 3) uniform sampler2D samp_blocks;
 
 vec4 SampleFromVRAMBase(uvec4 texpage, vec2 coords);
 
-vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
+// The picture of `size` pixels at `origin` in the atlas, at `local` (0 to 1).
+// `footprint` is how much of it one pixel of the screen covers: a tap reads
+// two pixels a side (linear filter), up to 4 x 4 taps are averaged.
+vec4 ReadPicture(vec2 origin, vec2 size, vec2 local, vec2 footprint)
 {
-  vec4 texel = SampleFromVRAMBase(texpage, coords);
+  ivec2 taps = ivec2(clamp(ceil(footprint * size * 0.5 - 0.05), vec2(1.0), vec2(4.0)));
+  vec4 sum = vec4(0.0);
+  for (int y = 0; y < taps.y; y++)
+  {
+    for (int x = 0; x < taps.x; x++)
+    {
+      vec2 at = local + ((vec2(float(x), float(y)) + vec2(0.5)) / vec2(taps) - vec2(0.5)) * footprint;
+      at = clamp(at, vec2(0.0), vec2(1.0));
+      vec4 tap = textureLod(samp_blocks, (origin + vec2(0.5) + at * (size - vec2(1.0))) / 4096.0, 0.0);
+      sum += (taps.x * taps.y == 1) ? tap : vec4(tap.rgb * tap.a, tap.a);
+    }
+  }
+  if (taps.x * taps.y == 1)
+    return sum;
+  return vec4(sum.rgb / max(sum.a, 1.0 / 255.0), sum.a / float(taps.x * taps.y));
+}
+
+// Whether a picture covers these coordinates, and then its colour. `dcoords`
+// is the size of a screen pixel in the same units (from the derivatives of the
+// coordinates, taken where every pixel takes them).
+bool SamplePicture(uvec4 texpage, vec2 coords, vec4 uv_limits, bool limited, vec2 dcoords, out vec4 texcol)
+{
+  texcol = vec4(0.0);
   uint info = v_replacement.x;
   if ((info & 0x80000000u) == 0u)
-    return texel;
+    return false;
+
+  // The limits name whole texels: the last one is read to its far edge.
+  // (At 1x coordinates are rounded to texels, not floored: as they are.)
+  if (limited)
+    coords = clamp(coords, uv_limits.xy, uv_limits.zw + vec2((RESOLUTION_SCALE == 1u) ? 0.0 : 0.998));
 
   // Palette textures come here in native texels, direct ones in scaled.
   bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
-  vec2 native = palette ? coords : (coords / float(RESOLUTION_SCALE));
+  float to_native = palette ? 1.0 : (1.0 / float(RESOLUTION_SCALE));
+  vec2 native = coords * to_native;
+  vec2 dnative = dcoords * to_native;
   vec4 hd;
   if ((info & 0x10000000u) != 0u)
   {
@@ -56,26 +91,26 @@ vec4 SampleFromVRAM(uvec4 texpage, vec2 coords)
     uint first_slot = info & 0xFFu;
     vec2 origin = vec2(float(first_slot & 15u), float(first_slot >> 4)) * 256.0;
     vec2 size = vec2(float((((info >> 12) & 0xFFu) + 1u) * 4u), float((((info >> 20) & 0xFFu) + 1u) * 4u));
-    hd = textureLod(samp_blocks, (origin + vec2(0.5) + local * (size - vec2(1.0))) / 4096.0, 0.0);
-    if (hd.a < 0.5)
-      return vec4(0.0);
-    return vec4(max(hd.rgb, vec3(1.0 / 255.0)), texel.a);
+    hd = ReadPicture(origin, size, local, dnative / rect_size);
   }
-  vec2 dims = PALETTE_4_BIT ? vec2(64.0, 64.0) : (PALETTE_8_BIT ? vec2(32.0, 64.0) : vec2(32.0, 32.0));
-  uvec2 first = uvec2(info & 0xFFu, (info >> 8) & 0xFFu);
-  uvec2 last = first + uvec2((info >> 30) & 1u, (info >> 29) & 1u);
-  uvec2 block = clamp(uvec2(max(floor(native / dims), vec2(0.0))), first, last);
-  uvec2 which = block - first;
-  uint slot = (v_replacement.y >> ((which.x + which.y * 2u) * 8u)) & 0xFFu;
-  if (slot == 255u)
-    return texel;
+  else
+  {
+    vec2 dims = PALETTE_4_BIT ? vec2(64.0, 64.0) : (PALETTE_8_BIT ? vec2(32.0, 64.0) : vec2(32.0, 32.0));
+    uvec2 first = uvec2(info & 0xFFu, (info >> 8) & 0xFFu);
+    uvec2 last = first + uvec2((info >> 30) & 1u, (info >> 29) & 1u);
+    uvec2 block = clamp(uvec2(max(floor(native / dims), vec2(0.0))), first, last);
+    uvec2 which = block - first;
+    uint slot = (v_replacement.y >> ((which.x + which.y * 2u) * 8u)) & 0xFFu;
+    if (slot == 255u)
+      return false;
 
-  vec2 local = clamp((native - vec2(block) * dims) / dims, vec2(0.0), vec2(1.0));
-  vec2 origin = vec2(float(slot & 15u), float(slot >> 4)) * 256.0;
-  hd = textureLod(samp_blocks, (origin + vec2(0.5) + local * 255.0) / 4096.0, 0.0);
-  if (hd.a < 0.5)
-    return vec4(0.0);
+    vec2 local = clamp((native - vec2(block) * dims) / dims, vec2(0.0), vec2(1.0));
+    vec2 origin = vec2(float(slot & 15u), float(slot >> 4)) * 256.0;
+    hd = ReadPicture(origin, vec2(256.0), local, dnative / dims);
+  }
   // Never the transparent texel by accident: a black picture pixel of an
   // opaque texel keeps one step of 8-bit colour, nothing at 5 bits.
-  return vec4(max(hd.rgb, vec3(1.0 / 255.0)), texel.a);
+  if (hd.a >= 0.5)
+    texcol = vec4(max(hd.rgb, vec3(1.0 / 255.0)), SampleFromVRAMBase(texpage, coords).a);
+  return true;
 }

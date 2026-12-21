@@ -207,7 +207,7 @@ float get_left_ratio(vec2 center, vec2 origin, vec2 direction, vec2 scale_in)
   return smoothstep(-sqrt(2.0) / 2.0, sqrt(2.0) / 2.0, v);
 }
 
-#define P(coord, xoffs, yoffs) SampleFromVRAM(texpage, clamp(coord + vec2(float(xoffs), float(yoffs)), uv_limits.xy, uv_limits.zw))
+#define P(coord, xoffs, yoffs) SampleFromVRAMBase(texpage, clamp(coord + vec2(float(xoffs), float(yoffs)), uv_limits.xy, uv_limits.zw))
 
 // ---- xBR FilteredSampleFromVRAM ------------------------------------
 void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
@@ -414,7 +414,13 @@ void main()
 
   vec4 texcol;
   float ialpha;
-  FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
+  // A pack's picture is read where the pixel is; the filter is for the
+  // console's own texels (batch_texture_blocks.glslinc).
+  vec2 dcoords = max(abs(dFdx(coords)), abs(dFdy(coords)));
+  if (SamplePicture(v_texpage, coords, uv_limits, true, dcoords, texcol))
+    ialpha = all(equal(texcol, vec4(0.0))) ? 0.0 : 1.0;
+  else
+    FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
   if (ialpha < 0.5)
     discard;
 

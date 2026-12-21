@@ -33,6 +33,9 @@
 #     same picture file, neither of its texels: shown, also when they name
 #     another rectangle of that size; one such name, or two with different
 #     pictures: not.
+#  11 at 3x a picture has more detail than the texels it replaces, the same
+#     with every texture filter; drawn at 1x it is averaged, not picked from;
+#  12 a resolution scale changed while the game runs is drawn at.
 #   5 a picture that cannot be read is not shown, and the game goes on.
 # Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
 #
@@ -109,7 +112,8 @@ PY
 
 # run NAME ENABLE [FILE...]: the game with these pack files; the screen in NAME.png
 # (the disc in $disc_dir)
-disc_dir=$games
+# ($extra: more lines of options.cfg, $steps: of the script)
+disc_dir=$games extra= steps=
 run()
 {
     local name=$1 enable=$2 root="$work/root-$1"
@@ -124,7 +128,8 @@ run()
     printf 'splash = 0\nseen_build = 1000000\nupdate_check = 0\ncovers = 0\n' > "$root/frontend.cfg"
     printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "%s"\n' \
         "$enable" > "$root/data/options.cfg"
-    printf '900 shot %s\n' "$name" > "$root/script.txt"
+    printf '%s' "$extra" >> "$root/data/options.cfg"
+    printf '%s900 shot %s\n' "$steps" "$name" > "$root/script.txt"
     SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_SCRIPT="$root/script.txt" \
         SWANSTATION_FRAMES=920 SWANSTATION_SIZE=1280x720 SWANSTATION_GAME="$disc_dir/Page Test (Europe).cue" \
         timeout 300 "$build/swanstation" > "$root/run.log" 2>&1 || true
@@ -267,6 +272,54 @@ SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$run_broken_root" SWANSTATION_SCRIPT
 read -r g m _ < <(colours broken)
 check "a broken picture: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && echo 1 || echo 0)"
 check "a broken picture: said, and the game ran on" "$(grep -q "Failed to load '.*$good'" "$run_broken_root/psswanstation-boot.log" && grep -q "game: stopped\|quit" "$run_broken_root/psswanstation-boot.log" && echo 1 || echo 0)"
+
+# 11, 12: stripes of 5 pixels in a picture of 1024, 8 to a texel: not in
+# step with the texels, so that reading one point of each shows.
+python3 - "$work/stripes.png" <<'PY'
+import sys
+from PIL import Image
+img = Image.new("RGBA", (1024, 1024), (240, 240, 240, 255))
+for x in range(0, 1024, 10):
+    img.paste((16, 16, 16, 255), (x, 0, x + 5, 1024))
+img.save(sys.argv[1])
+PY
+# stripes NAME: how much neighbouring pixels differ in the sprite's middle, on average
+stripes()
+{
+    python3 -I - "$work/root-$1/$1.png" <<'PY'
+import sys
+from PIL import Image
+img = Image.open(sys.argv[1]).convert("L")
+w, h = img.size
+y, x0, x1 = h * 80 // 240, w * 12 // 32, w * 15 // 32
+row = [img.getpixel((x, y)) for x in range(x0, x1)]
+print(sum(abs(a - b) for a, b in zip(row, row[1:])) // (len(row) - 1))
+PY
+}
+# same NAME NAME: whether the sprite's middle is the same in both
+same()
+{
+    python3 -I - "$work/root-$1/$1.png" "$work/root-$2/$2.png" <<'PY'
+import sys
+from PIL import Image, ImageChops
+a, b = (Image.open(f).convert("RGB") for f in sys.argv[1:3])
+w, h = a.size
+box = (w * 9 // 32, h * 60 // 240, w * 15 // 32, h * 120 // 240)
+print(1 if max(m for _, m in ImageChops.difference(a.crop(box), b.crop(box)).getextrema()) <= 2 else 0)
+PY
+}
+x3='swanstation_GPU_ResolutionScale = "3"'$'\n'
+extra=$x3 run x3 true "$good=stripes.png"
+for filter in Bilinear JINC2 xBR; do
+    extra=$x3'swanstation_GPU_TextureFilter = "'$filter'"'$'\n' run "x3$filter" true "$good=stripes.png"
+    check "the picture is the same with $filter as with Nearest" "$(same x3 "x3$filter")"
+done
+steps=$'300 option swanstation_GPU_ResolutionScale 3\n' run switch true "$good=stripes.png"
+check "a scale changed while the game runs is drawn at" "$(same x3 switch)"
+run x1 true "$good=stripes.png"
+v1=$(stripes x1) v3=$(stripes x3)
+check "at 3x the picture has its detail ($v3)" $((v3 > 20))
+check "at 1x it is averaged ($v1)" $((v1 < 18))
 
 [[ $fail == 0 ]] && echo "texpage-pictures: passed"
 exit $fail

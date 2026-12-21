@@ -475,11 +475,13 @@ int main(int argc, char **argv)
 	diag::mark("main: running");
 
 #ifdef SWANSTATION_HOST
-	// Test runs: a game to start at once, and a frame to stop at.
+	// Test runs: a game to start at once (from its resume state with
+	// SWANSTATION_RESUME), and a frame to stop at.
 	const char *testGame = getenv("SWANSTATION_GAME");
 	const char *testFrames = getenv("SWANSTATION_FRAMES");
 	const uint64_t lastFrame = testFrames != nullptr ? strtoull(testFrames, nullptr, 10) : 0;
-	if (testGame != nullptr && !host::start(strcmp(testGame, "bios") == 0 ? "" : testGame))
+	if (testGame != nullptr && !host::start(strcmp(testGame, "bios") == 0 ? "" : testGame,
+			getenv("SWANSTATION_RESUME") != nullptr ? (int)host::ResumeSlot : -1))
 		diag::mark("main: the test game did not start: %s", host::lastError().c_str());
 #endif
 

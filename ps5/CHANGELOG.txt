@@ -19,8 +19,8 @@ Build 32 (not yet released)
     draws from within one named rectangle (a polygon up to its far edges,
     which it does not read), whose texels and palette match a name, shows
     its picture; anything else is drawn as before, and packs of
-    texture blocks and of whole uploads work as they did. Not yet checked in
-    a game on the console.
+    texture blocks and of whole uploads work as they did. Seen in a game on
+    the PC, battles too, and in its menus on the console.
   - The hash finder stays, as a diagnosis: with "Write Out Texture Blocks"
     on too, it writes to the boot log which of a pack's hashes the game's
     textures give ("Texpage hash finder" lines), and the pages and palettes
@@ -48,7 +48,17 @@ Build 32 (not yet released)
     for shows that picture
     ("Texpage picture shown by its palette"): packs made in another save
     (portraits whose neighbours differ) then show too.
+  - The pictures of texture packs (texpage- and texture blocks) keep all of
+    their detail with every texture filter: with Bilinear, JINC2 (the
+    Beautiful preset's) and xBR they were read once per texel of the game's
+    and came out blurred or hatched. Drawn smaller than they are, they are
+    averaged and no longer speckle, and their right and bottom edges are
+    drawn whole.
   Fixed
+  - The internal resolution scale changed while a game runs is drawn at. The
+    emulator waited for the front end to make its hardware context anew,
+    which ours does not, and went on at the old scale until the next start;
+    Adaptive Resolution Scale had no effect for the same reason.
   - The button that closes the menu over a game (Cross on Resume, Circle,
     OPTIONS, or Cross on a save state to load) reached the game for one of
     its frames when still held: build 30 kept it from the game only from

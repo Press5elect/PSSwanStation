@@ -268,6 +268,7 @@ void main()
   // skipped and v_uv_limits contents (potentially zero, since
   // ComputePolygonUVLimits didn't run on the vertex) are not read.
   vec4 texcol;
+  vec2 dcoords = max(abs(dFdx(coords)), abs(dFdy(coords)));
   if (u_uv_limits != 0u)
   {
     vec4 uv_limits = v_uv_limits;
@@ -279,11 +280,12 @@ void main()
       uv_limits = uv_limits * float(RESOLUTION_SCALE);
       uv_limits.zw += float(RESOLUTION_SCALE - 1u);
     }
-    texcol = SampleFromVRAM(v_texpage, clamp(coords, uv_limits.xy, uv_limits.zw));
+    if (!SamplePicture(v_texpage, coords, uv_limits, true, dcoords, texcol))
+      texcol = SampleFromVRAMBase(v_texpage, clamp(coords, uv_limits.xy, uv_limits.zw));
   }
-  else
+  else if (!SamplePicture(v_texpage, coords, vec4(0.0), false, dcoords, texcol))
   {
-    texcol = SampleFromVRAM(v_texpage, coords);
+    texcol = SampleFromVRAMBase(v_texpage, coords);
   }
 
   // Transparent-texel discard: VRAM rgba 0000h is the "no draw" sentinel.
