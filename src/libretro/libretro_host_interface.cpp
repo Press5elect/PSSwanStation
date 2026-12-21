@@ -1640,8 +1640,10 @@ void HostInterface::UpdateSettings()
       // moves base only (Box -> base / N, otherwise base * N). The
       // SET_GEOMETRY path is correct - and crucial - for any
       // downsample-only change.
+      bool scale_applied = true;
       if (resolution_scale_changed)
       {
+        const uint32_t starts = m_hardware_renderer_starts;
         ReportMessage("Resolution changed, updating system AV info...");
         UpdateSystemAVInfo(true);
 
@@ -1652,6 +1654,11 @@ void HostInterface::UpdateSettings()
           else if (!m_using_hardware_renderer && !hw_context_requested)
             SwitchToHardwareRenderer();
         }
+
+        // A frontend that only noted the size (the hardware context is the
+        // one it was, as in PSSwanStation's own) leaves the renderer at the
+        // old scale: the common check below then changes it in place.
+        scale_applied = !m_using_hardware_renderer || m_hardware_renderer_starts != starts;
       }
       else
       {
@@ -1664,7 +1671,8 @@ void HostInterface::UpdateSettings()
       }
 
       // Don't let the base class mess with the GPU.
-      old_settings.gpu_resolution_scale = g_settings.gpu_resolution_scale;
+      if (scale_applied)
+        old_settings.gpu_resolution_scale = g_settings.gpu_resolution_scale;
     }
 
     if (g_settings.memory_card_types[0] != old_settings.memory_card_types[0])
@@ -2432,6 +2440,7 @@ void HostInterface::SwitchToHardwareRenderer()
   System::RecreateGPU(renderer.value());
   display->DestroyRenderDevice();
   m_using_hardware_renderer = true;
+  m_hardware_renderer_starts++;
 }
 
 void HostInterface::HardwareRendererContextDestroy()

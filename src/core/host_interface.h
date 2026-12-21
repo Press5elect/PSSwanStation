@@ -251,6 +251,10 @@ private:
   bool m_hw_render_callback_valid = false;
   bool m_using_hardware_renderer = false;
 
+  // Counts the times the hardware renderer was made: tells whether the frontend
+  // made its context anew while it was told of a new picture size.
+  uint32_t m_hardware_renderer_starts = 0;
+
   retro_rumble_interface m_rumble_interface = {};
   bool m_rumble_interface_valid = false;
   bool m_supports_input_bitmasks = false;
