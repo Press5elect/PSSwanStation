@@ -34,6 +34,7 @@ add_library(core
     gpu_hw.cpp
     gpu_hw_texture_blocks.cpp
     gpu_hw_texpage_finder.cpp
+    gpu_hw_texture_pages.cpp
     gpu_hw.h
     gpu_hw_opengl.cpp
     gpu_hw_opengl.h

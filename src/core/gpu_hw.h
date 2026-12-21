@@ -606,6 +606,15 @@ protected:
   // A backend that can sample the atlas says so and takes a slot's picture.
   virtual bool SupportsTextureBlocks() const { return false; }
   virtual bool UploadTextureBlock(uint32_t slot, const uint32_t* rgba) { return false; }
+  // A picture of width x height RGBA8 pixels (rows packed) at x, y of the atlas.
+  virtual bool UploadTextureAtlasRect(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const uint32_t* rgba)
+  {
+    return false;
+  }
+  // cols x rows slots of the atlas for a picture (key as TextureBlockState::Slot), what held
+  // them given up; the first slot, or -1. May flush the batch (a slot reused), and leaves room
+  // for the primitive.
+  int AllocateTextureAtlasSlots(uint32_t cols, uint32_t rows, uint64_t key);
   // Video memory as the CPU wrote it, kept beside the GPU's while packs are
   // in use; drawing marks what it touches as unknown.
   void UpdateTextureBlocksActive();
@@ -628,6 +637,11 @@ protected:
   // May flush the batch (a slot reused), and leaves room for the primitive.
   bool LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, uint32_t* replacement,
                            uint32_t* replacement_slots);
+  // PSSwanStation: texpage-*.png pictures (gpu_hw_texture_pages.cpp), looked for first by
+  // LookupTextureBlocks: a primitive reading only texels within one named rectangle whose
+  // texels and palette entries hash to a name's.
+  bool LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, uint32_t* replacement,
+                     uint32_t* replacement_slots);
 
   // PSSwanStation: the texpage hash finder (gpu_hw_texpage_finder.cpp), on
   // while the game's texture folder has texpage-*.png names. It replaces

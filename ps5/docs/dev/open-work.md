@@ -206,7 +206,7 @@ After build 28 (not in a test build yet):
 
 ## To do
 
-- **Texture packs made for newer DuckStation releases (`texpage-`), issue 9: the hash finder** (2026-12-21).
+- **Texture packs made for newer DuckStation releases (`texpage-`), issue 9: shown; not yet seen in a game on the console** (2026-12-21).
   At first not taken up (looked into at the owner's word): The pack the issue names (a GameBanana mod) was downloaded into a folder outside the repository and listed, then
   deleted: its Russian part and part 1 (part 2 not downloaded). They hold only pictures (230 in
   part 1, 1 in the Russian part), with no readme, configuration or alias list. They are named
@@ -234,9 +234,17 @@ After build 28 (not in a test build yet):
   matched, all one way: XXH3-64 of the named palette entries, and XXH3-64 of the named rectangle
   in the page (texpage-audit.md, "What the console showed"). X counts texels (the pack's
   41 names with X other than 0 all fit the 256-texel page that way, 24 ending at its edge; as
-  halfwords 32 would not). Then: a way
-  that gives many of the pack's hashes is the format, and Phases 2-5 of the audit's plan follow; no
-  way, and it stops and is recorded.
+  halfwords 32 would not). Then the pictures: `src/core/gpu_hw_texture_pages.cpp`. A primitive
+  drawn with a 4- or 8-bit texture, no texture window, its texture coordinates within one named
+  rectangle whose texels and palette entries (neither drawn by the GPU) give a name's hashes,
+  shows the name's picture, from the texture blocks' atlas (up to 4 x 4 slots; larger pictures
+  made smaller); the fragment shader maps the rectangle onto it (bit 28 of the replacement word).
+  Blocks are looked for after, as before; the atlas's slots are given out by one allocator for
+  both. The finder is on only with "Write Out Texture Blocks" now. `ps5/tests/texpage-pictures`
+  checks it on the test disc (shown and the right way round, with a 1030-pixel picture; not with
+  the setting off, another palette, a rectangle read beyond, a broken picture). Not done: shapes
+  reading across two named rectangles (kept as the game's), 15-bit (direct) pictures, `texupload-`
+  names, a pack's config.yaml. Waiting for the console, the issue's game and pack.
 
 ## Ideas not taken up yet
 

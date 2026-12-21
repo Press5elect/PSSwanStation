@@ -119,6 +119,15 @@ the game's opening, a field and its menu). Every match is one way:
 So most of the pack's names were simply not on screen in that run; the way is the same for all
 that were. Phase 2 can start on this definition, X being settled by the next run.
 
+## Done (2026-12-21)
+
+Phases 2-4 as below, with these differences: no new setting (the pictures are shown while "HD
+Texture Packs" is on, as the other packs are; it is off at first); the pictures go into the
+texture blocks' atlas, in up to 4 x 4 slots, rather than a texture each; a primitive is
+replaced only when all of its texture coordinates lie within one named rectangle (one that
+reads across two keeps the console's texels). Tests: `ps5/tests/texpage-pictures`. The console
+is next.
+
 ## Plan, once the hashes are known
 
 1. `texture_replacements.cpp`: parse `texpage-` names (all fields kept as given, recursive scan of

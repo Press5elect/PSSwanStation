@@ -3965,6 +3965,16 @@ std::unique_ptr<GPU> GPU::CreateHardwareVulkanRenderer()
 
 bool GPU_HW_Vulkan::UploadTextureBlock(uint32_t slot, const uint32_t* rgba)
 {
+  const uint32_t per_row = TEXTURE_BLOCK_ATLAS_SIZE / TEXTURE_BLOCK_SLOT_SIZE;
+  return UploadTextureAtlasRect((slot % per_row) * TEXTURE_BLOCK_SLOT_SIZE, (slot / per_row) * TEXTURE_BLOCK_SLOT_SIZE,
+                                TEXTURE_BLOCK_SLOT_SIZE, TEXTURE_BLOCK_SLOT_SIZE, rgba);
+}
+
+bool GPU_HW_Vulkan::UploadTextureAtlasRect(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
+                                           const uint32_t* rgba)
+{
+  if (width == 0 || height == 0 || x + width > TEXTURE_BLOCK_ATLAS_SIZE || y + height > TEXTURE_BLOCK_ATLAS_SIZE)
+    return false;
   if (m_texture_block_atlas.GetWidth() != TEXTURE_BLOCK_ATLAS_SIZE)
   {
     // The atlas itself, the first time a pack has a picture to show: what was
@@ -3991,7 +4001,7 @@ bool GPU_HW_Vulkan::UploadTextureBlock(uint32_t slot, const uint32_t* rgba)
 
   if (!CreateTextureReplacementStreamBuffer())
     return false;
-  const uint32_t size = TEXTURE_BLOCK_SLOT_SIZE * TEXTURE_BLOCK_SLOT_SIZE * sizeof(uint32_t);
+  const uint32_t size = width * height * sizeof(uint32_t);
   const uint32_t alignment = static_cast<uint32_t>(g_vulkan_context->GetBufferImageGranularity());
   if (!m_texture_replacment_stream_buffer.ReserveMemory(size, alignment))
     return false; // tried again at a later draw
@@ -4000,11 +4010,7 @@ bool GPU_HW_Vulkan::UploadTextureBlock(uint32_t slot, const uint32_t* rgba)
   m_texture_replacment_stream_buffer.CommitMemory(size);
 
   EndRenderPass();
-  const uint32_t per_row = TEXTURE_BLOCK_ATLAS_SIZE / TEXTURE_BLOCK_SLOT_SIZE;
-  m_texture_block_atlas.UpdateFromBuffer(g_vulkan_context->GetCurrentCommandBuffer(), 0, 0,
-                                         (slot % per_row) * TEXTURE_BLOCK_SLOT_SIZE,
-                                         (slot / per_row) * TEXTURE_BLOCK_SLOT_SIZE, TEXTURE_BLOCK_SLOT_SIZE,
-                                         TEXTURE_BLOCK_SLOT_SIZE, m_texture_replacment_stream_buffer.GetBuffer(), offset,
-                                         TEXTURE_BLOCK_SLOT_SIZE);
+  m_texture_block_atlas.UpdateFromBuffer(g_vulkan_context->GetCurrentCommandBuffer(), 0, 0, x, y, width, height,
+                                         m_texture_replacment_stream_buffer.GetBuffer(), offset, width);
   return true;
 }

@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+# PSSwanStation - texpage- pictures shown (src/core/gpu_hw_texture_pages.cpp),
+# on the PC with the Vulkan renderer.
+#
+#   ps5/tests/texpage-pictures/run.sh
+#
+# A test disc uploads a 4-bit page and a palette and draws a 128 x 128 sprite
+# from texels 0,0 to 127,127 of the page (make-test-disc.py --texpage). A pack
+# names that rectangle, its texture hash XXH3-64 of the rectangle's halfwords
+# and its palette hash XXH3-64 of entries 0-15 (as the console showed packs
+# make them), with a picture green on its left half and magenta on its right.
+#   1 with HD Texture Packs on, the picture is shown, the right way round (it
+#     is 1030 x 1030: made smaller, to 1028, and in 4 x 4 slots of the atlas);
+#   2 with them off, it is not;
+#   3 a name whose palette hash is not the palette's is not shown;
+#   4 a name whose rectangle the sprite reads beyond (64 x 64) is not shown;
+#   5 a picture that cannot be read is not shown, and the game goes on.
+# Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
+#
+# SPDX-FileCopyrightText: 2026 Press5elect
+# SPDX-License-Identifier: GPL-3.0-or-later
+set -euo pipefail
+ps5=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+src=$(cd -- "$ps5/.." && pwd)
+build="$src/build-host"
+cmake --build "$build" --target swanstation >/dev/null
+work=${KEEP:-$(mktemp -d)}
+mkdir -p "$work"
+trap '[[ -n ${KEEP:-} ]] || rm -rf -- "${work:?}"' EXIT
+fail=0
+check() { if [[ $2 == 1 ]]; then echo "  ok    $1"; else echo "  FAIL  $1"; fail=1; fi; }
+
+cat > "$work/hash.c" <<'C'
+#define XXH_INLINE_ALL
+#include "xxhash.h"
+#include <stdio.h>
+int main(int argc, char **argv)
+{
+	FILE *f = fopen(argv[1], "rb");
+	static unsigned char data[1 << 20];
+	size_t n = fread(data, 1, sizeof(data), f);
+	fclose(f);
+	printf("%016llX\n", (unsigned long long)XXH3_64bits(data, n));
+	return 0;
+}
+C
+cc -O1 -I "$src/dep/xxhash/include" -I "$src/dep/xxhash/src" "$work/hash.c" -o "$work/hash"
+
+serial=SLES-01208
+games="$work/games"
+mkdir -p "$games"
+python3 "$ps5/tools/make-test-disc.py" "$games/Page Test (Europe).cue" --serial $serial --texpage "$work" >/dev/null
+# The sprite's rectangle: 128 x 128 texels at 0,0 of the 4-bit page, 32 halfwords a row.
+python3 - "$work" <<'PY'
+import sys
+w = sys.argv[1]
+page = open(f"{w}/page.bin", "rb").read()
+open(f"{w}/rect.bin", "wb").write(b"".join(page[row * 128:row * 128 + 64] for row in range(128)))
+open(f"{w}/rect64.bin", "wb").write(b"".join(page[row * 128:row * 128 + 32] for row in range(64)))
+PY
+rect=$("$work/hash" "$work/rect.bin")
+rect64=$("$work/hash" "$work/rect64.bin")
+clut=$("$work/hash" "$work/clut.bin")
+python3 - "$work/picture.png" <<'PY'
+import sys
+from PIL import Image
+img = Image.new("RGBA", (1030, 1030), (255, 0, 255, 255))
+img.paste((0, 255, 0, 255), (0, 0, 515, 1030))
+img.save(sys.argv[1])
+PY
+
+# run NAME ENABLE [FILE...]: the game with these pack files; the screen in NAME.png
+run()
+{
+    local name=$1 enable=$2 root="$work/root-$1"
+    shift 2
+    rm -rf "$root"
+    mkdir -p "$root/data" "$root/textures/$serial"
+    for f in "$@"; do cp -- "$work/picture.png" "$root/textures/$serial/$f"; done
+    printf 'splash = 0\nseen_build = 1000000\nupdate_check = 0\ncovers = 0\n' > "$root/frontend.cfg"
+    printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "%s"\n' \
+        "$enable" > "$root/data/options.cfg"
+    printf '900 shot %s\n' "$name" > "$root/script.txt"
+    SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_SCRIPT="$root/script.txt" \
+        SWANSTATION_FRAMES=920 SWANSTATION_SIZE=1280x720 SWANSTATION_GAME="$games/Page Test (Europe).cue" \
+        timeout 300 "$build/swanstation" > "$root/run.log" 2>&1 || true
+    [[ -f $root/$name.png ]] || { echo "texpage-pictures: $name took no picture"; tail -20 "$root/psswanstation-boot.log"; exit 1; }
+}
+# colours NAME: "green magenta" pixel counts, and whether the green ones are left of the magenta ones
+colours()
+{
+    python3 -I - "$work/root-$1/$1.png" <<'PY'
+import sys
+from PIL import Image
+img = Image.open(sys.argv[1]).convert("RGB")
+g = m = 0
+gx = mx = 0
+for y in range(0, img.height, 2):
+    for x in range(0, img.width, 2):
+        r, gg, b = img.getpixel((x, y))
+        if gg > 200 and r < 60 and b < 60:
+            g += 1; gx += x
+        elif r > 200 and b > 200 and gg < 60:
+            m += 1; mx += x
+left = g > 0 and m > 0 and gx / g < mx / m
+print(g, m, 1 if left else 0)
+PY
+}
+shown() { grep -q "Texpage picture shown: texpage-P4-$1" "$work/root-$2/psswanstation-boot.log" && echo 1 || echo 0; }
+
+good="texpage-P4-$rect-$clut-64x256-0-0-128x128-P0-15.png"
+run on true "$good"
+read -r g m left < <(colours on)
+echo "  with the picture: $g green, $m magenta (a pixel in four)"
+check "on: the picture is shown (log)" "$(shown "$rect-$clut" on)"
+check "on: its colours on the screen" "$([[ $g -gt 2000 && $m -gt 2000 ]] && echo 1 || echo 0)"
+check "on: green on the left, magenta on the right" "$left"
+
+run off false "$good"
+read -r g m _ < <(colours off)
+check "off: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && echo 1 || echo 0)"
+check "off: nothing in the log" "$(shown "$rect" off | sed 's/1/0/;t;s/0/1/')"
+
+run palette true "texpage-P4-$rect-0123456789ABCDEF-64x256-0-0-128x128-P0-15.png"
+read -r g m _ < <(colours palette)
+check "another palette: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && echo 1 || echo 0)"
+
+run small true "texpage-P4-$rect64-$clut-64x256-0-0-64x64-P0-15.png"
+read -r g m _ < <(colours small)
+check "a rectangle the sprite reads beyond: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && echo 1 || echo 0)"
+
+run broken true "$good"
+printf 'not a picture' > "$work/root-broken/textures/$serial/$good"
+run_broken_root="$work/root-broken"
+# (run copies the picture again; write the broken one and run the game by hand)
+SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$run_broken_root" SWANSTATION_SCRIPT="$run_broken_root/script.txt" \
+    SWANSTATION_FRAMES=920 SWANSTATION_SIZE=1280x720 SWANSTATION_GAME="$games/Page Test (Europe).cue" \
+    timeout 300 "$build/swanstation" > "$run_broken_root/run.log" 2>&1 || true
+read -r g m _ < <(colours broken)
+check "a broken picture: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && echo 1 || echo 0)"
+check "a broken picture: said, and the game ran on" "$(grep -q "Failed to load '.*$good'" "$run_broken_root/psswanstation-boot.log" && grep -q "game: stopped\|quit" "$run_broken_root/psswanstation-boot.log" && echo 1 || echo 0)"
+
+[[ $fail == 0 ]] && echo "texpage-pictures: passed"
+exit $fail

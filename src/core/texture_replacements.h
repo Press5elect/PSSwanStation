@@ -83,6 +83,8 @@ public:
   };
   bool HasTexpageNames() const { return !m_texpage_names.empty(); }
   const std::vector<TexpageName>& GetTexpageNames() const { return m_texpage_names; }
+  // The picture of GetTexpageNames()[index] (gpu_hw_texture_pages.cpp).
+  bool LoadTexpage(size_t index, TextureReplacementTexture* out) const;
   // A name, parsed (false when it is not one); for the finder and its test.
   static bool ParseTexpageName(const char* title, TexpageName* out);
   // Changes whenever the replacements are looked for again (a new game, a setting).
@@ -119,6 +121,7 @@ private:
   std::unordered_map<uint64_t, std::string> m_texture_block_replacements; // (bits << 56) ^ hash
   std::unordered_map<uint64_t, bool> m_texture_blocks_dumped;
   std::vector<TexpageName> m_texpage_names;
+  std::vector<std::string> m_texpage_paths; // the file of each name
   uint32_t m_generation = 1;
 };
 

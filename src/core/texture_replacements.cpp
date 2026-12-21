@@ -167,6 +167,19 @@ bool TextureReplacements::LoadTextureBlock(uint32_t bits, uint64_t hash, Texture
   return true;
 }
 
+bool TextureReplacements::LoadTexpage(size_t index, TextureReplacementTexture* out) const
+{
+  if (index >= m_texpage_paths.size())
+    return false;
+  if (!Common::LoadImageFromFile(out, m_texpage_paths[index].c_str()) || out->GetWidth() == 0 ||
+      out->GetHeight() == 0)
+  {
+    Log_ErrorPrintf("Failed to load '%s'", m_texpage_paths[index].c_str());
+    return false;
+  }
+  return true;
+}
+
 bool TextureReplacements::WriteTexpageFinderCapture(const char* file_name, const void* data, size_t size,
                                                     const char* index_line)
 {
@@ -289,6 +302,7 @@ void TextureReplacements::Reload()
   m_texture_block_replacements.clear();
   m_texture_blocks_dumped.clear();
   m_texpage_names.clear();
+  m_texpage_paths.clear();
   m_generation++;
 
   if (g_settings.texture_replacements.AnyReplacementsEnabled())
@@ -297,8 +311,7 @@ void TextureReplacements::Reload()
     Log_InfoPrintf("Texture replacement off (texture blocks and VRAM write replacements); '%s' not read",
                    GetSourceDirectory().c_str());
   if (!m_texpage_names.empty())
-    Log_InfoPrintf("Texpage hash finder: %zu texpage- names in the pack (nothing is replaced by them)",
-                   m_texpage_names.size());
+    Log_InfoPrintf("Texpage hash finder: %zu texpage- names in the pack", m_texpage_names.size());
 
   if (g_settings.texture_replacements.preload_textures)
     PreloadTextures();
@@ -408,7 +421,10 @@ void TextureReplacements::FindTextures(const std::string& dir)
       {
         // Counted either way, so the log can say the setting is what keeps the finder off.
         if (g_settings.texture_replacements.enable_texture_blocks)
+        {
           m_texpage_names.push_back(texpage);
+          m_texpage_paths.push_back(fd.FileName);
+        }
         else
           texpage_names_unused++;
         continue;
@@ -457,7 +473,7 @@ void TextureReplacements::FindTextures(const std::string& dir)
                  g_settings.texture_replacements.enable_texture_blocks ? "on" : "off",
                  g_settings.texture_replacements.enable_vram_write_replacements ? "on" : "off");
   if (texpage_names_unused > 0)
-    Log_WarningPrintf("Texpage hash finder: %zu texpage- names in the pack, not looked for while texture blocks "
+    Log_WarningPrintf("Texpage hash finder: %zu texpage- names in the pack, not shown while texture blocks "
                       "(\"HD Texture Packs\") are off",
                       texpage_names_unused);
 }

@@ -78,10 +78,11 @@ uint32_t RGBA5551ToRGBA8(uint16_t c)
 void GPU_HW::UpdateTextureBlocksActive()
 {
   const uint32_t generation = g_texture_replacements.GetGeneration();
-  // The texpage hash finder (gpu_hw_texpage_finder.cpp) reads the copy of
-  // video memory too.
-  const bool want = SupportsTextureBlocks() && (g_texture_replacements.HasTextureBlocks() ||
-                                                g_texture_replacements.DumpingTextureBlocks() || TexpageFinderWanted());
+  // texpage- pictures (gpu_hw_texture_pages.cpp) and the texpage hash finder
+  // (gpu_hw_texpage_finder.cpp) read the copy of video memory too.
+  const bool want = SupportsTextureBlocks() &&
+                    (g_texture_replacements.HasTextureBlocks() || g_texture_replacements.DumpingTextureBlocks() ||
+                     g_texture_replacements.HasTexpageNames() || TexpageFinderWanted());
   if (!want)
   {
     if (m_texture_blocks)
@@ -110,9 +111,11 @@ void GPU_HW::UpdateTextureBlocksActive()
 
   // Learn video memory as it is now (ReadVRAM ends in TextureBlocksReadBack).
   ReadVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
-  Log_InfoPrintf("Texture blocks on (%s)", g_texture_replacements.HasTextureBlocks() ? "a pack"
-                                           : g_texture_replacements.DumpingTextureBlocks() ? "writing out"
-                                                                                           : "the texpage hash finder");
+  Log_InfoPrintf("Texture blocks on (%s%s%s)", g_texture_replacements.HasTextureBlocks() ? "a pack of blocks"
+                                               : g_texture_replacements.HasTexpageNames()  ? "texpage- pictures"
+                                                                                            : "writing out",
+                 TexpageFinderWanted() ? ", the texpage hash finder" : "",
+                 g_texture_replacements.HasTextureBlocks() && g_texture_replacements.HasTexpageNames() ? ", texpage- pictures" : "");
   UpdateTexpageFinder();
 }
 
@@ -299,11 +302,14 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
     return false;
   if (m_texpage_finder)
     TexpageFinderDraw();
-  // On for the texpage hash finder alone: no block has a picture.
-  if (!g_texture_replacements.HasTextureBlocks() && !g_texture_replacements.DumpingTextureBlocks())
-    return false;
   const GPUTextureWindow& window = m_draw_mode.texture_window;
   if (window.and_x != 0xFF || window.and_y != 0xFF || window.or_x != 0 || window.or_y != 0)
+    return false;
+  // A texpage- picture first; then blocks, when there is a pack of them (or they are written out).
+  if (g_texture_replacements.HasTexpageNames() &&
+      LookupTexpage(min_u, max_u, min_v, max_v, replacement, replacement_slots))
+    return true;
+  if (!g_texture_replacements.HasTextureBlocks() && !g_texture_replacements.DumpingTextureBlocks())
     return false;
 
   TextureBlockState& s = *m_texture_blocks;
@@ -446,31 +452,16 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
         }
 
         // A free slot, or the one used longest ago.
-        slot = 0;
-        for (uint32_t i = 0; i < TEXTURE_BLOCK_SLOTS; i++)
-        {
-          if (s.slots[i].key == 0)
-          {
-            slot = i;
-            break;
-          }
-          if (s.slots[i].last_use < s.slots[slot].last_use)
-            slot = i;
-        }
-        // The batch being built may still read the old picture there.
-        if (s.slots[slot].key != 0 && s.slots[slot].flush_serial == m_flush_serial)
-        {
-          FlushRender();
-          EnsureVertexBufferSpaceForCurrentCommand();
-        }
+        const int allocated = AllocateTextureAtlasSlots(1, 1, pkey);
+        if (allocated < 0)
+          continue;
+        slot = static_cast<uint32_t>(allocated);
         const bool uploaded = UploadTextureBlock(slot, scaled.data());
         // (Making the atlas the first time sends the batch to the GPU.)
         if (!m_batch_current_vertex_ptr)
           EnsureVertexBufferSpaceForCurrentCommand();
         if (!uploaded)
           continue;
-        if (s.slots[slot].key != 0)
-          s.resident.erase(s.slots[slot].key);
         s.slots[slot].key = pkey;
         s.resident.emplace(pkey, static_cast<uint8_t>(slot));
       }
@@ -494,4 +485,77 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
   *replacement = 0x80000000u | ((bx1 > bx0) ? (1u << 30) : 0u) | ((by1 > by0) ? (1u << 29) : 0u) | (by0 << 8) | bx0;
   *replacement_slots = slots;
   return true;
+}
+
+int GPU_HW::AllocateTextureAtlasSlots(uint32_t cols, uint32_t rows, uint64_t key)
+{
+  TextureBlockState& s = *m_texture_blocks;
+  constexpr uint32_t PER_ROW = TEXTURE_BLOCK_ATLAS_SIZE / TEXTURE_BLOCK_SLOT_SIZE;
+  if (cols == 0 || rows == 0 || cols > PER_ROW || rows > PER_ROW)
+    return -1;
+
+  // The first place whose slots are all free; else the one whose newest use is oldest. (Slot
+  // 255, the last, is "none".)
+  int best = -1;
+  uint64_t best_age = ~uint64_t(0);
+  for (uint32_t gy = 0; gy + rows <= PER_ROW && !(best >= 0 && best_age == 0); gy++)
+  {
+    for (uint32_t gx = 0; gx + cols <= PER_ROW; gx++)
+    {
+      bool fits = true;
+      uint64_t age = 0;
+      for (uint32_t y = 0; y < rows && fits; y++)
+      {
+        for (uint32_t x = 0; x < cols; x++)
+        {
+          const uint32_t index = (gy + y) * PER_ROW + gx + x;
+          if (index >= TEXTURE_BLOCK_SLOTS)
+          {
+            fits = false;
+            break;
+          }
+          if (s.slots[index].key != 0)
+            age = std::max(age, s.slots[index].last_use + 1);
+        }
+      }
+      if (fits && age < best_age)
+      {
+        best = static_cast<int>(gy * PER_ROW + gx);
+        best_age = age;
+        if (age == 0)
+          break;
+      }
+    }
+  }
+  if (best < 0)
+    return -1;
+
+  // What held them is given up whole (a picture of several slots from all of them).
+  std::vector<uint64_t> evicted;
+  for (uint32_t y = 0; y < rows; y++)
+    for (uint32_t x = 0; x < cols; x++)
+    {
+      const uint64_t old_key = s.slots[best + y * PER_ROW + x].key;
+      if (old_key != 0 && std::find(evicted.begin(), evicted.end(), old_key) == evicted.end())
+        evicted.push_back(old_key);
+    }
+  bool in_batch = false;
+  for (uint32_t i = 0; i < TEXTURE_BLOCK_SLOTS; i++)
+    in_batch |= s.slots[i].key != 0 && s.slots[i].flush_serial == m_flush_serial &&
+                std::find(evicted.begin(), evicted.end(), s.slots[i].key) != evicted.end();
+  // The batch being built may still read the old picture there.
+  if (in_batch)
+  {
+    FlushRender();
+    EnsureVertexBufferSpaceForCurrentCommand();
+  }
+  for (const uint64_t old_key : evicted)
+  {
+    s.resident.erase(old_key);
+    for (uint32_t i = 0; i < TEXTURE_BLOCK_SLOTS; i++)
+      if (s.slots[i].key == old_key)
+        s.slots[i] = TextureBlockState::Slot();
+  }
+  (void)key;
+  return best;
 }

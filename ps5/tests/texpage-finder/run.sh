@@ -14,9 +14,10 @@
 #   4 find a named rectangle's hash made with the low half of XXH3-128;
 #   5 find a palette hash made with XXH64 over a named range (4-9);
 #   6 not report the decoy name's made-up hashes;
-#   7 replace nothing (no picture is loaded for these names).
+#   7 run only while "Write Out Texture Blocks" is on as well (since
+#     texpage- pictures are shown, it is a diagnosis).
 # This checks the finder's machinery only; what it says about a real pack is
-# for the console. Needs the PC build (build-host), python3, pycdlib and a C compiler.
+# for the console. (The pictures themselves: ps5/tests/texpage-pictures.) Needs the PC build (build-host), python3, pycdlib and a C compiler.
 #
 # SPDX-FileCopyrightText: 2026 Press5elect
 # SPDX-License-Identifier: GPL-3.0-or-later
@@ -56,8 +57,9 @@ serial=SLES-01208
 mkdir -p "$root/games" "$root/data" "$root/textures/$serial/replacements/more"
 python3 "$ps5/tools/make-test-disc.py" "$root/games/Page Test (Europe).cue" --serial $serial --texpage "$work" >/dev/null
 printf 'splash = 0\nseen_build = 1000000\nupdate_check = 0\ncovers = 0\n' > "$root/frontend.cfg"
-# The finder reads the pack while HD Texture Packs is on (off at first on the PS5).
-printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "true"\n' \
+# The finder reads the pack while HD Texture Packs is on (off at first on the
+# PS5) and texture blocks are written out.
+printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "true"\nswanstation_TextureReplacements_DumpTextureBlocks = "true"\n' \
     > "$root/data/options.cfg"
 
 # The parts hashed: the page (64 x 256 halfwords), its palette, the palette's
@@ -100,10 +102,8 @@ check "... and not as halfwords" "$( ! grep -q "texture hash $rect2 .*(X as half
 check "the palette range 4-9 by XXH64" "$(has "palette (4 bits) hash $range64 is in the pack: XXH64 of palette entries 4-9 at 0,480")"
 check "the decoy's hashes not reported" "$( ! grep -v "Texpage hash finder: name [0-9]*:" "$log" | grep -q "0123456789ABCDEF\|FEDCBA9876543210" && echo 1 || echo 0)"
 check "a summary counted them" "$(has "Texpage hash finder: so far 3 of 4 texture hashes and 2 of 3 palette hashes found")"
-check "nothing loaded for the names" "$( ! grep -qi "texpage-P4.*\(load\|replac\)ed" "$log" && echo 1 || echo 0)"
 check "the names listed" "$(has "Texpage hash finder: name 1: P4 ")"
-check "a summary when the game stopped" "$(has "Texpage hash finder, at the end: .* pages matched nothing; 0 pages and 0 palettes captured")"
-check "nothing captured while Write Out Texture Blocks is off" "$([[ ! -e "$root/textures/$serial/dump/texpage-finder" ]] && echo 1 || echo 0)"
+check "a summary when the game stopped" "$(has "Texpage hash finder, at the end: .* pages matched nothing; ")"
 check "the pack's folder and the settings named" "$(has "texture blocks for '$serial' in '.*/textures/$serial' (texture blocks on")"
 
 # With Write Out Texture Blocks on as well: the pages and palettes looked at,
@@ -111,6 +111,7 @@ check "the pack's folder and the settings named" "$(has "texture blocks for '$se
 printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "true"\nswanstation_TextureReplacements_DumpTextureBlocks = "true"\n' \
     > "$root/data/options.cfg"
 rm -f "$log"
+rm -rf "$root/textures/$serial/dump"
 SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=600 \
     SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-capture.log" 2>&1 || true
 cap="$root/textures/$serial/dump/texpage-finder"
@@ -121,6 +122,15 @@ check "capture: listed in index.txt" "$(grep -q "^page-4-640-0-1.bin 64x256 half
 check "capture: counted at the end" "$(has "Texpage hash finder, at the end: .* [1-9][0-9]* pages and [1-9][0-9]* palettes captured")"
 rm -rf "$root/textures/$serial/dump"
 
+# HD Texture Packs on, nothing written out: the finder is off (and captures nothing).
+printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "true"\n' \
+    > "$root/data/options.cfg"
+rm -f "$log"
+SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=300 \
+    SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-quiet.log" 2>&1 || true
+check "not writing out: the finder not on" "$( ! grep -q "Texpage hash finder on" "$log" && echo 1 || echo 0)"
+check "not writing out: nothing captured" "$([[ ! -e "$root/textures/$serial/dump/texpage-finder" ]] && echo 1 || echo 0)"
+
 # With HD Texture Packs off (VRAM write replacements on) the finder stays
 # off, and the log says why.
 printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "false"\nswanstation_TextureReplacements_EnableVRAMWriteReplacements = "true"\n' \
@@ -128,7 +138,7 @@ printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_Ena
 rm -f "$log"
 SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=300 \
     SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-off.log" 2>&1 || true
-check "off: the names counted and the setting named" "$(has "4 texpage- names in the pack, not looked for while texture blocks")"
+check "off: the names counted and the setting named" "$(has "4 texpage- names in the pack, not shown while texture blocks")"
 check "off: the finder not on" "$( ! grep -q "Texpage hash finder on" "$log" && echo 1 || echo 0)"
 
 # Both off: the folder is not read, and the log says so.

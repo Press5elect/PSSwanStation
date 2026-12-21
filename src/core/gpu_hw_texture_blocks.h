@@ -45,9 +45,30 @@ struct GPU_HW::TextureBlockState
     uint64_t key = 0; // (bits << 56) ^ hash, 0 when empty
     uint64_t last_use = 0;
     uint32_t flush_serial = ~0u;
+    uint16_t picture_width = 0, picture_height = 0; // a texpage- picture's, in its first slot
   };
+  // A picture may take several slots (texpage- pictures, up to 4 x 4): each holds its key.
   std::array<Slot, TEXTURE_BLOCK_SLOTS> slots{};
-  std::unordered_map<uint64_t, uint8_t> resident;
+  std::unordered_map<uint64_t, uint8_t> resident; // a picture's (first) slot
   std::unordered_map<uint64_t, bool> failed; // pictures that would not load
   uint64_t use_counter = 0;
+
+  // texpage- pictures (gpu_hw_texture_pages.cpp): the pack's named rectangles by depth
+  // ([0] 4 bits, [1] 8 bits), each with the names that use it; and hashes of the video
+  // memory they name, kept until a tile under them changes.
+  struct TexpageRect
+  {
+    uint32_t u, v, width, height; // texels of the page
+    std::vector<uint32_t> names;   // indices into the pack's names
+  };
+  std::vector<TexpageRect> texpage_rects[2];
+  uint32_t texpage_generation = 0;
+  struct Hashed
+  {
+    uint32_t epoch; // when the hash was taken (0: never)
+    uint64_t hash;
+    bool valid; // not drawn by the GPU
+  };
+  std::unordered_map<uint64_t, Hashed> texpage_textures, texpage_palettes;
+  bool logged_texpage = false; // the first texpage- picture shown
 };

@@ -8,7 +8,9 @@
 // is the experiment, and nothing else: it replaces nothing. With such names
 // in the game's texture folder, it hashes what the game shows in the ways the
 // names' fields suggest, and writes in the log each hash that equals one in
-// the pack, with the way that made it:
+// the pack, with the way that made it. (What it learned is what
+// gpu_hw_texture_pages.cpp shows the pictures by; it is on now only while
+// "Write Out Texture Blocks" is, to tell why a pack's pictures are not shown.)
 //
 //   CPU uploads   each upload's halfwords as given (W x H)
 //   pages         when a 4- or 8-bit page is drawn from: the named source
@@ -89,7 +91,9 @@ uint32_t HalfwordsOf(uint32_t texels, uint32_t bits)
 
 bool GPU_HW::TexpageFinderWanted() const
 {
-  return g_texture_replacements.HasTexpageNames();
+  // Now that texpage- pictures are shown (gpu_hw_texture_pages.cpp), a diagnosis: on while
+  // texture blocks are also written out.
+  return g_texture_replacements.HasTexpageNames() && g_texture_replacements.DumpingTextureBlocks();
 }
 
 void GPU_HW::UpdateTexpageFinder()

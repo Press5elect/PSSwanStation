@@ -253,6 +253,7 @@ private:
   bool CreateTextureReplacementStreamBuffer();
   bool SupportsTextureBlocks() const override { return true; }
   bool UploadTextureBlock(uint32_t slot, const uint32_t* rgba) override;
+  bool UploadTextureAtlasRect(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const uint32_t* rgba) override;
 
   bool BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
 

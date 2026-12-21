@@ -744,10 +744,10 @@ void logCallback(retro_log_level level, const char *format, ...)
 		fputc('\n', stderr);
 	// The emulator's warnings and errors go to the boot log; with verbose
 	// logging (Settings, System, Logging), everything it says. And the texpage
-	// hash finder's findings and where the texture packs were looked for,
+	// hash finder's findings, the first texpage- picture shown, and where the texture packs were looked for,
 	// whatever the logging (a few lines a game, and what a pack question needs).
 	if (level >= RETRO_LOG_WARN || options::frontend().verboseLog || strstr(text, "Texpage hash finder") != nullptr
-			|| strstr(text, "[TextureReplacements]") != nullptr)
+			|| strstr(text, "[TextureReplacements]") != nullptr || strstr(text, "Texpage picture shown") != nullptr)
 	{
 		while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == '\r'))
 			text[--length] = '\0';
