@@ -35,7 +35,9 @@
 #     pictures: not.
 #  11 at 3x a picture has more detail than the texels it replaces, the same
 #     with every texture filter; drawn at 1x it is averaged, not picked from;
-#  12 a resolution scale changed while the game runs is drawn at.
+#  12 a resolution scale changed while the game runs is drawn at;
+#  13 with Downsampling "Adaptive" the game runs on (it ended there: two of
+#     its shaders read a texture the renderer does not give them).
 #   5 a picture that cannot be read is not shown, and the game goes on.
 # Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
 #
@@ -316,6 +318,9 @@ for filter in Bilinear JINC2 xBR; do
 done
 steps=$'300 option swanstation_GPU_ResolutionScale 3\n' run switch true "$good=stripes.png"
 check "a scale changed while the game runs is drawn at" "$(same x3 switch)"
+extra=$x3'swanstation_GPU_DownsampleMode = "Adaptive"'$'\n' run adaptive true "$good"
+read -r g m left < <(colours adaptive)
+check "Adaptive downsampling: the picture is there ($g green, $m magenta)" $((g > 1000 && m > 1000 && left == 1))
 run x1 true "$good=stripes.png"
 v1=$(stripes x1) v3=$(stripes x3)
 check "at 3x the picture has its detail ($v3)" $((v3 > 20))

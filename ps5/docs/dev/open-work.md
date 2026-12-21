@@ -340,6 +340,18 @@ The host build's `SWANSTATION_RESUME` starts a game from its resume state. For l
 llvmpipe set `swanstation_GPU_ShaderPrecompile = "Disabled"`: the background compile of every
 pipeline takes all of the memory there (about 230 MB a second), which is llvmpipe's, not a leak.
 
+Bug hunt after it (2026-12-21, PC only), with a host build under AddressSanitizer and
+UndefinedBehaviorSanitizer (`-fsanitize=address,undefined -fno-sanitize=alignment,vptr`; run with
+`ASAN_OPTIONS=detect_leaks=0:handle_segv=0:allow_user_segv_handler=1`, as the recompiler uses
+SIGSEGV) and with VK_LAYER_KHRONOS_validation:
+- Downsampling Adaptive crashed (lavapipe): `adaptive_downsample_mip` and `_blur` declared binding
+  0, the layout and its descriptor set have binding 1. Fixed; what it did on the console is not known.
+- `UpdateCoreOptionsDisplay` gave the frontend option names in strings already destroyed. Fixed.
+- Video memory after a scale change in the game is, bit for bit, what it was before (ten sets of
+  options: MSAA, PGXP depth, accurate blending, both downsamplings, software read backs, to 1x).
+- To see on the console: how long Adaptive Resolution's step stands still, now that it takes
+  effect (the pipelines are made again for each new scale).
+
 ## Ideas not taken up yet
 
 Offered to the owner and not asked for, or found in OGBox and not ported:
