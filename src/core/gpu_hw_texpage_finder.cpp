@@ -297,24 +297,35 @@ void GPU_HW::TexpageFinderDraw()
         for (const uint32_t i : f.names[d])
         {
           const TextureReplacements::TexpageName& n = names[i];
-          const uint32_t x = page_x + n.offset_x * bits / 16;
-          if (!ReadRect(s.vram, x, page_y + n.offset_y, HalfwordsOf(n.rect_width, bits), n.rect_height, sub))
-            continue;
-          const Hashes h = HashAll(sub.data(), sub.size());
-          for (int k = 0; k < 4; k++)
+          // The rectangle's X as texels (made halfwords by the depth) and, where
+          // that differs, as halfwords: which one the names mean is what a match
+          // at an X other than 0 tells.
+          for (int x_as_halfwords = 0; x_as_halfwords < 2; x_as_halfwords++)
           {
-            if (h.value[k] != n.texture_hash)
+            const uint32_t x_halfwords = x_as_halfwords ? n.offset_x : n.offset_x * bits / 16;
+            if (x_as_halfwords && x_halfwords == n.offset_x * bits / 16)
               continue;
-            any = true;
-            if (!Found(f, f.textures_found, h.value[k], std::string("texture by ") + HASH_NAMES[k] + " of the named rectangle"))
+            if (!ReadRect(s.vram, page_x + x_halfwords, page_y + n.offset_y, HalfwordsOf(n.rect_width, bits),
+                          n.rect_height, sub))
               continue;
-            if (f.lines < MAX_LINES)
+            const Hashes h = HashAll(sub.data(), sub.size());
+            const char* const x_unit = n.offset_x == 0 ? "" : x_as_halfwords ? " (X as halfwords)" : " (X as texels)";
+            for (int k = 0; k < 4; k++)
             {
-              f.lines++;
-              Log_InfoPrintf("Texpage hash finder: texture hash %016" PRIX64 " is in the pack: %s of the rectangle "
-                             "%ux%u at %u,%u of the %u-bit page at %u,%u",
-                             h.value[k], HASH_NAMES[k], n.rect_width, n.rect_height, n.offset_x, n.offset_y, bits,
-                             page_x, page_y);
+              if (h.value[k] != n.texture_hash)
+                continue;
+              any = true;
+              if (!Found(f, f.textures_found, h.value[k],
+                         std::string("texture by ") + HASH_NAMES[k] + " of the named rectangle" + x_unit))
+                continue;
+              if (f.lines < MAX_LINES)
+              {
+                f.lines++;
+                Log_InfoPrintf("Texpage hash finder: texture hash %016" PRIX64 " is in the pack: %s of the rectangle "
+                               "%ux%u at %u,%u%s of the %u-bit page at %u,%u",
+                               h.value[k], HASH_NAMES[k], n.rect_width, n.rect_height, n.offset_x, n.offset_y, x_unit,
+                               bits, page_x, page_y);
+              }
             }
           }
         }

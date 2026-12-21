@@ -99,6 +99,23 @@ It does not name the hash function. The finder already tries the page as hashed 
 halfwords) and palette ranges, with XXH3-64, XXH64 and both halves of XXH3-128, so it needs no
 change; the console run still decides which, if any, matches.
 
+## What the console showed (2026-12-21)
+
+Second console run (build32-test3, the issue's whole pack, 252 names: 2 of 4 bits, 250 of 8 bits;
+the game's opening, a field and its menu). Every match is one way:
+- **Palette hash: XXH3-64 of the named entries** `P<a>-<b>`, little-endian halfwords. Ten
+  different palette hashes found: nine 8-bit (entries 0-255, as 256x1 uploads and as palettes
+  drawn with), and one 4-bit over entries 0-14. That one is 30 bytes, where XXH3-128's low half
+  differs from XXH3-64, and only XXH3-64 gave it.
+- **Texture hash: XXH3-64 of the named rectangle** within the page (offset and size from the
+  name), its rows of `ceil(W * bits / 16)` halfwords. Three different textures: a 4-bit 32x32 at
+  0,224 and two 8-bit 50x49 at 0,56 and 0,152, on two pages. Not the page, not the upload.
+- Not settled: all three rectangles start at X 0, so whether X counts texels or halfwords is
+  open. The finder now tries both where they differ and says which matched.
+
+So most of the pack's names were simply not on screen in that run; the way is the same for all
+that were. Phase 2 can start on this definition, X being settled by the next run.
+
 ## Plan, once the hashes are known
 
 1. `texture_replacements.cpp`: parse `texpage-` names (all fields kept as given, recursive scan of

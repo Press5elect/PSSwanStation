@@ -69,15 +69,19 @@ page = open(f"{w}/page.bin", "rb").read()
 clut = open(f"{w}/clut.bin", "rb").read()
 open(f"{w}/range.bin", "wb").write(clut[4 * 2:10 * 2])
 open(f"{w}/rect.bin", "wb").write(b"".join(page[row * 128:row * 128 + 64] for row in range(128)))
+# 32 x 32 texels at X 64 texels (16 halfwords), Y 32: a rectangle off the left edge.
+open(f"{w}/rect2.bin", "wb").write(b"".join(page[row * 128 + 32:row * 128 + 48] for row in range(32, 64)))
 PY
 read -r _ page64 _ _ < <("$work/hash" "$work/page.bin")
 read -r clut3 _ _ _ < <("$work/hash" "$work/clut.bin")
 read -r _ _ rectlo _ < <("$work/hash" "$work/rect.bin")
 read -r _ range64 _ _ < <("$work/hash" "$work/range.bin")
+read -r rect2 _ _ _ < <("$work/hash" "$work/rect2.bin")
 pack="$root/textures/$serial/replacements"
 picture() { printf '\x89PNG\r\n\x1a\n' > "$1"; }
 picture "$pack/texpage-P4-$page64-$clut3-64x256-0-0-128x128-P0-15.png"
 picture "$pack/more/texpage-P4-$rectlo-$range64-64x256-0-0-128x128-P4-9.png"
+picture "$pack/more/texpage-P4-$rect2-$clut3-64x256-64-32-32x32-P0-15.png"
 picture "$pack/texpage-P4-0123456789ABCDEF-FEDCBA9876543210-64x256-16-16-32x32-P0-15.png"
 picture "$pack/texpage-P4-XYZ-mistyped.png"
 
@@ -86,14 +90,16 @@ SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=1500 \
 log="$root/psswanstation-boot.log"
 grep -h "Texpage hash finder\|Texture blocks on" "$log" | sed 's/^\[ *[0-9.]*\] *//' || true
 has() { grep -q -- "$1" "$log" && echo 1 || echo 0; }
-check "the three good names read, the mistyped one passed over" "$(has "Texpage hash finder on: 3 names (3 of 4 bits")"
+check "the four good names read, the mistyped one passed over" "$(has "Texpage hash finder on: 4 names (4 of 4 bits")"
 check "the page by XXH64, from its upload" "$(has "texture (4 bits) hash $page64 is in the pack: XXH64 of upload 64x256 at 640,0")"
 check "the page by XXH64, from the page drawn from" "$(has "texture (4 bits) hash $page64 is in the pack: XXH64 of page 64x256 (W as halfwords) at 640,0")"
 check "the palette by XXH3-64 of entries 0-15" "$(has "palette (4 bits) hash $clut3 is in the pack: XXH3-64 of palette entries 0-15 at 0,480")"
 check "the rectangle by XXH3-128's low half" "$(has "texture hash $rectlo is in the pack: XXH3-128 low of the rectangle 128x128 at 0,0 of the 4-bit page at 640,0")"
+check "a rectangle at X 64 by XXH3-64, X as texels" "$(has "texture hash $rect2 is in the pack: XXH3-64 of the rectangle 32x32 at 64,32 (X as texels) of the 4-bit page at 640,0")"
+check "... and not as halfwords" "$( ! grep -q "texture hash $rect2 .*(X as halfwords)" "$log" && echo 1 || echo 0)"
 check "the palette range 4-9 by XXH64" "$(has "palette (4 bits) hash $range64 is in the pack: XXH64 of palette entries 4-9 at 0,480")"
 check "the decoy's hashes not reported" "$( ! grep -v "Texpage hash finder: name [0-9]*:" "$log" | grep -q "0123456789ABCDEF\|FEDCBA9876543210" && echo 1 || echo 0)"
-check "a summary counted them" "$(has "Texpage hash finder: so far 2 of 3 texture hashes and 2 of 3 palette hashes found")"
+check "a summary counted them" "$(has "Texpage hash finder: so far 3 of 4 texture hashes and 2 of 3 palette hashes found")"
 check "nothing loaded for the names" "$( ! grep -qi "texpage-P4.*\(load\|replac\)ed" "$log" && echo 1 || echo 0)"
 check "the names listed" "$(has "Texpage hash finder: name 1: P4 ")"
 check "a summary when the game stopped" "$(has "Texpage hash finder, at the end: .* pages matched nothing; 0 pages and 0 palettes captured")"
@@ -122,7 +128,7 @@ printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_Ena
 rm -f "$log"
 SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=300 \
     SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-off.log" 2>&1 || true
-check "off: the names counted and the setting named" "$(has "3 texpage- names in the pack, not looked for while texture blocks")"
+check "off: the names counted and the setting named" "$(has "4 texpage- names in the pack, not looked for while texture blocks")"
 check "off: the finder not on" "$( ! grep -q "Texpage hash finder on" "$log" && echo 1 || echo 0)"
 
 # Both off: the folder is not read, and the log says so.

@@ -230,7 +230,10 @@ After build 28 (not in a test build yet):
   no texture or palette hash matched any of the four ways; the run cannot say whether the named
   textures were on screen. So the finder now also captures the pages and palettes it looks at
   (with "Write Out Texture Blocks"), for other ways to be tried away from the console, and lists
-  the names and counts in the log. Waiting for a capture with the whole pack. Then: a way
+  the names and counts in the log. Second run (whole pack, 252 names): palettes and textures
+  matched, all one way: XXH3-64 of the named palette entries, and XXH3-64 of the named rectangle
+  in the page (texpage-audit.md, "What the console showed"). Open: whether a name's X counts
+  texels or halfwords (all matches had X 0); the finder now tries both. Then: a way
   that gives many of the pack's hashes is the format, and Phases 2-5 of the audit's plan follow; no
   way, and it stops and is recorded.
 
