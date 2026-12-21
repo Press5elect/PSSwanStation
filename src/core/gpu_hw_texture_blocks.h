@@ -7,6 +7,7 @@
 #include "gpu_hw.h"
 #include <array>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 struct GPU_HW::TextureBlockState
@@ -70,5 +71,8 @@ struct GPU_HW::TextureBlockState
     bool valid; // not drawn by the GPU
   };
   std::unordered_map<uint64_t, Hashed> texpage_textures, texpage_palettes;
-  bool logged_texpage = false; // the first texpage- picture shown
+  // The names whose pictures were shown (each said once in the log, the first 100), and a count
+  // said when the game stops.
+  std::unordered_set<uint32_t> texpage_shown;
+  ~TextureBlockState();
 };

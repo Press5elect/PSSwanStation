@@ -252,17 +252,22 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       s.slots[i].flush_serial = m_flush_serial;
     }
   }
-  if (!s.logged_texpage)
+  if (s.texpage_shown.insert(static_cast<uint32_t>(found)).second && s.texpage_shown.size() <= 100)
   {
-    s.logged_texpage = true;
     Log_InfoPrintf("Texpage picture shown: texpage-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page %u,%u, "
-                   "palette %u,%u)",
+                   "palette %u,%u; %zu so far)",
                    n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width, n.rect_height, page_x,
-                   page_y, clut_x, clut_y);
+                   page_y, clut_x, clut_y, s.texpage_shown.size());
   }
 
   *replacement = 0x80000000u | 0x10000000u | first_slot | ((picture_width / 4 - 1) << 12) |
                  ((picture_height / 4 - 1) << 20);
   *replacement_slots = n.offset_x | (n.offset_y << 8) | ((n.rect_width - 1) << 16) | ((n.rect_height - 1) << 24);
   return true;
+}
+
+GPU_HW::TextureBlockState::~TextureBlockState()
+{
+  if (!texpage_shown.empty())
+    Log_InfoPrintf("Texpage pictures shown: %zu different", texpage_shown.size());
 }

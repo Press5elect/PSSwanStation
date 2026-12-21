@@ -115,6 +115,7 @@ echo "  with the picture: $g green, $m magenta (a pixel in four)"
 check "on: the picture is shown (log)" "$(shown "$rect-$clut" on)"
 check "on: its colours on the screen" "$([[ $g -gt 2000 && $m -gt 2000 ]] && echo 1 || echo 0)"
 check "on: green on the left, magenta on the right" "$left"
+check "on: counted when the game stopped" "$(grep -q "Texpage pictures shown: 1 different" "$work/root-on/psswanstation-boot.log" && echo 1 || echo 0)"
 
 run off false "$good"
 read -r g m _ < <(colours off)

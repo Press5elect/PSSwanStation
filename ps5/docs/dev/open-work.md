@@ -244,7 +244,14 @@ After build 28 (not in a test build yet):
   checks it on the test disc (shown and the right way round, with a 1030-pixel picture; not with
   the setting off, another palette, a rectangle read beyond, a broken picture). Not done: shapes
   reading across two named rectangles (kept as the game's), 15-bit (direct) pictures, `texupload-`
-  names, a pack's config.yaml. Waiting for the console, the issue's game and pack.
+  names, a pack's config.yaml. First console run (build32-test5, the issue's game and whole pack,
+the menu): "Texpage picture shown" for the 4-bit 32x32 name (page 960,256, palette 256,480); the
+menu portraits' texels and palette matched too (finder lines), but the log said only the first
+picture. Now each picture shown is said (the first 100) and a count when the game stops. Not
+yet seen: what the pictures look like on the screen (the owner's eyes), any battle or field
+picture. Three stalls of 1.4-3.6 s came after changing the texture filter (to JINC2, JINC2
+BinAlpha, xBR); the textured shaders' SPIR-V changed in this build, so their pipelines were made
+anew at first use; not yet checked whether a second run stalls.
 
 ## Ideas not taken up yet
 
