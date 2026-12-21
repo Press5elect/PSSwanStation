@@ -310,8 +310,11 @@ void GPU_HW::TexpageFinderDraw()
             const uint32_t x_halfwords = x_as_halfwords ? n.offset_x : n.offset_x * bits / 16;
             if (x_as_halfwords && x_halfwords == n.offset_x * bits / 16)
               continue;
-            if (!ReadRect(s.vram, page_x + x_halfwords, page_y + n.offset_y, HalfwordsOf(n.rect_width, bits),
-                          n.rect_height, sub))
+            // (As texels, the row ends at halfword (X + W) * bits / 16, rounded down.)
+            const uint32_t row_halfwords = x_as_halfwords ? HalfwordsOf(n.rect_width, bits) :
+                                                            (n.offset_x + n.rect_width) * bits / 16 - x_halfwords;
+            if (row_halfwords == 0 ||
+                !ReadRect(s.vram, page_x + x_halfwords, page_y + n.offset_y, row_halfwords, n.rect_height, sub))
               continue;
             const Hashes h = HashAll(sub.data(), sub.size());
             const char* const x_unit = n.offset_x == 0 ? "" : x_as_halfwords ? " (X as halfwords)" : " (X as texels)";

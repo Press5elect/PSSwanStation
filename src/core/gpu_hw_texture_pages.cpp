@@ -6,9 +6,10 @@
 // texture page, in texels (X and Y from the page's corner). As the texpage
 // hash finder learned on the console (ps5/docs/dev/texpage-audit.md):
 //   texture hash   XXH3-64 of the rectangle's halfwords in video memory, row
-//                  by row, ceil(W * bits / 16) halfwords a row from halfword
-//                  X * bits / 16 of the page
-//   palette hash   XXH3-64 of the palette's entries first to last
+//                  by row, from halfword X * bits / 16 of the page to
+//                  (X + W) * bits / 16 (both rounded down)
+//   palette hash   XXH3-64 of the palette's entries first to last (or, as
+//                  older packs made it, as many entries from entry 0)
 // both little-endian, as the CPU wrote them.
 //
 // A primitive drawn with a 4- or 8-bit texture, no texture window, and
@@ -162,6 +163,16 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     return palette;
   };
 
+  // A name's palette entries at the shape's palette: first..last, or (as older packs hashed
+  // them) as many from entry 0, whichever gives the name's hash; the first when neither does.
+  const auto palette_for = [&](const TextureReplacements::TexpageName& n) -> const TextureBlockState::Hashed& {
+    const TextureBlockState::Hashed& named = palette_of(n.palette_first, n.palette_last);
+    if (named.hash == n.palette_hash || n.palette_first == 0)
+      return named;
+    const TextureBlockState::Hashed& older = palette_of(0, n.palette_last - n.palette_first);
+    return older.hash == n.palette_hash ? older : named;
+  };
+
   int found = -1;
   uint32_t found_u = 0, found_v = 0; // the rectangle's corner, for the shader
   bool learned = false;
@@ -176,7 +187,9 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
 
     // The rectangle's texels: hashed again when a tile under them changed.
     const uint32_t x = page_x + r.u * bits / 16, y = page_y + r.v;
-    const uint32_t width = (r.width * bits + 15) / 16;
+    const uint32_t width = (r.u + r.width) * bits / 16 - r.u * bits / 16;
+    if (width == 0)
+      continue;
     const uint64_t tkey = (uint64_t(mode) << 63) | (uint64_t(page_x) << 52) | (uint64_t(page_y) << 42) |
                           (uint64_t(r.u) << 34) | (uint64_t(r.v) << 26) | (uint64_t(r.width - 1) << 18) |
                           (uint64_t(r.height - 1) << 10);
@@ -196,7 +209,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       if (n.texture_hash != texels.hash || clut_x + n.palette_last >= VRAM_WIDTH)
         continue;
       any_texels = true;
-      const TextureBlockState::Hashed& palette = palette_of(n.palette_first, n.palette_last);
+      const TextureBlockState::Hashed& palette = palette_for(n);
 
       // Its texels are the name's: shown, or why not. (A shape reading only part of the
       // rectangle with another palette is another shape there: nothing said.)
@@ -256,7 +269,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
         const TextureReplacements::TexpageName& n = names[i];
         if (clut_x + n.palette_last >= VRAM_WIDTH)
           continue;
-        const TextureBlockState::Hashed& palette = palette_of(n.palette_first, n.palette_last);
+        const TextureBlockState::Hashed& palette = palette_for(n);
         if (palette.hash == n.palette_hash)
         {
           palette_hash = palette.hash;
@@ -335,7 +348,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
         if (min_u < e.du || min_v < e.dv || min_u - e.du + n.rect_width > 256 ||
             min_v - e.dv + n.rect_height > 256 || clut_x + n.palette_last >= VRAM_WIDTH)
           continue;
-        const TextureBlockState::Hashed& palette = palette_of(n.palette_first, n.palette_last);
+        const TextureBlockState::Hashed& palette = palette_for(n);
         if (!palette.valid || palette.hash != e.palette_hash)
           continue;
         found = static_cast<int>(e.name);

@@ -24,7 +24,9 @@
 #     again lower in the page, with other texels below them) a polygon
 #     reading those is shown it too, by the texels the name matched;
 #   8 a polygon within a named rectangle with the name's palette but other
-#     texels says so ("Texpage texture not in the pack").
+#     texels says so ("Texpage texture not in the pack");
+#   9 a name of palette entries 4-9 is shown when its palette hash is of
+#     those entries, or (as older packs made it) of entries 0-5.
 #   5 a picture that cannot be read is not shown, and the game goes on.
 # Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
 #
@@ -72,8 +74,11 @@ import sys
 w = sys.argv[1]
 page = open(f"{w}/page.bin", "rb").read()
 open(f"{w}/rect.bin", "wb").write(b"".join(page[row * 128:row * 128 + 64] for row in range(128)))
-# 127 x 127: ceil(127 * 4 / 16) = 32 halfwords a row, 127 rows
-open(f"{w}/rect127.bin", "wb").write(b"".join(page[row * 128:row * 128 + 64] for row in range(127)))
+# 127 x 127: 127 * 4 / 16 rounded down = 31 halfwords a row, 127 rows
+open(f"{w}/rect127.bin", "wb").write(b"".join(page[row * 128:row * 128 + 62] for row in range(127)))
+clut = open(f"{w}/clut.bin", "rb").read()
+open(f"{w}/clut4-9.bin", "wb").write(clut[8:20])   # entries 4-9
+open(f"{w}/clut0-5.bin", "wb").write(clut[0:12])   # as many from entry 0 (older packs)
 open(f"{w}/rect65.bin", "wb").write(b"".join(page[row * 128:row * 128 + 32] for row in range(65)))
 open(f"{w}/rect64.bin", "wb").write(b"".join(page[row * 128:row * 128 + 32] for row in range(64)))
 PY
@@ -81,6 +86,8 @@ rect=$("$work/hash" "$work/rect.bin")
 rect64=$("$work/hash" "$work/rect64.bin")
 rect127=$("$work/hash" "$work/rect127.bin")
 rect65=$("$work/hash" "$work/rect65.bin")
+clut49=$("$work/hash" "$work/clut4-9.bin")
+clut05=$("$work/hash" "$work/clut0-5.bin")
 clut=$("$work/hash" "$work/clut.bin")
 python3 - "$work/picture.png" <<'PY'
 import sys
@@ -200,6 +207,12 @@ disc_dir="$work/polygon"
 run unknown true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png"
 disc_dir=$games
 check "texels no name gives, the palette one does: said" "$(grep -q "Texpage texture not in the pack: P4 0,0 64x65 of page 640,0, its hash $rect65, palette $clut at 0,480 (1 of the pack's names there have that palette)" "$work/root-unknown/psswanstation-boot.log" && echo 1 || echo 0)"
+
+run range true "texpage-P4-$rect-$clut49-64x256-0-0-128x128-P4-9.png"
+check "palette entries 4-9: shown (log)" "$(shown "$rect-$clut49" range)"
+run older true "texpage-P4-$rect-$clut05-64x256-0-0-128x128-P4-9.png"
+read -r g m _ < <(colours older)
+check "palette entries 4-9 hashed from entry 0 (older packs): shown" "$([[ $(shown "$rect-$clut05" older) == 1 && $g -gt 2000 && $m -gt 2000 ]] && echo 1 || echo 0)"
 
 run broken true "$good"
 printf 'not a picture' > "$work/root-broken/textures/$serial/$good"

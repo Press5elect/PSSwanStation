@@ -128,6 +128,25 @@ replaced only when all of its texture coordinates lie within one named rectangle
 reads across two keeps the console's texels). Tests: `ps5/tests/texpage-pictures`. The console
 is next.
 
+## What the reference emulator's texture cache does (read 2026-12-21)
+
+The owner gave DuckStation's hardware texture cache source to read (its code is not copied
+here; this is what it does, in our words):
+
+- A sub-page name's texture hash is XXH3-64 of the rectangle's halfwords, from X * bits / 16 to
+  (X + W) * bits / 16, both rounded down (we had the right edge rounded up: it differs only when
+  the rectangle does not end on a halfword; no name in the issue's pack does). Now as it does.
+- A palette range not starting at 0 also matches its older hash: as many entries from entry 0.
+  Now as it does.
+- It matches as strictly as we do: the whole named rectangle as video memory holds it. So the
+  portraits whose neighbours differ from the pack maker's are not replaced there either; ours
+  showing them by the texels a name matched before goes beyond it.
+- It composes every matching name's picture onto the whole texture page (for that page and
+  palette), and draws sample that: a shape reading part of a rectangle, or across two, shows the
+  pictures' parts. Ours shows a picture only for a shape within one rectangle. Not done.
+- Names `texpage-STP4-` / `STP8-` (semi-transparent) are drawn with their alpha inverted. Ours
+  does not read them (the issue's pack has none). Not done.
+
 ## Plan, once the hashes are known
 
 1. `texture_replacements.cpp`: parse `texpage-` names (all fields kept as given, recursive scan of
