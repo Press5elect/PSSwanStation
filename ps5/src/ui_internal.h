@@ -302,7 +302,10 @@ void discDrivePage(Frame& f);
 void gameFoldersPage(Frame& f);
 void folderBrowsePage(Frame& f);
 void folderItems(std::vector<Item>& items);
-void browseFolder(const std::string& title, std::function<void(const std::string&)> done);
+// With `makeName`, a folder's list also offers making a folder of that name in
+// it and choosing that (as OGBox's "Make a folder named OGBox here").
+void browseFolder(const std::string& title, std::function<void(const std::string&)> done,
+		const std::string& makeName = std::string());
 
 // The keyboard: asks for a text and hands it to `done` when it is confirmed.
 void askText(const std::string& title, const std::string& initial, bool hidden, bool address,

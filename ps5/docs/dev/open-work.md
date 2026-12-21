@@ -11,6 +11,18 @@ From build 32 (not yet in a test build), checked on the PC only:
   `ps5/tests/menu-release` now looks at every frame; build 31 gave the game Circle or Cross for
   the one frame after the menu closed. The report also names a save state loaded; that closes the
   menu the same way, and was not run on the PC.
+- Data Location, "A folder of my choice" (issue 10, after OGBox's Data folder): any folder on the
+  console's storage, a USB drive, `/mnt/ext0` or the M.2 storage (`/mnt/ext1`), from the folder
+  browser, which can make a `PSSwanStation` folder for it. The folder is in the title folder's
+  `files-folder.txt` and `frontend.cfg` keeps `files_at = 0`, so build 31 (which clamps an unknown
+  place to 3, the network share) uses the title's folder. `ps5/tests/data-location`: the copy into
+  the folder, a folder not there (the title's folder used, nothing made there), another place
+  chosen, the refusals (in the title's folder, not a whole path; the unwritable case skipped as
+  root), an old `frontend.cfg`. Not checked: the browser and the menu item themselves (no PC
+  script drives them), and on the console whether the title, out of its sandbox, can write in
+  `/mnt/ext0` and `/mnt/ext1` (the factory-reset survival the issue asks about is the console's).
+  Known: going back to build 31, choosing the title's folder there, then forward again uses the
+  folder again (`files-folder.txt` is still there, `files_at = 0` cannot tell the two apart).
 
 Build 31's test builds were confirmed on the console by the owner on 2026-12-15: test 2 ("cheats
 are working": GameHacking.org's cheats download and work), then the test build of the bug hunt's
@@ -193,14 +205,6 @@ After build 28 (not in a test build yet):
   of two consoles; found in the build 30 bug hunt, not changed without that test.
 
 ## To do
-
-- **Data Location on the console's extended storage (`/mnt/ext0`) or the M.2 storage
-  (`/mnt/ext1`)** (issue 10, 2026-12-20): asked for so that the files survive a factory reset.
-  "Data Location" already offers `/data/psswanstation`, a USB drive (`/mnt/usbN/PSSwanStation`) and
-  the network share; the reporter looked under Library, Sources, Data Folders, which now points to
-  it. Not offered: `/mnt/ext0` and `/mnt/ext1`, which the title reads games from. Needs a new
-  choice (not folded into "A USB drive", where a console without a USB drive would move the files
-  there unasked), and a console check that the title, out of its sandbox, can write there.
 
 - **Texture packs made for newer DuckStation releases, named `texupload-*.png`** (asked for on
   GitHub, 2026-12-15, by a player who offers to test on a PS5 and send logs; their pack is a

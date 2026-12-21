@@ -383,7 +383,7 @@ std::vector<Field> fields()
 		{ "videos", nullptr, &c.videos, 0, 1 },
 		{ "video_volume", &c.videoVolume, nullptr, 0, 100 },
 		{ "video_delay", &c.videoDelay, nullptr, 0, 3 },
-		{ "files_at", &c.filesAt, nullptr, 0, 3 },
+		{ "files_at", &c.filesAt, nullptr, 0, 4 },
 		{ "seen_build", &c.seenBuild, nullptr, 0, 1000000 },
 		{ "cards_on_share", nullptr, &c.cardsOnShare, 0, 1 },
 		{ "cloud_states", nullptr, &c.cloudStates, 0, 1 },
@@ -643,6 +643,10 @@ void loadFrontend()
 				}
 	}
 	fclose(f);
+	// "A folder of my choice" is files_at = 0 with the folder in its own file
+	// (storage::chosenFolder), which a build before it does not read.
+	if (current.filesAt == 0 && !storage::chosenFolder(appDir).empty())
+		current.filesAt = 4;
 	// The settings of before build 15 (migrateGame).
 	if (current.scaling == 3)
 	{
@@ -715,10 +719,19 @@ void saveFrontend()
 			int value = field.flag != nullptr ? (int)*field.flag : *field.number;
 			if (const PictureField *picture = pictureField(field.name))
 				value = picture->general;
+			// A folder of my choice: 0 here, the folder in files-folder.txt.
+			if (field.number == &current.filesAt && value == 4)
+				value = 0;
 			text += format("%s = %d\n", field.name, value);
 		}
 	}
 	text += format("dead_zone = %.2f\nturbo = %u\n", current.deadZone, current.turbo);
+	// Another place chosen: the folder of my choice is named no more.
+	if (current.filesAt != 4)
+	{
+		std::string ignored;
+		storage::setChosenFolder(appDir, "", ignored);
+	}
 	putPending(appDir + "frontend.cfg", std::move(text));
 }
 

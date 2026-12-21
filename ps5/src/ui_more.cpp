@@ -3059,6 +3059,7 @@ void startNotices()
 	if (filesAt != 0 && !outsideAvailable())
 		message("Your files cannot be reached", std::string("Your files are kept ")
 				+ (filesAt == 2 ? std::string("on a USB drive (its ") + storage::UsbFolder + " folder)"
+				: filesAt == 4 ? std::string("in a folder of your choice")
 				: std::string("in ") + storage::OutsideDir)
 				+ ", and this start cannot use them: " + outsideProblem() + ". Until that is put right, PSSwanStation "
 				"uses the files in its own folder (" + shownApp() + "), which are as they were when the files moved. "
@@ -3938,7 +3939,8 @@ void moreSettings(int kind, std::vector<Item>& items)
 					"Games go in " + shownRoot() + "games, BIOS files in bios, covers in covers, your own cheat "
 					"files in cheats, replacement pictures (texture packs) in textures/<serial>/. Memory cards, states "
 					"and settings are kept in data. To keep all of them elsewhere (" + std::string(storage::OutsideDir)
-					+ ", a USB drive or a network share): Settings, Saving, Storage, Data Location."));
+					+ ", a USB drive, a network share, or a folder of your choice, also on /mnt/ext0 or the M.2 "
+					"storage): Settings, Saving, Storage, Data Location."));
 			items.push_back(toggle("USB drives", &f.usb,
 					"Lets PSSwanStation read games from USB drives (a folder named psx, ps1 or playstation at the top "
 					"of the drive). For that PSSwanStation has to leave its sandbox when it starts, which needs the "
@@ -4039,7 +4041,8 @@ void moreSettings(int kind, std::vector<Item>& items)
 			const std::string share = smb::filesFolder();
 			const std::string shareName = share.empty() ? std::string("(none named)") : share;
 			Item item = choice("Where my files are kept", f.filesAt,
-					{ "The title's folder", "On the console, outside it", "A USB drive", "The network share" },
+					{ "The title's folder", "On the console, outside it", "A USB drive", "The network share",
+							"A folder of my choice" },
 					std::string("Where BIOS files, covers, cheats, memory cards, states, texture packs and settings live.\n\n"
 					"The title's folder: ") + shownApp() + ", which an update leaves alone but deleting the title "
 					"takes with it.\n\nOn the console, outside it: " + storage::OutsideDir + ", which deleting or replacing "
@@ -4049,10 +4052,38 @@ void moreSettings(int kind, std::vector<Item>& items)
 					"to its own storage to about 2 MB a second after the first GB or so).\n\nThe network share: network.cfg's \"files\" folder (" + shareName
 					+ "), shared by every console at home. The console keeps a working copy, so that it starts and saves "
 					"when the share is off; the copy is brought up to date when PSSwanStation starts and sent to the share "
-					"when a game closes.\n\nFrom the next start. What was kept before is copied to the new place once "
-					"(and left where it was). All but the title's folder need PSSwanStation to leave its sandbox, which "
-					"needs the ELF loader on port 9021.",
-					[](int i) { options::frontend().filesAt = i; });
+					"when a game closes.\n\nA folder of my choice: any folder on the console's storage, a USB drive, "
+					"/mnt/ext0 or the M.2 storage (/mnt/ext1), chosen in a folder browser, which can also make a folder "
+					"named " + storage::UsbFolder + " for it. Only that folder: when its drive is not plugged in, the "
+					"files in the title's folder are used and that is said.\n\nFrom the next start. What was kept "
+					"before is copied to the new place once (and left where it was). All but the title's folder need "
+					"PSSwanStation to leave its sandbox, which needs the ELF loader on port 9021.",
+					[](int i) {
+						if (i != 4)
+						{
+							options::frontend().filesAt = i;
+							return;
+						}
+						// The folder first; Circle in the browser leaves the setting as it was.
+						browseFolder("A Folder of My Choice", [](const std::string& folder) {
+							std::string why;
+							if (!storage::setChosenFolder(appDir, folder, why))
+							{
+								message("A Folder of My Choice", folder + " cannot be used: " + why + ".");
+								return;
+							}
+							options::frontend().filesAt = 4;
+							options::saveFrontend();
+							inform("A Folder of My Choice", "From the next start your files are kept in " + folder
+									+ ". What is kept now is copied there once (and left where it was).");
+						}, storage::UsbFolder);
+					});
+			if (f.filesAt == 4)
+			{
+				const std::string chosen = storage::chosenFolder(appDir);
+				item.value = chosen.empty() ? std::string("No folder chosen") : chosen;
+				item.info += "\n\nThe folder: " + (chosen.empty() ? std::string("none chosen yet") : chosen) + ".";
+			}
 			if (f.filesAt != 0)
 				item.info += outsideAvailable() ? "\n\nIn use now." : "\n\nSet, and not in use now: "
 						+ (outsideProblem().empty() ? std::string("it takes effect from the next start") : outsideProblem()) + ".";

@@ -24,6 +24,7 @@ using namespace platform;
 namespace
 {
 std::function<void(const std::string&)> browseDone;
+std::string browseMake;
 
 std::string parentOf(const std::string& path)
 {
@@ -51,9 +52,10 @@ const char *kindKey(folders::Kind kind)
 }
 
 // Opens the folder browser; `done` gets the folder chosen (nothing on Circle).
-void browseFolder(const std::string& title, std::function<void(const std::string&)> done)
+void browseFolder(const std::string& title, std::function<void(const std::string&)> done, const std::string& makeName)
 {
 	browseDone = std::move(done);
+	browseMake = makeName;
 	push(Page::FolderBrowse, 0, 0, title, "");
 }
 
@@ -92,6 +94,23 @@ void folderBrowsePage(Frame& f)
 			if (done)
 				done(path);
 		}));
+		if (!browseMake.empty())
+		{
+			const std::string made = path + browseMake + "/";
+			items.push_back(action(icon::Folder, "Make a Folder Named " + browseMake + " Here", made, [made] {
+				const std::function<void(const std::string&)> done = browseDone;
+				pop();
+				if (!dirExists(made))
+					makeDir(made.substr(0, made.size() - 1));
+				if (!dirExists(made))
+				{
+					message("Make a Folder", made + " could not be made here.");
+					return;
+				}
+				if (done)
+					done(made);
+			}));
+		}
 		items.push_back(action(icon::Upload, "Up One Folder", "", [path] {
 			if (!stack.empty())
 			{

@@ -180,6 +180,63 @@ int migrate(const std::string& from, const std::string& to)
 	return copied;
 }
 
+std::string chosenFolder(const std::string& appDir)
+{
+	std::vector<uint8_t> bytes;
+	if (!readFile(appDir + "files-folder.txt", bytes))
+		return std::string();
+	std::string folder(bytes.begin(), bytes.end());
+	const size_t end = folder.find_first_of("\r\n");
+	if (end != std::string::npos)
+		folder.resize(end);
+	while (!folder.empty() && (folder.back() == ' ' || folder.back() == '\t'))
+		folder.pop_back();
+	if (folder.empty() || folder[0] != '/')
+		return std::string();
+	if (folder.back() != '/')
+		folder += '/';
+	return folder;
+}
+
+bool setChosenFolder(const std::string& appDir, const std::string& folderGiven, std::string& why)
+{
+	const std::string file = appDir + "files-folder.txt";
+	if (folderGiven.empty())
+	{
+		unlink(file.c_str());
+		return true;
+	}
+	std::string folder = folderGiven;
+	if (folder.back() != '/')
+		folder += '/';
+	const auto within = [&folder](const std::string& other) {
+		return !other.empty() && folder.compare(0, other.size(), other) == 0;
+	};
+	if (folder[0] != '/')
+		why = "it is not a whole path";
+	else if (within(appDir))
+		why = "it is in the title's folder (for that, choose The title's folder)";
+	else if (within(OutsideDir))
+		why = std::string("it is in ") + OutsideDir + " (for that folder, choose On the console, outside it)";
+	else
+	{
+		// Written to, as the files will be.
+		const std::string probe = folder + ".psswanstation-write-test";
+		if (!writeFile(probe, "1", 1))
+			why = "it cannot be written to";
+		unlink(probe.c_str());
+	}
+	if (!why.empty())
+		return false;
+	const std::string line = folder + "\n";
+	if (!writeFile(file, line.data(), line.size()))
+	{
+		why = "the title's folder cannot be written to";
+		return false;
+	}
+	return true;
+}
+
 int displayModeIn(const std::string& paramJson)
 {
 	std::vector<uint8_t> bytes;

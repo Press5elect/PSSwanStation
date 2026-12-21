@@ -858,6 +858,11 @@ media, network.cfg and settings live in
                           on a copy in /data/psswanstation/ and brings the two
                           up to date both ways when it starts, when a game
                           closes, and when asked (as memory cards are, above)
+  a folder of my choice   any folder on the console's storage, a USB drive,
+                          /mnt/ext0 or the M.2 storage (/mnt/ext1), picked in
+                          a folder browser that can make a PSSwanStation
+                          folder there; named in files-folder.txt in the
+                          title's folder
 
 From the next start, what the title's folder holds is copied over once (and
 left where it is). The

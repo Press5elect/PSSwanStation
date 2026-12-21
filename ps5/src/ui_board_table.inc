@@ -260,7 +260,8 @@
 { "Folders", Library, "Sources", "Data Folders",
 	"Games go in {root}games, BIOS files in bios, covers in covers, cheats in cheats, texture packs in "
 	"textures/<serial>. Memory cards, save states and settings are kept in data. To keep all of them elsewhere "
-	"(/data/psswanstation, a USB drive or a network share): Settings, Saving, Storage, Data Location.", -2 },
+	"(/data/psswanstation, a USB drive, a network share, or a folder of your choice, also on /mnt/ext0 or the M.2 "
+	"storage): Settings, Saving, Storage, Data Location.", -2 },
 { "USB drives", Library, "Sources", "Scan USB Drives (Restart)",
 	"Scans USB drives, the M.2 storage (/mnt/ext1) and /mnt/ext0 for games in a psx, ps1 or playstation folder. "
 	"Requires PSSwanStation to leave its sandbox at startup (the ELF loader on port 9021).", 0 },
@@ -325,7 +326,8 @@
 { "Rewind memory", Saving, "Rewind", "Rewind Buffer Size", "Sets the amount of memory rewind states may use.", 1 },
 { "Where my files are kept", Saving, "Storage", "Data Location (Restart)",
 	"Determines where BIOS files, covers, cheats, memory cards, states, texture packs and settings are kept: the "
-	"title's folder, /data/psswanstation, a USB drive, or the network share.", 0 },
+	"title's folder, /data/psswanstation, a USB drive, the network share, or a folder of your choice (on the "
+	"console's storage, a USB drive, /mnt/ext0 or the M.2 storage), picked in a folder browser.", 0 },
 { "Memory cards on the network share", Saving, "Storage", "Sync Memory Cards",
 	"Keeps memory cards in the network share's files folder, so that every console uses the same cards.", 0 },
 { "Covers on the network share", Saving, "Storage", "Sync Covers",

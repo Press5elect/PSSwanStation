@@ -353,8 +353,7 @@ void earlyInit()
 	if (foldersOut)
 		diag::mark("sandbox: folders.cfg names a folder outside the title's folder");
 	const bool wantOut = (options::frontend().usb || options::frontend().discDrive || options::frontend().usbPads != 0
-			|| options::frontend().sinden != 0 || filesAt == 1 || filesAt == 2
-			|| filesAt == 3 || foldersOut) && !safeStart;
+			|| options::frontend().sinden != 0 || filesAt != 0 || foldersOut) && !safeStart;
 	if (wantOut)
 	{
 		// Before any other thread exists, as the helper's protocol asks: the
@@ -450,6 +449,32 @@ void earlyInit()
 			outsideUsed = true;
 		}
 	}
+	else if (filesAt == 4)
+	{
+		// A folder of my choice (storage::chosenFolder): on the console's
+		// storage, a USB drive, /mnt/ext0 or the M.2 storage. Only that folder:
+		// when it is not there (its drive not plugged in), the files stay in
+		// the title's folder and that is said, never moved elsewhere unasked.
+		// It is only looked at, never made here: writableDir() makes what it
+		// tries, and a drive's folder made on the console's own storage could
+		// stand where the drive is mounted later.
+		const std::string folder = storage::chosenFolder(appDir);
+		struct stat st = {};
+		if (!elevated)
+			outsideWhy = sandboxWhy;
+		else if (folder.empty())
+			outsideWhy = "no folder is named in files-folder.txt";
+		else if (stat(folder.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+			outsideWhy = folder + " is not there (is its drive plugged in?)";
+		else if (!writableDir(folder.substr(0, folder.size() - 1)))
+			outsideWhy = folder + " cannot be written to";
+		else
+		{
+			migrated = storage::migrate(before, folder);
+			rootDir = folder;
+			outsideUsed = true;
+		}
+	}
 	else if (filesAt == 3)
 	{
 		// The console's copy of what the share keeps: outside where it can be.
@@ -483,7 +508,8 @@ void earlyInit()
 	if (migrated > 0)
 		diag::mark("storage: first start with the files outside: %d copied", migrated);
 	if (!outsideWhy.empty())
-		diag::mark("storage: the files are kept in %s, which this start cannot use: %s", storage::OutsideDir,
+		diag::mark("storage: the files are kept in %s, which this start cannot use: %s",
+				filesAt == 4 ? "a folder of the user's choice" : filesAt == 2 ? "a USB drive" : storage::OutsideDir,
 				outsideWhy.c_str());
 	storage::makeFolders(rootDir);
 	if (rootDir != appDir)

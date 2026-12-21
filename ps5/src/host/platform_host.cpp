@@ -7,7 +7,8 @@
 	No pad, no sound card and no shell are needed. The pad is a script (the
 	SWANSTATION_SCRIPT file: "frame button[+button] [hold-frames]" lines, and
 	"frame shot name" to save a screenshot, "frame option KEY VALUE" to change
-	an emulator setting), the sound goes nowhere (a thread
+	an emulator setting, "frame frontend KEY VALUE" an interface one, "frame
+	filesfolder PATH" to name a folder of my choice as the menu does), the sound goes nowhere (a thread
 	takes it at the output's pace, as the console's does) and files live in the
 	folder SWANSTATION_ROOT names. HTTP is the PC's curl program, so that what
 	downloads (covers, the cheat database, updates, achievements) can be run
@@ -48,6 +49,8 @@ struct Step
 	bool tilt = false;	// "tilt X Y": the pad leans that far, as parts of gravity
 	float tiltX = 0, tiltY = 0;
 	std::string optionKey, optionValue;	// "option KEY VALUE": an emulator setting changed there
+	bool frontend = false;			// "frontend KEY VALUE": an interface setting (frontend.cfg)
+	bool filesFolder = false;		// "filesfolder PATH": a folder of my choice named, as the menu does
 };
 std::vector<Step> script;
 Pad pads[MaxPads];
@@ -97,6 +100,25 @@ void earlyInit()
 			outsideUsed = true;
 		}
 	}
+	else if (filesAt == 4)
+	{
+		// A folder of my choice: files-folder.txt's, as on the console (only
+		// looked at, not made).
+		const std::string folder = storage::chosenFolder(appDir);
+		struct stat st = {};
+		if (safeStart)
+			outsideWhy = "the last start did not finish, so this one stayed in the sandbox";
+		else if (folder.empty())
+			outsideWhy = "no folder is named in files-folder.txt";
+		else if (stat(folder.c_str(), &st) != 0 || !S_ISDIR(st.st_mode))
+			outsideWhy = folder + " is not there (is its drive plugged in?)";
+		else
+		{
+			storage::migrate(appDir, folder);
+			rootDir = folder;
+			outsideUsed = true;
+		}
+	}
 	else if (filesAt == 3)
 		outsideUsed = true;
 	else if (filesAt == 1)
@@ -121,6 +143,8 @@ void earlyInit()
 	const std::string usb = options::frontend().logPlace == 1 ? usbDataDir() : std::string();
 	diag::open(usb.empty() ? rootDir : usb);
 	diag::mark("%s host build %d; title folder: %s; files: %s", AppName, BuildNumber, appDir.c_str(), rootDir.c_str());
+	if (!outsideWhy.empty())
+		diag::mark("storage: the place chosen for the files cannot be used this start: %s", outsideWhy.c_str());
 	storage::makeFolders(rootDir);
 	if (fileExists(appDir + "sce_sys/param.json"))
 		storage::syncDisplayMode(appDir + "sce_sys/param.json", options::frontend().displayMode);
@@ -147,9 +171,17 @@ void earlyInit()
 					step.tilt = true;
 					words >> step.tiltX >> step.tiltY;
 				}
-				else if (what == "option")
+				else if (what == "option" || what == "frontend")
 				{
 					words >> step.optionKey >> step.optionValue;
+					step.frontend = what == "frontend";
+					step.shot.clear();
+				}
+				else if (what == "filesfolder")
+				{
+					step.optionKey = "filesfolder";
+					words >> step.optionValue;
+					step.filesFolder = true;
 					step.shot.clear();
 				}
 				else
@@ -197,7 +229,26 @@ void padPoll()
 	{
 		if (!step.optionKey.empty())
 		{
-			if (step.frame == frame)
+			if (step.frame == frame && step.filesFolder)
+			{
+				std::string why;
+				const bool named = storage::setChosenFolder(appDir, step.optionValue, why);
+				if (named)
+				{
+					// Then the setting, as the menu does.
+					options::frontend().filesAt = 4;
+					options::saveFrontend();
+					options::flush();
+				}
+				diag::mark("script: filesfolder %s: %s", step.optionValue.c_str(), named ? "named" : ("refused: " + why).c_str());
+			}
+			else if (step.frame == frame && step.frontend)
+			{
+				const bool known = options::setFrontendValue(step.optionKey, atoi(step.optionValue.c_str()));
+				options::flush();
+				diag::mark("script: frontend %s = %s%s", step.optionKey.c_str(), step.optionValue.c_str(), known ? "" : " (not a setting)");
+			}
+			else if (step.frame == frame)
 			{
 				options::set(step.optionKey, step.optionValue, false);
 				diag::mark("script: %s = %s", step.optionKey.c_str(), step.optionValue.c_str());

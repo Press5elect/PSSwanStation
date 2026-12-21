@@ -2,6 +2,15 @@ PSSwanStation - what changed
 ============================
 
 Build 32 (not yet released)
+  Added
+  - Settings, Saving, Storage, Data Location: "A folder of my choice", after
+    OGBox's Data folder (OGBox by Press5elect). A folder browser picks any
+    folder on the console's storage, a USB drive, /mnt/ext0 or the M.2
+    storage (/mnt/ext1), and can make a folder named PSSwanStation there.
+    Your files are copied into it once at the next start. When its drive is
+    not plugged in, the title's folder is used and that is said. The folder
+    is kept in files-folder.txt in the title's folder, so that build 31, if
+    gone back to, uses the title's folder (issue 10).
   Fixed
   - The button that closes the menu over a game (Cross on Resume, Circle,
     OPTIONS, or Cross on a save state to load) reached the game for one of
@@ -11,6 +20,8 @@ Build 32 (not yet released)
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).
+  - The folder browser (Data Location's) can make a folder in the one it
+    shows ("Make a Folder Named PSSwanStation Here").
 
 Build 31
   Added

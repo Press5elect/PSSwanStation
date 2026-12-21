@@ -273,6 +273,15 @@ void makeFolders(const std::string& root);
 // The first start with the files outside: what the title's folder holds of
 // them is copied to `to`, where it is not there yet. How many files were copied.
 int migrate(const std::string& from, const std::string& to);
+// "A folder of my choice" (Data Location, as OGBox's Data folder): the folder
+// named in the title folder's files-folder.txt, with a trailing '/', or "".
+// A file of its own, so that a build before it, reading frontend.cfg, finds
+// files_at = 0 (the title's folder) and not a place it does not know.
+std::string chosenFolder(const std::string& appDir);
+// Names `folder` as that folder, or ("") names none. Refused, with why: a
+// folder in the title's folder or in /data/psswanstation (whose files would
+// be copied into themselves), or one that cannot be written to.
+bool setChosenFolder(const std::string& appDir, const std::string& folder, std::string& why);
 // The display mode sce_sys/param.json declares (0 59.94 Hz, 1 119.88 Hz,
 // 2 119.88 Hz with a variable refresh rate), or -1; and making it what the
 // setting says, true when the file was changed (it counts from the next start).

@@ -151,7 +151,7 @@ The NAS is brought up to date when PSSwanStation starts, when a game closes, and
 
 **Naming your consoles.** A console's name is made at its first sync, as `console-` and six letters, and kept in `data/console-name.txt`. Change it there (letters, digits, `-` and `_`), for example `living-room`, to tell the folders apart; it is never copied to the NAS or to other consoles.
 
-**Other places for your files.** "Data Location" can also choose `/data/psswanstation/` on the console, or `PSSwanStation/` on a USB drive, so that replacing or deleting the title's folder can't take your files along. Every place but the title's folder needs the ELF loader on port 9021, as USB drives do.
+**Other places for your files.** "Data Location" can also choose `/data/psswanstation/` on the console, `PSSwanStation/` on a USB drive, or "A folder of my choice": any folder on the console's storage, a USB drive, `/mnt/ext0` or the M.2 storage (`/mnt/ext1`), picked in a folder browser, which can also make a `PSSwanStation` folder there ("Make a Folder Named PSSwanStation Here"). That way replacing or deleting the title's folder can't take your files along. The folder is written in `files-folder.txt` in the title's folder; when its drive isn't plugged in, PSSwanStation says so and uses the title's folder. Every place but the title's folder needs the ELF loader on port 9021, as USB drives do.
 
 ## Discs from a USB drive
 

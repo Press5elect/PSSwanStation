@@ -83,7 +83,7 @@ LOCAL = {
 # Folders of the title that are the user's: a release has them empty.
 USER_FOLDERS = ("games", "bios", "covers", "cheats", "textures", "layouts", "borders", "music", "memcards", "mods", "themes",
                 "media", "data", "logs", "screenshots", ".update")
-NEVER_NAMES = ("network.cfg", "frontend.cfg", "themes.cfg", ".env", "klog.txt", "psswanstation-boot.log", "cheats.zip", "patches.zip")
+NEVER_NAMES = ("network.cfg", "frontend.cfg", "files-folder.txt", "themes.cfg", ".env", "klog.txt", "psswanstation-boot.log", "cheats.zip", "patches.zip")
 NEVER_ENDINGS = (".cue", ".chd", ".iso", ".img", ".pbp", ".ecm", ".mds", ".m3u", ".exe", ".psexe", ".mcd", ".mcr",
                  ".srm", ".sav", ".state", ".rap", ".pup", ".cht", ".log")
 
