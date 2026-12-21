@@ -167,6 +167,24 @@ bool TextureReplacements::LoadTextureBlock(uint32_t bits, uint64_t hash, Texture
   return true;
 }
 
+bool TextureReplacements::WriteTexpageFinderCapture(const char* file_name, const void* data, size_t size,
+                                                    const char* index_line)
+{
+  if (!DumpingTextureBlocks())
+    return false;
+  const std::string dir = GetSourceDirectory() + FS_OSPATH_SEPARATOR_STR "dump" FS_OSPATH_SEPARATOR_STR "texpage-finder";
+  if (!path_is_directory(dir.c_str()) && !path_mkdir(dir.c_str()))
+    return false;
+  if (!FileSystem::WriteBinaryFile((dir + FS_OSPATH_SEPARATOR_STR + file_name).c_str(), data, size))
+    return false;
+  if (FILE* index = std::fopen((dir + FS_OSPATH_SEPARATOR_STR "index.txt").c_str(), "a"))
+  {
+    std::fprintf(index, "%s %s\n", file_name, index_line);
+    std::fclose(index);
+  }
+  return true;
+}
+
 bool TextureReplacements::DumpingTextureBlocks() const
 {
   return g_settings.texture_replacements.dump_texture_blocks && !m_game_id.empty();

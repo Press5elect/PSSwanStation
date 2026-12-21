@@ -26,7 +26,13 @@ struct GPU_HW::TexpageFinderState
   // What matched (once each), and how often each way of hashing matched.
   std::unordered_set<uint64_t> textures_found, palettes_found, reported;
   std::unordered_map<std::string, uint32_t> found_by;
-  uint32_t pages = 0, palettes = 0, uploads = 0, sweeps = 0, lines = 0, unmatched_logged = 0;
+  uint32_t pages = 0, palettes = 0, uploads = 0, sweeps = 0, lines = 0, unmatched_logged = 0, unmatched = 0;
+  // The raw capture (TextureReplacements::WriteTexpageFinderCapture): files written.
+  uint32_t captured_pages = 0, captured_palettes = 0;
+  bool capture_said = false;
+  Common::Timer::Value last_count = 0;
+  std::string Summary() const;
+  ~TexpageFinderState();
   bool changed = false;
   Common::Timer::Value window_start = 0, last_summary = 0;
   uint32_t window_pages = 0, window_sweeps = 0;

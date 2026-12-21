@@ -92,10 +92,28 @@ check "the page by XXH64, from the page drawn from" "$(has "texture (4 bits) has
 check "the palette by XXH3-64 of entries 0-15" "$(has "palette (4 bits) hash $clut3 is in the pack: XXH3-64 of palette entries 0-15 at 0,480")"
 check "the rectangle by XXH3-128's low half" "$(has "texture hash $rectlo is in the pack: XXH3-128 low of the rectangle 128x128 at 0,0 of the 4-bit page at 640,0")"
 check "the palette range 4-9 by XXH64" "$(has "palette (4 bits) hash $range64 is in the pack: XXH64 of palette entries 4-9 at 0,480")"
-check "the decoy's hashes not reported" "$( ! grep -q "0123456789ABCDEF\|FEDCBA9876543210" "$log" && echo 1 || echo 0)"
-check "a summary counted them" "$(has "texture hashes and .* palette hashes found so far")"
+check "the decoy's hashes not reported" "$( ! grep -v "Texpage hash finder: name [0-9]*:" "$log" | grep -q "0123456789ABCDEF\|FEDCBA9876543210" && echo 1 || echo 0)"
+check "a summary counted them" "$(has "Texpage hash finder: so far 2 of 3 texture hashes and 2 of 3 palette hashes found")"
 check "nothing loaded for the names" "$( ! grep -qi "texpage-P4.*\(load\|replac\)ed" "$log" && echo 1 || echo 0)"
+check "the names listed" "$(has "Texpage hash finder: name 1: P4 ")"
+check "a summary when the game stopped" "$(has "Texpage hash finder, at the end: .* pages matched nothing; 0 pages and 0 palettes captured")"
+check "nothing captured while Write Out Texture Blocks is off" "$([[ ! -e "$root/textures/$serial/dump/texpage-finder" ]] && echo 1 || echo 0)"
 check "the pack's folder and the settings named" "$(has "texture blocks for '$serial' in '.*/textures/$serial' (texture blocks on")"
+
+# With Write Out Texture Blocks on as well: the pages and palettes looked at,
+# written raw and listed; the page as uploaded, byte for byte.
+printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "true"\nswanstation_TextureReplacements_DumpTextureBlocks = "true"\n' \
+    > "$root/data/options.cfg"
+rm -f "$log"
+SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=600 \
+    SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-capture.log" 2>&1 || true
+cap="$root/textures/$serial/dump/texpage-finder"
+check "capture: said once" "$([[ $(grep -c "written raw to dump/texpage-finder" "$log") == 1 ]] && echo 1 || echo 0)"
+check "capture: the page as uploaded" "$(for f in "$cap"/page-4-640-0-*.bin; do cmp -s <(head -c 32768 "$f") "$work/page.bin" && echo 1 && break; done | grep -q 1 && echo 1 || echo 0)"
+check "capture: the palette as uploaded" "$(for f in "$cap"/clut-4-0-480-*.bin; do cmp -s "$f" "$work/clut.bin" && echo 1 && break; done | grep -q 1 && echo 1 || echo 0)"
+check "capture: listed in index.txt" "$(grep -q "^page-4-640-0-1.bin 64x256 halfwords, drawn with the palette at 0,480" "$cap/index.txt" && grep -q "^clut-4-0-480-[0-9]*.bin 16 entries" "$cap/index.txt" && echo 1 || echo 0)"
+check "capture: counted at the end" "$(has "Texpage hash finder, at the end: .* [1-9][0-9]* pages and [1-9][0-9]* palettes captured")"
+rm -rf "$root/textures/$serial/dump"
 
 # With HD Texture Packs off (VRAM write replacements on) the finder stays
 # off, and the log says why.

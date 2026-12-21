@@ -87,6 +87,10 @@ public:
   static bool ParseTexpageName(const char* title, TexpageName* out);
   // Changes whenever the replacements are looked for again (a new game, a setting).
   uint32_t GetGeneration() const { return m_generation; }
+  // The finder's capture: raw video memory it looked at, in dump/texpage-finder/
+  // of the game's texture folder, while "Write Out Texture Blocks" is on; each
+  // file listed in index.txt there. False when not wanted or not written.
+  bool WriteTexpageFinderCapture(const char* file_name, const void* data, size_t size, const char* index_line);
 
   void Shutdown();
 

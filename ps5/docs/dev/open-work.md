@@ -225,8 +225,12 @@ After build 28 (not in a test build yet):
   `src/core/gpu_hw_texpage_finder.cpp` (replaces nothing; on with HD Texture Packs and texpage-
   names in the game's folder; writes "Texpage hash finder" lines to the boot log).
   `ps5/tests/texpage-finder` checks its machinery on a test disc (an upload, a page, a named
-  rectangle and two palette ranges, each made one known way, and a decoy). Waiting for the owner's
-  console log with the pack (the issue's game, at a battle and the menu). Then: a way
+  rectangle and two palette ranges, each made one known way, and a decoy). First console run
+  (build32-test3, 24 of the pack's 8-bit names, the game's opening and its menu): the finder ran,
+  no texture or palette hash matched any of the four ways; the run cannot say whether the named
+  textures were on screen. So the finder now also captures the pages and palettes it looks at
+  (with "Write Out Texture Blocks"), for other ways to be tried away from the console, and lists
+  the names and counts in the log. Waiting for a capture with the whole pack. Then: a way
   that gives many of the pack's hashes is the format, and Phases 2-5 of the audit's plan follow; no
   way, and it stops and is recorded.
 

@@ -734,7 +734,9 @@ with "HD Texture Packs (Texture Blocks)" (Graphics, Textures; off at first):
 see the manual.
 Packs made for newer DuckStation releases (texpage-...png) are not used
 yet; with one in the game's folder and HD Texture Packs on, a hash finder
-writes what it learns about them to the boot log (see the manual).
+writes what it learns about them to the boot log (see the manual); with
+"Write Out Texture Blocks" on too, the pages and palettes it looked at go to
+dump/texpage-finder/ in the game's texture folder.
 
 They can stay on a USB drive, in PSSwanStation/textures/<serial>/ at the top
 of the drive (with "Scan USB Drives" on). A game's pack in the title's own

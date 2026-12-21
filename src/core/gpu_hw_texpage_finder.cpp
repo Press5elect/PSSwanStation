@@ -27,7 +27,14 @@
 // memory is, as pages and palettes). For long inputs XXH3-64 and XXH3-128's
 // low half are the same number, so those two ways cannot be told apart there.
 // The work is limited (pages and sweeps a second), and the log to 400 lines; a summary
-// every 5 seconds while something new was found.
+// every 5 seconds while something new was found, every 30 seconds anyway, and
+// when the game stops.
+//
+// With "Write Out Texture Blocks" on as well, each new content of a page it
+// looks at, and each new palette, is also written raw (little-endian
+// halfwords, row by row) to dump/texpage-finder/ in the game's texture
+// folder, listed in index.txt there, so that other ways of hashing can be
+// tried away from the console: at most 300 pages and 3000 palettes a game.
 //
 // SPDX-FileCopyrightText: 2026 Press5elect
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -39,11 +46,13 @@
 #include "xxhash.h"
 #include <algorithm>
 #include <cinttypes>
+#include <cstdio>
 Log_SetChannel(GPU_HW);
 
 namespace {
 constexpr uint32_t MAX_LINES = 400;
 constexpr uint32_t PAGES_PER_SECOND = 60, SWEEPS_PER_SECOND = 4;
+constexpr uint32_t MAX_CAPTURED_PAGES = 300, MAX_CAPTURED_PALETTES = 3000, MAX_NAMES_LISTED = 300;
 
 struct Hashes
 {
@@ -112,11 +121,38 @@ void GPU_HW::UpdateTexpageFinder()
     if (std::find(f.palette_ranges[d].begin(), f.palette_ranges[d].end(), range) == f.palette_ranges[d].end())
       f.palette_ranges[d].push_back(range);
   }
-  f.window_start = f.last_summary = Common::Timer::GetValue();
+  f.window_start = f.last_summary = f.last_count = Common::Timer::GetValue();
   Log_InfoPrintf("Texpage hash finder on: %zu names (%zu of 4 bits, %zu of 8 bits); %zu+%zu source sizes, "
                  "%zu+%zu palette ranges. It replaces nothing.",
                  names.size(), f.names[0].size(), f.names[1].size(), f.source_sizes[0].size(),
                  f.source_sizes[1].size(), f.palette_ranges[0].size(), f.palette_ranges[1].size());
+  for (uint32_t i = 0; i < names.size() && i < MAX_NAMES_LISTED; i++)
+  {
+    const TextureReplacements::TexpageName& n = names[i];
+    Log_InfoPrintf("Texpage hash finder: name %u: P%u %016" PRIX64 " %016" PRIX64 " %ux%u %u,%u %ux%u P%u-%u", i + 1,
+                   n.bits, n.texture_hash, n.palette_hash, n.source_width, n.source_height, n.offset_x, n.offset_y,
+                   n.rect_width, n.rect_height, n.palette_first, n.palette_last);
+  }
+}
+
+std::string GPU_HW::TexpageFinderState::Summary() const
+{
+  std::string ways;
+  for (const auto& it : found_by)
+    ways += "; " + it.first + ": " + std::to_string(it.second);
+  char text[384];
+  std::snprintf(text, sizeof(text),
+                "%zu of %zu texture hashes and %zu of %zu palette hashes found (%u pages, %u palettes, %u uploads, %u "
+                "sweeps looked at; %u pages matched nothing; %u pages and %u palettes captured)",
+                textures_found.size(), texture_hashes[0].size() + texture_hashes[1].size(), palettes_found.size(),
+                palette_hashes[0].size() + palette_hashes[1].size(), pages, palettes, uploads, sweeps, unmatched,
+                captured_pages, captured_palettes);
+  return text + ways;
+}
+
+GPU_HW::TexpageFinderState::~TexpageFinderState()
+{
+  Log_InfoPrintf("Texpage hash finder, at the end: %s", Summary().c_str());
 }
 
 namespace {
@@ -190,19 +226,13 @@ void GPU_HW::TexpageFinderDraw()
     f.window_start = now;
     f.window_pages = f.window_sweeps = 0;
   }
-  if (f.changed && now - f.last_summary >= Common::Timer::ConvertSecondsToValue(5.0) && f.lines < MAX_LINES)
+  const bool new_found = f.changed && now - f.last_summary >= Common::Timer::ConvertSecondsToValue(5.0);
+  if ((new_found || now - f.last_count >= Common::Timer::ConvertSecondsToValue(30.0)) && f.lines < MAX_LINES)
   {
     f.changed = false;
-    f.last_summary = now;
+    f.last_summary = f.last_count = now;
     f.lines++;
-    std::string ways;
-    for (const auto& it : f.found_by)
-      ways += "; " + it.first + ": " + std::to_string(it.second);
-    Log_InfoPrintf("Texpage hash finder: %zu of %zu texture hashes and %zu of %zu palette hashes found so far "
-                   "(%u pages, %u palettes, %u uploads, %u sweeps looked at)%s",
-                   f.textures_found.size(), f.texture_hashes[0].size() + f.texture_hashes[1].size(),
-                   f.palettes_found.size(), f.palette_hashes[0].size() + f.palette_hashes[1].size(), f.pages,
-                   f.palettes, f.uploads, f.sweeps, ways.c_str());
+    Log_InfoPrintf("Texpage hash finder: so far %s", f.Summary().c_str());
   }
 
   // The page: when one of its tiles changed since it was last looked at.
@@ -245,6 +275,23 @@ void GPU_HW::TexpageFinderDraw()
       {
         f.window_sweeps++;
         f.sweeps++;
+        if (f.captured_pages < MAX_CAPTURED_PAGES)
+        {
+          char file[64], line[96];
+          std::snprintf(file, sizeof(file), "page-%u-%u-%u-%u.bin", bits, page_x, page_y, f.captured_pages + 1);
+          std::snprintf(line, sizeof(line), "%ux%u halfwords, drawn with the palette at %u,%u", page_width,
+                        static_cast<uint32_t>(rect.size() / page_width), clut_x, clut_y);
+          if (g_texture_replacements.WriteTexpageFinderCapture(file, rect.data(), rect.size() * sizeof(uint16_t), line))
+          {
+            f.captured_pages++;
+            if (!f.capture_said)
+            {
+              f.capture_said = true;
+              Log_InfoPrintf("Texpage hash finder: pages and palettes written raw to dump/texpage-finder/ "
+                             "(\"Write Out Texture Blocks\" is on)");
+            }
+          }
+        }
         const auto& names = g_texture_replacements.GetTexpageNames();
         std::vector<uint16_t> sub;
         for (const uint32_t i : f.names[d])
@@ -273,6 +320,8 @@ void GPU_HW::TexpageFinderDraw()
         }
       }
     }
+    if (!any)
+      f.unmatched++;
     if (!any && f.unmatched_logged < 8 && f.lines < MAX_LINES)
     {
       f.unmatched_logged++;
@@ -298,6 +347,14 @@ void GPU_HW::TexpageFinderDraw()
   if (!f.palettes_seen.insert(XXH3_64bits(palette.data(), palette.size() * 2) ^ clut_key).second)
     return;
   f.palettes++;
+  if (f.captured_palettes < MAX_CAPTURED_PALETTES)
+  {
+    char file[64], line[64];
+    std::snprintf(file, sizeof(file), "clut-%u-%u-%u-%u.bin", bits, clut_x, clut_y, f.captured_palettes + 1);
+    std::snprintf(line, sizeof(line), "%u entries", entries);
+    if (g_texture_replacements.WriteTexpageFinderCapture(file, palette.data(), palette.size() * sizeof(uint16_t), line))
+      f.captured_palettes++;
+  }
   for (const auto& range : f.palette_ranges[d])
   {
     char where[96];

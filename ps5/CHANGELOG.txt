@@ -17,7 +17,11 @@ Build 32 (not yet released)
     "HD Texture Packs" on and such a pack in the game's folder, the finder
     hashes what the game shows in several ways and writes in the boot log
     which give the pack's hashes ("Texpage hash finder" lines). It replaces
-    nothing. Its log is what the support would be built from.
+    nothing. Its log is what the support would be built from. With "Write
+    Out Texture Blocks" on too, it also writes the pages and palettes it
+    looked at, raw, to dump/texpage-finder/ in the game's texture folder, so
+    that more ways can be tried away from the console. The boot log names
+    the folder a game's pack was looked for in and the settings that apply.
   Fixed
   - The button that closes the menu over a game (Cross on Resume, Circle,
     OPTIONS, or Cross on a save state to load) reached the game for one of
