@@ -21,7 +21,19 @@
 // next, then the console's texels). A name whose texels a shape reads but
 // that is not shown for it says why in the log, once a name and reason
 // ("Texpage picture not shown": another palette, texels beyond the rectangle,
-// a texture window, or texels or palette drawn by the GPU).
+// a texture window, or texels or palette drawn by the GPU); a shape within a
+// rectangle, with a palette names there give but texels none does, says that
+// ("Texpage texture not in the pack").
+//
+// A name's rectangle can be larger than the texels its shapes read (a pack
+// made in another emulator names 50 x 49 for a 48 x 48 portrait), and then its
+// texture hash depends on what lies next to them in video memory: the same
+// picture under several names, one for each neighbour its maker saw. So when
+// a name matched a shape, the texels that shape read (its palette with them)
+// are kept as that name's: a later shape reading the same texels with the
+// same palette, wherever they lie, shows the same picture, its rectangle
+// placed as it was then ("Texpage picture shown by the texels it matched
+// before"). For as long as the game runs.
 //
 // The picture goes into the texture blocks' atlas (gpu_hw_texture_blocks.cpp),
 // in as many 256 x 256 slots as it needs (at most 4 x 4: a picture larger than
@@ -105,6 +117,9 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     s.texpage_generation = generation;
     s.texpage_textures.clear();
     s.texpage_palettes.clear();
+    s.texpage_areas.clear();
+    s.texpage_learned.clear();
+    s.texpage_learned_sizes.clear();
     for (auto& rects : s.texpage_rects)
       rects.clear();
     for (uint32_t i = 0; i < names.size(); i++)
@@ -125,20 +140,39 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
   const uint32_t bits = mode == 0 ? 4 : 8;
   const uint32_t page_x = m_draw_mode.texture_page_x, page_y = m_draw_mode.texture_page_y;
   const uint32_t clut_x = m_draw_mode.texture_palette_x, clut_y = m_draw_mode.texture_palette_y;
+  // The texels the shape reads: a polygon not its far coordinates (edges), a sprite all.
+  const uint32_t edge = polygon ? 1 : 0;
+  const uint32_t read_max_u = max_u > min_u ? max_u - edge : max_u;
+  const uint32_t read_max_v = max_v > min_v ? max_v - edge : max_v;
+
+  // A palette's entries first..last at the shape's palette: hashed again when a tile under them
+  // changed.
+  const auto palette_of = [&](uint32_t first_entry, uint32_t last_entry) -> TextureBlockState::Hashed& {
+    const uint32_t first = clut_x + first_entry, count = last_entry - first_entry + 1;
+    const uint64_t pkey = (uint64_t(mode) << 63) | (uint64_t(clut_x) << 40) | (uint64_t(clut_y) << 24) |
+                          (uint64_t(first_entry) << 8) | last_entry;
+    TextureBlockState::Hashed& palette = s.texpage_palettes[pkey];
+    const uint32_t palette_latest = Latest(s, first, clut_y, count, 1);
+    if (palette.epoch == 0 || palette.epoch < palette_latest)
+    {
+      palette.epoch = std::max(s.epoch, 1u);
+      palette.valid = !Drawn(s, first, clut_y, count, 1);
+      palette.hash = HashRect(s.vram, first, clut_y, count, 1);
+    }
+    return palette;
+  };
+
   int found = -1;
+  uint32_t found_u = 0, found_v = 0; // the rectangle's corner, for the shader
+  bool learned = false;
   for (const TextureBlockState::TexpageRect& r : s.texpage_rects[mode])
   {
-    // A shape reading any texel of the rectangle: its hashes are taken (they are kept), so that
-    // a name it matches but is not shown for can say why.
-    if (max_u < r.u || min_u >= r.u + r.width || max_v < r.v || min_v >= r.v + r.height)
+    // A shape reading any texel of the rectangle.
+    if (read_max_u < r.u || min_u >= r.u + r.width || read_max_v < r.v || min_v >= r.v + r.height)
       continue;
     if (page_y + r.v + r.height > VRAM_HEIGHT)
       continue;
-    // Within it. A polygon's far coordinates are edges it does not read: a rectangle ending there
-    // counts (a sprite gives its last texels).
-    const uint32_t edge = polygon ? 1 : 0;
-    const bool within =
-      min_u >= r.u && max_u < r.u + r.width + edge && min_v >= r.v && max_v < r.v + r.height + edge;
+    const bool within = min_u >= r.u && read_max_u < r.u + r.width && min_v >= r.v && read_max_v < r.v + r.height;
 
     // The rectangle's texels: hashed again when a tile under them changed.
     const uint32_t x = page_x + r.u * bits / 16, y = page_y + r.v;
@@ -155,38 +189,32 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       texels.hash = HashRect(s.vram, x, y, width, r.height);
     }
 
+    bool any_texels = false;
     for (const uint32_t i : r.names)
     {
       const TextureReplacements::TexpageName& n = names[i];
       if (n.texture_hash != texels.hash || clut_x + n.palette_last >= VRAM_WIDTH)
         continue;
-      // The palette's named entries, likewise.
-      const uint32_t first = clut_x + n.palette_first, count = n.palette_last - n.palette_first + 1;
-      const uint64_t pkey = (uint64_t(mode) << 63) | (uint64_t(clut_x) << 40) | (uint64_t(clut_y) << 24) |
-                            (uint64_t(n.palette_first) << 8) | n.palette_last;
-      TextureBlockState::Hashed& palette = s.texpage_palettes[pkey];
-      const uint32_t palette_latest = Latest(s, first, clut_y, count, 1);
-      if (palette.epoch == 0 || palette.epoch < palette_latest)
-      {
-        palette.epoch = std::max(s.epoch, 1u);
-        palette.valid = !Drawn(s, first, clut_y, count, 1);
-        palette.hash = HashRect(s.vram, first, clut_y, count, 1);
-      }
+      any_texels = true;
+      const TextureBlockState::Hashed& palette = palette_of(n.palette_first, n.palette_last);
 
-      // Its texels are the name's: shown, or why not.
+      // Its texels are the name's: shown, or why not. (A shape reading only part of the
+      // rectangle with another palette is another shape there: nothing said.)
       int reason = -1;
       char why[160];
-      if (palette.hash != n.palette_hash)
+      if (!within)
+      {
+        if (palette.hash != n.palette_hash)
+          continue;
+        reason = 1;
+        std::snprintf(why, sizeof(why), "the shape reads texels %u-%u x %u-%u, beyond the rectangle", min_u,
+                      read_max_u, min_v, read_max_v);
+      }
+      else if (palette.hash != n.palette_hash)
       {
         reason = 0;
         std::snprintf(why, sizeof(why), "the palette at %u,%u is another (its hash %016" PRIX64 ")", clut_x, clut_y,
                       palette.hash);
-      }
-      else if (!within)
-      {
-        reason = 1;
-        std::snprintf(why, sizeof(why), "the shape reads texels %u-%u x %u-%u, beyond the rectangle", min_u, max_u,
-                      min_v, max_v);
       }
       else if (texture_window)
       {
@@ -201,6 +229,8 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       if (reason < 0)
       {
         found = static_cast<int>(i);
+        found_u = r.u;
+        found_v = r.v;
         break;
       }
       if (s.texpage_why_not.insert((uint64_t(i) << 8) | static_cast<uint32_t>(reason)).second &&
@@ -214,6 +244,107 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     }
     if (found >= 0)
       break;
+
+    // Within the rectangle, with a palette the pack names there, but texels no name gives: said
+    // once a rectangle and hash (the pack was made with other texels around, or another texture).
+    if (!any_texels && within && s.texpage_unknown.size() < 200)
+    {
+      uint64_t palette_hash = 0;
+      uint32_t with_palette = 0;
+      for (const uint32_t i : r.names)
+      {
+        const TextureReplacements::TexpageName& n = names[i];
+        if (clut_x + n.palette_last >= VRAM_WIDTH)
+          continue;
+        const TextureBlockState::Hashed& palette = palette_of(n.palette_first, n.palette_last);
+        if (palette.hash == n.palette_hash)
+        {
+          palette_hash = palette.hash;
+          with_palette++;
+        }
+      }
+      if (with_palette > 0 && s.texpage_unknown.insert(tkey ^ texels.hash).second)
+      {
+        Log_InfoPrintf("Texpage texture not in the pack: P%u %u,%u %ux%u of page %u,%u, its hash %016" PRIX64
+                       ", palette %016" PRIX64 " at %u,%u (%u of the pack's names there have that palette)",
+                       bits, r.u, r.v, r.width, r.height, page_x, page_y, texels.hash, palette_hash, clut_x, clut_y,
+                       with_palette);
+      }
+    }
+  }
+
+  // The texels the shape reads, as hashed for the names that matched them so far (only when they
+  // are that size).
+  const uint32_t area_w = read_max_u - min_u + 1, area_h = read_max_v - min_v + 1;
+  const uint32_t area_x = page_x + min_u * bits / 16, area_y = page_y + min_v;
+  const uint32_t area_width = ((read_max_u + 1) * bits + 15) / 16 - min_u * bits / 16;
+  const auto area_hash = [&]() -> const TextureBlockState::Hashed& {
+    const uint64_t akey = (uint64_t(mode) << 63) | (uint64_t(page_x) << 52) | (uint64_t(page_y) << 42) |
+                          (uint64_t(min_u) << 34) | (uint64_t(min_v) << 26) | (uint64_t(area_w - 1) << 18) |
+                          (uint64_t(area_h - 1) << 10);
+    TextureBlockState::Hashed& area = s.texpage_areas[akey];
+    const uint32_t latest = Latest(s, area_x, area_y, area_width, area_h);
+    if (area.epoch == 0 || area.epoch < latest)
+    {
+      area.epoch = std::max(s.epoch, 1u);
+      area.valid = !Drawn(s, area_x, area_y, area_width, area_h);
+      area.hash = HashRect(s.vram, area_x, area_y, area_width, area_h);
+    }
+    return area;
+  };
+  const uint64_t size_key = (uint64_t(bits) << 32) | (area_w << 16) | area_h;
+  const auto learned_key = [&](uint64_t texels_hash) {
+    const uint64_t parts[2] = {size_key, texels_hash};
+    return XXH3_64bits(parts, sizeof(parts));
+  };
+
+  if (found >= 0)
+  {
+    // Matched: what it read is that name's, from now on.
+    if (page_y + min_v + area_h <= VRAM_HEIGHT && s.texpage_learned.size() < 4096)
+    {
+      const TextureBlockState::Hashed& area = area_hash();
+      const TextureReplacements::TexpageName& n = names[found];
+      const uint64_t lkey = learned_key(area.hash);
+      const auto range = s.texpage_learned.equal_range(lkey);
+      const bool known = std::any_of(range.first, range.second, [&](const auto& e) {
+        return e.second.name == static_cast<uint32_t>(found) && e.second.du == min_u - found_u &&
+               e.second.dv == min_v - found_v;
+      });
+      if (!known)
+      {
+        s.texpage_learned.emplace(lkey, TextureBlockState::TexpageLearned{static_cast<uint32_t>(found),
+                                                                          min_u - found_u, min_v - found_v,
+                                                                          n.palette_hash});
+        s.texpage_learned_sizes.insert(size_key);
+      }
+    }
+  }
+  else if (!texture_window && s.texpage_learned_sizes.count(size_key) && page_y + min_v + area_h <= VRAM_HEIGHT)
+  {
+    // Not matched: the same texels as a shape a name matched, with its palette, show that name's
+    // picture, wherever they are.
+    const TextureBlockState::Hashed& area = area_hash();
+    if (area.valid)
+    {
+      const auto range = s.texpage_learned.equal_range(learned_key(area.hash));
+      for (auto it = range.first; it != range.second; ++it)
+      {
+        const TextureBlockState::TexpageLearned& e = it->second;
+        const TextureReplacements::TexpageName& n = names[e.name];
+        if (min_u < e.du || min_v < e.dv || min_u - e.du + n.rect_width > 256 ||
+            min_v - e.dv + n.rect_height > 256 || clut_x + n.palette_last >= VRAM_WIDTH)
+          continue;
+        const TextureBlockState::Hashed& palette = palette_of(n.palette_first, n.palette_last);
+        if (!palette.valid || palette.hash != e.palette_hash)
+          continue;
+        found = static_cast<int>(e.name);
+        found_u = min_u - e.du;
+        found_v = min_v - e.dv;
+        learned = true;
+        break;
+      }
+    }
   }
   if (found < 0)
     return false;
@@ -296,17 +427,26 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       s.slots[i].flush_serial = m_flush_serial;
     }
   }
-  if (s.texpage_shown.insert(static_cast<uint32_t>(found)).second && s.texpage_shown.size() <= 100)
+  if (!learned && s.texpage_shown.insert(static_cast<uint32_t>(found)).second && s.texpage_shown.size() <= 100)
   {
     Log_InfoPrintf("Texpage picture shown: texpage-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page %u,%u, "
                    "palette %u,%u; %zu so far)",
                    n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width, n.rect_height, page_x,
                    page_y, clut_x, clut_y, s.texpage_shown.size());
   }
+  if (learned && s.texpage_shown_learned.insert((page_x << 20) ^ (page_y << 10) ^ (found_u << 8) ^ found_v ^
+                                                (static_cast<uint32_t>(found) << 24)).second &&
+      s.texpage_shown_learned.size() <= 100)
+  {
+    Log_InfoPrintf("Texpage picture shown by the texels it matched before: texpage-P%u-%016" PRIX64 "-%016" PRIX64
+                   "-...-%u-%u-%ux%u, at %u,%u of page %u,%u (palette %u,%u)",
+                   n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width, n.rect_height, found_u,
+                   found_v, page_x, page_y, clut_x, clut_y);
+  }
 
   *replacement = 0x80000000u | 0x10000000u | first_slot | ((picture_width / 4 - 1) << 12) |
                  ((picture_height / 4 - 1) << 20);
-  *replacement_slots = n.offset_x | (n.offset_y << 8) | ((n.rect_width - 1) << 16) | ((n.rect_height - 1) << 24);
+  *replacement_slots = found_u | (found_v << 8) | ((n.rect_width - 1) << 16) | ((n.rect_height - 1) << 24);
   return true;
 }
 

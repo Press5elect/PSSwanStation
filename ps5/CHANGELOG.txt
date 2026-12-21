@@ -31,6 +31,14 @@ Build 32 (not yet released)
     outside the rectangle, a texture window, texture drawn by the game).
     The finder's files start with g<number>, so turning it off and on in a
     game does not overwrite them.
+  - A texpage- picture whose name matched a shape is shown, for the rest of
+    the game's run, for any shape reading the same texels with the same
+    palette, whatever lies next to them: packs that name a rectangle larger
+    than the texture (portraits, 50 x 49 for 48 x 48) hash its neighbours
+    too, and had one name for each neighbour their maker saw. Said in the
+    boot log ("Texpage picture shown by the texels it matched before"), and
+    a texture with a palette the pack has there but texels it does not
+    ("Texpage texture not in the pack").
   Fixed
   - The button that closes the menu over a game (Cross on Resume, Circle,
     OPTIONS, or Cross on a save state to load) reached the game for one of

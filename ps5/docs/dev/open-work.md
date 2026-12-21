@@ -269,6 +269,24 @@ it was not). Not yet known whether that is why the portraits were not shown: the
 says. Capture files carry the generation (`g<N>-page-...`), so turning the option off and on in a
 game no longer overwrites them; a battle's pages and palettes can be captured that way and
 checked against the pack's names off the console.
+The owner's report on test6 (the menu, Write Out off): some portraits replaced, some not. Its
+log: 3 pictures shown (the 4-bit name, and two 50 x 49 portraits with palette F8729E5E..., at
+0,56 of page 960,256 and 0,0 of page 832,256); the "not shown" lines were all a neighbouring
+portrait's shape overlapping a rectangle (said for nothing: no longer). The pack (GameBanana
+mod 722009, part 1, looked at off the repository) shows why: the portrait names are 50 x 49 for
+48 x 48 portraits, so a name's texture hash takes in a row and two columns of the next portrait
+in video memory; each character has up to 8 names at the same rectangle, all with the same
+picture (one per neighbour its maker saw), and the last slot (0,152, nothing changing below it)
+exactly 1. A party order the maker did not have matches no name. Now the texels a shape read
+when a name matched it are kept, for the game's run, as that name's: a shape reading the same
+texels with the same palette anywhere shows the picture too ("Texpage picture shown by the
+texels it matched before"); tested on a third test disc (`--texpage-copy`: the texels uploaded
+again lower in the page, other texels below them; not shown without it). That still needs one
+exact match a character; a character whose every neighbour differs from the maker's is not
+shown. And a shape within a named rectangle, with a palette names there have, but texels none
+gives, says so ("Texpage texture not in the pack"). Not done (the owner's call): keeping the
+learned texels across runs; showing a rectangle's picture by palette alone when all its names
+there share one picture.
 
 ## Ideas not taken up yet
 

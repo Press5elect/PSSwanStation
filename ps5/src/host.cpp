@@ -747,7 +747,8 @@ void logCallback(retro_log_level level, const char *format, ...)
 	// hash finder's findings, the texpage- pictures shown, and where the texture packs were looked for,
 	// whatever the logging (a few lines a game, and what a pack question needs).
 	if (level >= RETRO_LOG_WARN || options::frontend().verboseLog || strstr(text, "Texpage hash finder") != nullptr
-			|| strstr(text, "[TextureReplacements]") != nullptr || strstr(text, "Texpage picture") != nullptr)
+			|| strstr(text, "[TextureReplacements]") != nullptr || strstr(text, "Texpage picture") != nullptr
+			|| strstr(text, "Texpage texture") != nullptr)
 	{
 		while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == '\r'))
 			text[--length] = '\0';

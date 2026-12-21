@@ -18,7 +18,13 @@
 #     shown;
 #   3 and 4 say why in the log ("Texpage picture not shown");
 #   6 a polygon drawn from coordinates 0,0 to 64,64 (on a second disc) is
-#     shown the 64 x 64 rectangle's picture: it does not read its far edges.
+#     shown the 64 x 64 rectangle's picture: it does not read its far edges;
+#   7 a name whose rectangle (64 x 65) is one row larger than what such a
+#     polygon reads: shown, and (on a third disc, the same texels uploaded
+#     again lower in the page, with other texels below them) a polygon
+#     reading those is shown it too, by the texels the name matched;
+#   8 a polygon within a named rectangle with the name's palette but other
+#     texels says so ("Texpage texture not in the pack").
 #   5 a picture that cannot be read is not shown, and the game goes on.
 # Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
 #
@@ -55,7 +61,9 @@ serial=SLES-01208
 games="$work/games"
 mkdir -p "$games"
 python3 "$ps5/tools/make-test-disc.py" "$games/Page Test (Europe).cue" --serial $serial --texpage "$work" >/dev/null
-mkdir -p "$work/polygon"
+mkdir -p "$work/polygon" "$work/copy"
+python3 "$ps5/tools/make-test-disc.py" "$work/copy/Page Test (Europe).cue" --serial $serial --texpage "$work/copy" \
+    --texpage-copy >/dev/null
 python3 "$ps5/tools/make-test-disc.py" "$work/polygon/Page Test (Europe).cue" --serial $serial --texpage "$work/polygon" \
     --texpage-polygon >/dev/null
 # The sprite's rectangle: 128 x 128 texels at 0,0 of the 4-bit page, 32 halfwords a row.
@@ -66,11 +74,13 @@ page = open(f"{w}/page.bin", "rb").read()
 open(f"{w}/rect.bin", "wb").write(b"".join(page[row * 128:row * 128 + 64] for row in range(128)))
 # 127 x 127: ceil(127 * 4 / 16) = 32 halfwords a row, 127 rows
 open(f"{w}/rect127.bin", "wb").write(b"".join(page[row * 128:row * 128 + 64] for row in range(127)))
+open(f"{w}/rect65.bin", "wb").write(b"".join(page[row * 128:row * 128 + 32] for row in range(65)))
 open(f"{w}/rect64.bin", "wb").write(b"".join(page[row * 128:row * 128 + 32] for row in range(64)))
 PY
 rect=$("$work/hash" "$work/rect.bin")
 rect64=$("$work/hash" "$work/rect64.bin")
 rect127=$("$work/hash" "$work/rect127.bin")
+rect65=$("$work/hash" "$work/rect65.bin")
 clut=$("$work/hash" "$work/clut.bin")
 python3 - "$work/picture.png" <<'PY'
 import sys
@@ -98,6 +108,25 @@ run()
         SWANSTATION_FRAMES=920 SWANSTATION_SIZE=1280x720 SWANSTATION_GAME="$disc_dir/Page Test (Europe).cue" \
         timeout 300 "$build/swanstation" > "$root/run.log" 2>&1 || true
     [[ -f $root/$name.png ]] || { echo "texpage-pictures: $name took no picture"; tail -20 "$root/psswanstation-boot.log"; exit 1; }
+}
+# lower NAME: "green magenta" pixel counts where the third disc draws its copy (rows 120-184 of 240)
+lower()
+{
+    python3 -I - "$work/root-$1/$1.png" <<'PY'
+import sys
+from PIL import Image
+img = Image.open(sys.argv[1]).convert("RGB")
+# (rows 125-187 of 240: below the first polygon, which ends at 96; the sprite there keeps its own texels)
+g = m = 0
+for y in range(int(img.height * 125 / 240), int(img.height * 187 / 240), 2):
+    for x in range(0, img.width, 2):
+        r, gg, b = img.getpixel((x, y))
+        if gg > 200 and r < 60 and b < 60:
+            g += 1
+        elif r > 200 and b > 200 and gg < 60:
+            m += 1
+print(g, m)
+PY
 }
 # colours NAME: "green magenta" pixel counts, and whether the green ones are left of the magenta ones
 colours()
@@ -157,6 +186,20 @@ read -r g m _ < <(colours polygon)
 check "a polygon to its rectangle's far edges: shown (log)" "$(shown "$rect64-$clut" polygon)"
 check "a polygon to its rectangle's far edges: on the screen" "$([[ $g -gt 500 && $m -gt 500 ]] && echo 1 || echo 0)"
 check "a polygon to its rectangle's far edges: the sprite beyond it said why" "$(grep -q "Texpage picture not shown: texpage-P4-$rect64-$clut-.*: the shape reads texels 0-127 x 0-127, beyond the rectangle" "$work/root-polygon/psswanstation-boot.log" && echo 1 || echo 0)"
+
+disc_dir="$work/copy"
+run copy true "texpage-P4-$rect65-$clut-64x256-0-0-64x65-P0-15.png"
+disc_dir=$games
+read -r g m < <(lower copy)
+echo "  the copy: $g green, $m magenta"
+check "a rectangle a row larger than the polygon reads: shown (log)" "$(shown "$rect65-$clut" copy)"
+check "the same texels elsewhere, other texels around: shown (log)" "$(grep -q "Texpage picture shown by the texels it matched before: texpage-P4-$rect65-$clut-.*, at 0,128 of page 640,0" "$work/root-copy/psswanstation-boot.log" && echo 1 || echo 0)"
+check "the same texels elsewhere, other texels around: on the screen" "$([[ $g -gt 300 && $m -gt 300 ]] && echo 1 || echo 0)"
+
+disc_dir="$work/polygon"
+run unknown true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png"
+disc_dir=$games
+check "texels no name gives, the palette one does: said" "$(grep -q "Texpage texture not in the pack: P4 0,0 64x65 of page 640,0, its hash $rect65, palette $clut at 0,480 (1 of the pack's names there have that palette)" "$work/root-unknown/psswanstation-boot.log" && echo 1 || echo 0)"
 
 run broken true "$good"
 printf 'not a picture' > "$work/root-broken/textures/$serial/$good"

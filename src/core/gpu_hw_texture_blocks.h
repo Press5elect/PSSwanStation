@@ -75,5 +75,19 @@ struct GPU_HW::TextureBlockState
   // said when the game stops.
   std::unordered_set<uint32_t> texpage_shown;
   std::unordered_set<uint64_t> texpage_why_not; // (name << 8) | reason, said once
+  std::unordered_set<uint64_t> texpage_unknown; // texels not in the pack, said once a rectangle and hash
+  // The texels a shape read when a name matched it, as name: a shape reading the same texels
+  // (and palette) shows the name's picture too, whatever lies around them in the named
+  // rectangle. By a hash of depth, size and texels.
+  struct TexpageLearned
+  {
+    uint32_t name;
+    uint32_t du, dv; // where the texels read lie in the name's rectangle
+    uint64_t palette_hash;
+  };
+  std::unordered_multimap<uint64_t, TexpageLearned> texpage_learned;
+  std::unordered_set<uint64_t> texpage_learned_sizes; // (bits << 32) | (width << 16) | height
+  std::unordered_map<uint64_t, Hashed> texpage_areas;  // hashes of the texels shapes read
+  std::unordered_set<uint32_t> texpage_shown_learned;
   ~TextureBlockState();
 };

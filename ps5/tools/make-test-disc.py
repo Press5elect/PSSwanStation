@@ -151,12 +151,13 @@ def texpage_data():
     return page, clut
 
 
-def texpage_program(colour, polygon=False):
+def texpage_program(colour, polygon=False, copy=False):
     """A texture for the texpage hash finder's test: the page and the palette
     of texpage_data() uploaded by the CPU, then a 128 x 128 rectangle drawn
     from them, again and again (with polygon, also a 64 x 64 four-point
     polygon at 200, 32 from texture coordinates 0, 0 to 64, 64: its last
-    texels 63, 63)."""
+    texels 63, 63); with copy, those 64 x 64 texels also uploaded at 0, 128 of
+    the page, and a second such polygon drawn from them at 200, 120)."""
     code = []
 
     def li(reg, value):
@@ -194,6 +195,11 @@ def texpage_program(colour, polygon=False):
     copy_words(64 * 256 // 2)
     gp0_words((0xA0000000, 0x01E00000, 0x00010010))		# 16 x 1 at 0, 480
     copy_words(8)
+    if copy:
+        copy_at = len(code)
+        li(T2, 0)										# the copy's address, set below
+        gp0_words((0xA0000000, 0x00800280, 0x00400010))	# CPU to VRAM: 16 x 64 at 640, 128
+        copy_words(16 * 64 // 2)
     again = len(code)
     gp0_words((0xE100040A,								# page 640, 0; 4 bits
                0x64808080, 0x00200020, 0x78000000, 0x00800080))	# 128 x 128 at 32, 32, palette at 0, 480
@@ -203,6 +209,12 @@ def texpage_program(colour, polygon=False):
                    0x00200108, 0x000A0040,				# 264, 32; page 640, 0, 4 bits; 64, 0
                    0x006000C8, 0x00004000,				# 200, 96; 0, 64
                    0x00600108, 0x00004040))				# 264, 96; 64, 64
+    if copy:
+        gp0_words((0x2C808080,							# the copy: four points, textured
+                   0x007800C8, 0x78008000,				# 200, 120; palette at 0, 480; 0, 128
+                   0x00780108, 0x000A8040,				# 264, 120; page 640, 0, 4 bits; 64, 128
+                   0x00B800C8, 0x0000C000,				# 200, 184; 0, 192
+                   0x00B80108, 0x0000C040))				# 264, 184; 64, 192
     li(T3, 200000)										# a while
     code.append(0x24000000 | T3 << 21 | T3 << 16 | 0xFFFF)
     code.append(0x14000000 | T3 << 21 | 0xFFFE)
@@ -214,6 +226,11 @@ def texpage_program(colour, polygon=False):
     code[data_at + 1] = 0x34000000 | T2 << 21 | T2 << 16 | address & 0xFFFF
     page, clut = texpage_data()
     halfwords = page + clut
+    if copy:
+        address_copy = 0x80010000 + len(code) * 4 + len(halfwords) * 2
+        code[copy_at] = 0x3C000000 | T2 << 16 | address_copy >> 16
+        code[copy_at + 1] = 0x34000000 | T2 << 21 | T2 << 16 | address_copy & 0xFFFF
+        halfwords = halfwords + [page[row * 64 + col] for row in range(64) for col in range(16)]
     data = [halfwords[i] | halfwords[i + 1] << 16 for i in range(0, len(halfwords), 2)]
     return executable(code, data)
 
@@ -304,10 +321,12 @@ def main():
                              "palette are written to DIR as page.bin and clut.bin")
     parser.add_argument("--texpage-polygon", action="store_true",
                         help="with --texpage: a 64 x 64 polygon drawn from the texture as well")
+    parser.add_argument("--texpage-copy", action="store_true",
+                        help="with --texpage: that polygon's texels uploaded again lower in the page, and drawn from")
     args = parser.parse_args()
     exe = None
     if args.texpage:
-        exe = texpage_program(int(args.colour, 16), args.texpage_polygon)
+        exe = texpage_program(int(args.colour, 16), args.texpage_polygon or args.texpage_copy, args.texpage_copy)
         page, clut = texpage_data()
         with open(os.path.join(args.texpage, "page.bin"), "wb") as f:
             f.write(struct.pack("<%dH" % len(page), *page))
