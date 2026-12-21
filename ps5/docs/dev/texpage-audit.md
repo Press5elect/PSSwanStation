@@ -110,8 +110,11 @@ the game's opening, a field and its menu). Every match is one way:
 - **Texture hash: XXH3-64 of the named rectangle** within the page (offset and size from the
   name), its rows of `ceil(W * bits / 16)` halfwords. Three different textures: a 4-bit 32x32 at
   0,224 and two 8-bit 50x49 at 0,56 and 0,152, on two pages. Not the page, not the upload.
-- Not settled: all three rectangles start at X 0, so whether X counts texels or halfwords is
-  open. The finder now tries both where they differ and says which matched.
+- X counts texels. The third run (build32-test4) matched the same three textures only (X 0), but
+  the pack's own names decide it: of the 41 names with X other than 0, all lie within the
+  256-texel page with X as texels, 24 of them ending exactly at texel 256 (X 170 and 86 wide, X
+  192 and 64 wide, ...); with X as halfwords 32 of them would run past the page. No name of the
+  252 runs past the page as texels.
 
 So most of the pack's names were simply not on screen in that run; the way is the same for all
 that were. Phase 2 can start on this definition, X being settled by the next run.
