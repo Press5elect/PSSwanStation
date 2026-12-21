@@ -11,6 +11,13 @@ Build 32 (not yet released)
     not plugged in, the title's folder is used and that is said. The folder
     is kept in files-folder.txt in the title's folder, so that build 31, if
     gone back to, uses the title's folder (issue 10).
+  - A finder for the hashes in texpage-*.png names (texture packs made for
+    newer DuckStation releases, issue 9). How those hashes are made is not
+    published by the packs' makers, so such packs are not used yet. With
+    "HD Texture Packs" on and such a pack in the game's folder, the finder
+    hashes what the game shows in several ways and writes in the boot log
+    which give the pack's hashes ("Texpage hash finder" lines). It replaces
+    nothing. Its log is what the support would be built from.
   Fixed
   - The button that closes the menu over a game (Cross on Resume, Circle,
     OPTIONS, or Cross on a save state to load) reached the game for one of

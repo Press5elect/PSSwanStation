@@ -270,10 +270,14 @@ void TextureReplacements::Reload()
   m_vram_write_replacements.clear();
   m_texture_block_replacements.clear();
   m_texture_blocks_dumped.clear();
+  m_texpage_names.clear();
   m_generation++;
 
   if (g_settings.texture_replacements.AnyReplacementsEnabled())
     FindTextures(GetSourceDirectory());
+  if (!m_texpage_names.empty())
+    Log_InfoPrintf("Texpage hash finder: %zu texpage- names in the pack (nothing is replaced by them)",
+                   m_texpage_names.size());
 
   if (g_settings.texture_replacements.preload_textures)
     PreloadTextures();
@@ -342,6 +346,28 @@ bool TextureReplacements::ParseReplacementFilename(const std::string& filename,
   return valid_extension;
 }
 
+bool TextureReplacements::ParseTexpageName(const char* title, TexpageName* out)
+{
+  if (StringUtil::Strncasecmp(title, "texpage-P", 9) != 0)
+    return false;
+  TexpageName n{};
+  char texture[17] = {}, palette[17] = {};
+  int end = 0;
+  if (std::sscanf(title + 9, "%u-%16[0-9a-fA-F]-%16[0-9a-fA-F]-%ux%u-%u-%u-%ux%u-P%u-%u.%n", &n.bits, texture, palette,
+                  &n.source_width, &n.source_height, &n.offset_x, &n.offset_y, &n.rect_width, &n.rect_height,
+                  &n.palette_first, &n.palette_last, &end) != 11 ||
+      end == 0)
+    return false;
+  if ((n.bits != 4 && n.bits != 8) || std::strlen(texture) != 16 || std::strlen(palette) != 16 ||
+      n.source_width == 0 || n.source_height == 0 || n.rect_width == 0 || n.rect_height == 0 ||
+      n.palette_first > n.palette_last || n.palette_last >= (n.bits == 4 ? 16u : 256u))
+    return false;
+  n.texture_hash = std::strtoull(texture, nullptr, 16);
+  n.palette_hash = std::strtoull(palette, nullptr, 16);
+  *out = n;
+  return true;
+}
+
 void TextureReplacements::FindTextures(const std::string& dir)
 {
   FileSystem::FindResultsArray files;
@@ -353,6 +379,14 @@ void TextureReplacements::FindTextures(const std::string& dir)
     {
       const char* title = std::strrchr(fd.FileName.c_str(), '/');
       title = title ? title + 1 : fd.FileName.c_str();
+      // texpage-...: its name kept for the hash finder (HasTexpageNames).
+      TexpageName texpage;
+      if (g_settings.texture_replacements.enable_texture_blocks && ParseTexpageName(title, &texpage) &&
+          fd.FileName.find(FS_OSPATH_SEPARATOR_STR "dump" FS_OSPATH_SEPARATOR_STR) == std::string::npos)
+      {
+        m_texpage_names.push_back(texpage);
+        continue;
+      }
       unsigned bits = 0;
       char hex[17] = {};
       if (g_settings.texture_replacements.enable_texture_blocks &&

@@ -65,6 +65,26 @@ public:
   // once (RGBA, its native size), for pack makers.
   bool DumpingTextureBlocks() const;
   void DumpTextureBlock(uint32_t bits, uint64_t hash, const uint32_t* rgba, uint32_t width, uint32_t height);
+  // PSSwanStation: the names of texpage-*.png pictures (packs made for newer
+  // DuckStation releases), for the hash finder only (GPU_HW,
+  // gpu_hw_texpage_finder.cpp). How their two hashes are made is not known
+  // yet, so nothing is replaced by them: the finder compares hashes it can
+  // make of what the game draws with these, and says in the log which match.
+  // The fields as the name gives them:
+  // texpage-P<4|8>-<texture hash>-<palette hash>-<W>x<H>-<X>-<Y>-<W>x<H>-P<first>-<last>.
+  struct TexpageName
+  {
+    uint32_t bits;
+    uint64_t texture_hash, palette_hash;
+    uint32_t source_width, source_height;
+    uint32_t offset_x, offset_y;
+    uint32_t rect_width, rect_height;
+    uint32_t palette_first, palette_last;
+  };
+  bool HasTexpageNames() const { return !m_texpage_names.empty(); }
+  const std::vector<TexpageName>& GetTexpageNames() const { return m_texpage_names; }
+  // A name, parsed (false when it is not one); for the finder and its test.
+  static bool ParseTexpageName(const char* title, TexpageName* out);
   // Changes whenever the replacements are looked for again (a new game, a setting).
   uint32_t GetGeneration() const { return m_generation; }
 
@@ -94,6 +114,7 @@ private:
   VRAMWriteReplacementMap m_vram_write_replacements;
   std::unordered_map<uint64_t, std::string> m_texture_block_replacements; // (bits << 56) ^ hash
   std::unordered_map<uint64_t, bool> m_texture_blocks_dumped;
+  std::vector<TexpageName> m_texpage_names;
   uint32_t m_generation = 1;
 };
 

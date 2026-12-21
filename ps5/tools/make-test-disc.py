@@ -143,6 +143,73 @@ def program(colour, moving=0, cuts=0):
     return executable(code)
 
 
+def texpage_data():
+    """The texture --texpage uploads: a 4-bit page (64 x 256 halfwords at 640, 0)
+    and its 16-entry palette (at 0, 480), as little-endian halfwords."""
+    page = [(i * 40503 + 12345) & 0xFFFF for i in range(64 * 256)]
+    clut = [(0x1000 + i * 0x111) & 0x7FFF for i in range(16)]
+    return page, clut
+
+
+def texpage_program(colour):
+    """A texture for the texpage hash finder's test: the page and the palette
+    of texpage_data() uploaded by the CPU, then a 128 x 128 rectangle drawn
+    from them, again and again."""
+    code = []
+
+    def li(reg, value):
+        code.append(0x3C000000 | reg << 16 | (value >> 16) & 0xFFFF)
+        code.append(0x34000000 | reg << 21 | reg << 16 | value & 0xFFFF)
+
+    def sw(reg, base, offset):
+        code.append(0xAC000000 | base << 21 | reg << 16 | offset)
+
+    T0, T1, T2, T3 = 8, 9, 10, 11
+    code.append(0x3C000000 | T0 << 16 | 0x1F80)
+    for command in (0x00000000, 0x08000001, 0x06C60260, 0x07040010, 0x05000000, 0x03000000):
+        li(T1, command)
+        sw(T1, T0, 0x1814)
+    gp0_words = lambda words: [(li(T1, w), sw(T1, T0, 0x1810)) for w in words]
+    gp0_words((0xE1000400, 0xE3000000, 0xE403BD3F, 0xE5000000, 0x02000000 | colour, 0x00000000, 0x00F00140))
+
+    def copy_words(count):
+        li(T3, count)
+        top = len(code)
+        code.append(0x8C000000 | T2 << 21 | T1 << 16)			# lw t1, 0(t2)
+        code.append(0)
+        sw(T1, T0, 0x1810)
+        code.append(0x24000000 | T2 << 21 | T2 << 16 | 4)		# addiu t2, t2, 4
+        code.append(0x24000000 | T3 << 21 | T3 << 16 | 0xFFFF)	# addiu t3, t3, -1
+        code.append(0x14000000 | T3 << 21 | (top - (len(code) + 1)) & 0xFFFF)	# bne t3, zero, top
+        code.append(0)
+
+    # One textured draw first: the texture blocks' copy of video memory (and
+    # the finder with it) is made at the first, and sees uploads from then on.
+    gp0_words((0xE100040A, 0x64808080, 0x00200020, 0x78000000, 0x00100010))
+    data_at = len(code)
+    li(T2, 0)											# the data's address, set below
+    gp0_words((0xA0000000, 0x00000280, 0x01000040))		# CPU to VRAM: 64 x 256 at 640, 0
+    copy_words(64 * 256 // 2)
+    gp0_words((0xA0000000, 0x01E00000, 0x00010010))		# 16 x 1 at 0, 480
+    copy_words(8)
+    again = len(code)
+    gp0_words((0xE100040A,								# page 640, 0; 4 bits
+               0x64808080, 0x00200020, 0x78000000, 0x00800080))	# 128 x 128 at 32, 32, palette at 0, 480
+    li(T3, 200000)										# a while
+    code.append(0x24000000 | T3 << 21 | T3 << 16 | 0xFFFF)
+    code.append(0x14000000 | T3 << 21 | 0xFFFE)
+    code.append(0)
+    code.append(0x08000000 | ((0x80010000 + again * 4) >> 2) & 0x03FFFFFF)
+    code.append(0)
+    address = 0x80010000 + len(code) * 4
+    code[data_at] = 0x3C000000 | T2 << 16 | address >> 16
+    code[data_at + 1] = 0x34000000 | T2 << 21 | T2 << 16 | address & 0xFFFF
+    page, clut = texpage_data()
+    halfwords = page + clut
+    data = [halfwords[i] | halfwords[i + 1] << 16 for i in range(0, len(halfwords), 2)]
+    return executable(code, data)
+
+
 def executable(code, data=()):
     """A PS-X EXE of these instructions, loaded at 0x80010000, with these data
     words after them."""
@@ -224,8 +291,19 @@ def main():
                         help="with --moving: a cut every so many pictures (another colour, the posts elsewhere)")
     parser.add_argument("--psx-exe", metavar="FILE",
                         help="no SYSTEM.CNF: the program is PSX.EXE, and FILE (OBJ.RRO, OP/A4OP.STR) is on the disc too")
+    parser.add_argument("--texpage", metavar="DIR",
+                        help="a 4-bit texture uploaded and drawn from (the texpage hash finder's test); its page and "
+                             "palette are written to DIR as page.bin and clut.bin")
     args = parser.parse_args()
-    write(args.cue, raw(iso(args.serial, int(args.colour, 16), args.moving, cuts=args.cuts, psx_exe=args.psx_exe)),
+    exe = None
+    if args.texpage:
+        exe = texpage_program(int(args.colour, 16))
+        page, clut = texpage_data()
+        with open(os.path.join(args.texpage, "page.bin"), "wb") as f:
+            f.write(struct.pack("<%dH" % len(page), *page))
+        with open(os.path.join(args.texpage, "clut.bin"), "wb") as f:
+            f.write(struct.pack("<%dH" % len(clut), *clut))
+    write(args.cue, raw(iso(args.serial, int(args.colour, 16), args.moving, exe=exe, cuts=args.cuts, psx_exe=args.psx_exe)),
           args.serial if args.psx_exe is None else "PSX.EXE")
     return 0
 

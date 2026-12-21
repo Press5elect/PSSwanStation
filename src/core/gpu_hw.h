@@ -629,6 +629,18 @@ protected:
   bool LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, uint32_t* replacement,
                            uint32_t* replacement_slots);
 
+  // PSSwanStation: the texpage hash finder (gpu_hw_texpage_finder.cpp), on
+  // while the game's texture folder has texpage-*.png names. It replaces
+  // nothing; it says in the log which of the names' hashes it can make.
+public:
+  struct TexpageFinderState;
+protected:
+  bool TexpageFinderWanted() const;
+  void UpdateTexpageFinder();
+  void TexpageFinderUpload(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data);
+  void TexpageFinderDraw();
+  std::unique_ptr<TexpageFinderState> m_texpage_finder;
+
   struct TextureBlockState;
   std::unique_ptr<TextureBlockState> m_texture_blocks;
   bool m_texture_blocks_active = false;

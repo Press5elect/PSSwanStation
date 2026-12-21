@@ -732,6 +732,9 @@ when "Enable VRAM Write Texture Replacement" is on (Graphics, Textures). HD
 texture packs of texture blocks, which replace a 3D game's textures, are used
 with "HD Texture Packs (Texture Blocks)" (Graphics, Textures; off at first):
 see the manual.
+Packs made for newer DuckStation releases (texpage-...png) are not used
+yet; with one in the game's folder and HD Texture Packs on, a hash finder
+writes what it learns about them to the boot log (see the manual).
 
 They can stay on a USB drive, in PSSwanStation/textures/<serial>/ at the top
 of the drive (with "Scan USB Drives" on). A game's pack in the title's own

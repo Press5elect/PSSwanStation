@@ -206,7 +206,29 @@ After build 28 (not in a test build yet):
 
 ## To do
 
-Nothing open (2026-12-21).
+- **Texture packs made for newer DuckStation releases (`texpage-`), issue 9: the hash finder** (2026-12-21).
+  At first not taken up (looked into at the owner's word): The pack the issue names (a GameBanana mod) was downloaded into a folder outside the repository and listed, then
+  deleted: its Russian part and part 1 (part 2 not downloaded). They hold only pictures (230 in
+  part 1, 1 in the Russian part), with no readme, configuration or alias list. They are named
+  `texpage-P4|P8-<16 hex>-<16 hex>-<W>x<H>-<x>-<y>-<W>x<H>-P<a>-<b>.png`, not `texupload-` as the
+  issue says. The mod's page says only that it is made for DuckStation's texture replacement. The
+  two 16-hex fields are hashes of the game's texture data and palette. Neither the pack nor its
+  maker says how they are made, so matching them would need DuckStation's code, which the owner's
+  rule forbids. A web search's summary named DuckStation's own wiki (a LavaForge mirror) as the
+  only description; it was not opened or used. Then, at the owner's word, the GPL fork of before
+  the licence change (NiQ1/duckstation-gpl, GPL-3.0, last commit 2024-09-29) was cloned and
+  searched for the names only: its replacements know `vram-write-<hash>.png` alone (which the title
+  reads already), not `texpage-`/`texupload-`, which came later. Nothing else in it was read, and
+  the clone was deleted. The title's own packs (`block-*`, `vram-write-*`) stay as they are.
+  Then the owner asked for texpage support (Phase 1, the audit: `texpage-audit.md`) and chose a
+  hash finder on the PS5 to learn the hashes from the game and the pack together:
+  `src/core/gpu_hw_texpage_finder.cpp` (replaces nothing; on with HD Texture Packs and texpage-
+  names in the game's folder; writes "Texpage hash finder" lines to the boot log).
+  `ps5/tests/texpage-finder` checks its machinery on a test disc (an upload, a page, a named
+  rectangle and two palette ranges, each made one known way, and a decoy). Waiting for the owner's
+  console log with the pack (the issue's game, at a battle and the menu). Then: a way
+  that gives many of the pack's hashes is the format, and Phases 2-5 of the audit's plan follow; no
+  way, and it stops and is recorded.
 
 ## Ideas not taken up yet
 
@@ -260,25 +282,7 @@ a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
   has only the GunCon and the mouse): written from the hardware's documentation, not DuckStation's
   code. The largest of these.
 
-## Decisions
-
-- **Texture packs made for newer DuckStation releases: not taken up** (issue 9; looked into
-  2026-12-21, at the owner's word). The pack the issue names (GameBanana mod 722009, Final
-  Fantasy VII HD Remaster) was downloaded into a folder outside the repository and listed, then
-  deleted: its Russian part and part 1 (part 2 not downloaded). They hold only pictures (230 in
-  part 1, 1 in the Russian part), with no readme, configuration or alias list. They are named
-  `texpage-P4|P8-<16 hex>-<16 hex>-<W>x<H>-<x>-<y>-<W>x<H>-P<a>-<b>.png`, not `texupload-` as the
-  issue says. The mod's page says only that it is made for DuckStation's texture replacement. The
-  two 16-hex fields are hashes of the game's texture data and palette. Neither the pack nor its
-  maker says how they are made, so matching them would need DuckStation's code, which the owner's
-  rule forbids. A web search's summary named DuckStation's own wiki (a LavaForge mirror) as the
-  only description; it was not opened or used. Then, at the owner's word, the GPL fork of before
-  the licence change (NiQ1/duckstation-gpl, GPL-3.0, last commit 2024-09-29) was cloned and
-  searched for the names only: its replacements know `vram-write-<hash>.png` alone (which the title
-  reads already), not `texpage-`/`texupload-`, which came later. Nothing else in it was read, and
-  the clone was deleted. The title's own packs (`block-*`, `vram-write-*`) stay as they are.
-
- on record
+## Decisions on record
 
 - **Nothing taken from hpsx64 (sourceforge.net/projects/hpsx64)** (2026-12-18, the owner asked):
   a PlayStation emulator of its own (GPL-3.0, Windows, x64), but in its newest source (v0510) the

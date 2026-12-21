@@ -743,8 +743,9 @@ void logCallback(retro_log_level level, const char *format, ...)
 	if (length == 0 || text[length - 1] != '\n')
 		fputc('\n', stderr);
 	// The emulator's warnings and errors go to the boot log; with verbose
-	// logging (Settings, System, Logging), everything it says.
-	if (level >= RETRO_LOG_WARN || options::frontend().verboseLog)
+	// logging (Settings, System, Logging), everything it says. And the texpage
+	// hash finder's findings, whatever the logging (they are what it is for).
+	if (level >= RETRO_LOG_WARN || options::frontend().verboseLog || strstr(text, "Texpage hash finder") != nullptr)
 	{
 		while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == '\r'))
 			text[--length] = '\0';

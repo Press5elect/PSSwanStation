@@ -78,8 +78,10 @@ uint32_t RGBA5551ToRGBA8(uint16_t c)
 void GPU_HW::UpdateTextureBlocksActive()
 {
   const uint32_t generation = g_texture_replacements.GetGeneration();
-  const bool want = SupportsTextureBlocks() &&
-                    (g_texture_replacements.HasTextureBlocks() || g_texture_replacements.DumpingTextureBlocks());
+  // The texpage hash finder (gpu_hw_texpage_finder.cpp) reads the copy of
+  // video memory too.
+  const bool want = SupportsTextureBlocks() && (g_texture_replacements.HasTextureBlocks() ||
+                                                g_texture_replacements.DumpingTextureBlocks() || TexpageFinderWanted());
   if (!want)
   {
     if (m_texture_blocks)
@@ -87,10 +89,14 @@ void GPU_HW::UpdateTextureBlocksActive()
       m_texture_blocks_active = false;
       m_texture_blocks.reset();
     }
+    UpdateTexpageFinder();
     return;
   }
   if (m_texture_blocks_active && generation == m_texture_blocks_generation)
+  {
+    UpdateTexpageFinder();
     return;
+  }
 
   FlushRender();
   if (!m_texture_blocks || generation != m_texture_blocks_generation)
@@ -104,7 +110,10 @@ void GPU_HW::UpdateTextureBlocksActive()
 
   // Learn video memory as it is now (ReadVRAM ends in TextureBlocksReadBack).
   ReadVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT);
-  Log_InfoPrintf("Texture blocks on (%s)", g_texture_replacements.HasTextureBlocks() ? "a pack" : "writing out");
+  Log_InfoPrintf("Texture blocks on (%s)", g_texture_replacements.HasTextureBlocks() ? "a pack"
+                                           : g_texture_replacements.DumpingTextureBlocks() ? "writing out"
+                                                                                           : "the texpage hash finder");
+  UpdateTexpageFinder();
 }
 
 namespace {
@@ -219,6 +228,8 @@ void GPU_HW::TextureBlocksUpdate(uint32_t x, uint32_t y, uint32_t width, uint32_
   m_vram_ptr = s.vram.data();
   GPU::UpdateVRAM(x, y, width, height, data, set_mask, check_mask);
   m_vram_ptr = vram;
+  if (m_texpage_finder)
+    TexpageFinderUpload(x, y, width, height, data);
   // With the mask test, pixels the GPU drew may have been kept.
   TouchTiles(s, x, y, width, height, check_mask ? -1 : 1);
 }
@@ -285,6 +296,11 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
                                  uint32_t* replacement, uint32_t* replacement_slots)
 {
   if (!m_texture_blocks_active)
+    return false;
+  if (m_texpage_finder)
+    TexpageFinderDraw();
+  // On for the texpage hash finder alone: no block has a picture.
+  if (!g_texture_replacements.HasTextureBlocks() && !g_texture_replacements.DumpingTextureBlocks())
     return false;
   const GPUTextureWindow& window = m_draw_mode.texture_window;
   if (window.and_x != 0xFF || window.and_y != 0xFF || window.or_x != 0 || window.or_y != 0)

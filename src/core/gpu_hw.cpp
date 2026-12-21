@@ -1,4 +1,5 @@
 #include "gpu_hw.h"
+#include "gpu_hw_texpage_finder.h"
 #include "gpu_hw_texture_blocks.h"
 #include "common/state_wrapper.h"
 #include "cpu_core.h"
