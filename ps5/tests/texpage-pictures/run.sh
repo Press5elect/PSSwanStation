@@ -30,8 +30,9 @@
 #   9 a name of palette entries 4-9 is shown when its palette hash is of
 #     those entries, or (as older packs made it) of entries 0-5;
 #  10 by palette: two names of the polygon's palette and rectangle size, the
-#     same picture file, neither of its texels: shown; one such name, or two
-#     with different pictures: not.
+#     same picture file, neither of its texels: shown, also when they name
+#     another rectangle of that size; one such name, or two with different
+#     pictures: not.
 #   5 a picture that cannot be read is not shown, and the game goes on.
 # Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
 #
@@ -242,6 +243,11 @@ run bypal true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png" \
     "texpage-P4-FEDCBA9876543210-$clut-64x256-0-0-64x65-P0-15.png"
 read -r g m left < <(colours bypal)
 check "by palette, two names one picture: shown" "$([[ $g -gt 500 && $m -gt 500 && $left == 1 ]] && grep -q "Texpage picture shown by its palette (2 of the pack's 2 names of it agree; the texels no name's): texpage-P4-.*-$clut-...-0-0-64x65, at 0,0 of page 640,0" "$work/root-bypal/psswanstation-boot.log" && echo 1 || echo 0)"
+run bypalelse true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-128-64x65-P0-15.png" \
+    "texpage-P4-FEDCBA9876543210-$clut-64x256-0-128-64x65-P0-15.png" \
+    "texpage-P4-0011223344556677-0123456789ABCDEF-64x256-0-0-64x65-P0-15.png=other.png"
+read -r g m left < <(colours bypalelse)
+check "by palette, the palette named in another rectangle of the size: shown" "$([[ $g -gt 500 && $m -gt 500 && $left == 1 ]] && grep -q "Texpage picture shown by its palette (2 of the pack's 2 names of it agree; the texels no name's): texpage-P4-.*-$clut-...-0-128-64x65, at 0,0 of page 640,0" "$work/root-bypalelse/psswanstation-boot.log" && echo 1 || echo 0)"
 run bypal1 true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png"
 read -r g m _ < <(colours bypal1)
 check "by palette, one name: not shown" "$([[ $g -lt 50 && $m -lt 50 ]] && ! grep -q "shown by its palette" "$work/root-bypal1/psswanstation-boot.log" && echo 1 || echo 0)"

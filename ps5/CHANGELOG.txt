@@ -44,7 +44,8 @@ Build 32 (not yet released)
     packs' emulator matches them.
   - When a texpage- picture's texels match no name, a shape within a named
     rectangle whose palette more than half (at least 2) of the pack's names
-    of that palette and size give one picture for shows that picture
+    of that palette and size (in any rectangle of the pack) give one picture
+    for shows that picture
     ("Texpage picture shown by its palette"): packs made in another save
     (portraits whose neighbours differ) then show too.
   Fixed

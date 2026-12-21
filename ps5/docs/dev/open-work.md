@@ -310,6 +310,12 @@ character's palette has one picture across both portrait pages (10 to 18 names),
 that carry another character's picture (outvoted). Tested on the test disc (two names one
 picture: shown; one name, or two pictures: not). Not yet seen on the console; reading a group's
 files (about 7 MB for a character there) may show as a hitch the first time.
+test9: the fallback did not apply. Its log: on the full portrait page the character of palette
+D30D... was in the 0,0 slot, where the pack names only three other palettes ("0 of the pack's
+3 names there have its palette"); the fallback asked for a name with the palette at that very
+rectangle. Now the shape's palette and the rectangle's size find the group, wherever the pack
+named it (the palette has 17 names of 50 x 49 there, one picture). Tested on the test disc (the
+palette named only in another rectangle of the size: shown).
 
 ## Ideas not taken up yet
 

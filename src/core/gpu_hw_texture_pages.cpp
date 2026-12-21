@@ -38,7 +38,8 @@
 // before"). For as long as the game runs.
 //
 // And, as the owner chose, by palette: when neither matches, a shape within a
-// named rectangle, with a palette a name there has, shows the picture that
+// named rectangle, with a palette the pack names in rectangles of that size
+// (there or elsewhere: a character in another slot), shows the picture that
 // more than half (at least 2) of the pack's names of that palette (hash and
 // range), depth and rectangle size share, file for file, whatever texels lie
 // there ("Texpage picture shown by its palette"). A pack that gives one
@@ -101,11 +102,16 @@ uint32_t Latest(const State& s, uint32_t x, uint32_t y, uint32_t width, uint32_t
 }
 
 // The pack's names with the same depth, palette (hash and range) and rectangle size.
+uint64_t PaletteGroupKey(uint64_t palette_hash, uint32_t bits, uint32_t first, uint32_t last, uint32_t width,
+                         uint32_t height)
+{
+  const uint64_t parts[4] = {palette_hash, (uint64_t(bits) << 32) | (first << 16) | last,
+                             (uint64_t(width) << 32) | height, 0x7061676570616Cull};
+  return XXH3_64bits(parts, sizeof(parts));
+}
 uint64_t PaletteGroupKey(const TextureReplacements::TexpageName& n)
 {
-  const uint64_t parts[4] = {n.palette_hash, (uint64_t(n.bits) << 32) | (n.palette_first << 16) | n.palette_last,
-                             (uint64_t(n.rect_width) << 32) | n.rect_height, 0x7061676570616Cull};
-  return XXH3_64bits(parts, sizeof(parts));
+  return PaletteGroupKey(n.palette_hash, n.bits, n.palette_first, n.palette_last, n.rect_width, n.rect_height);
 }
 
 // XXH3-64 of a rectangle of the copy of video memory, its columns wrapping at
@@ -199,7 +205,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
   int found = -1;
   uint32_t found_u = 0, found_v = 0; // the rectangle's corner, for the shader
   bool learned = false;
-  int by_palette_name = -1;
+  uint64_t by_palette_key = 0;
   uint32_t by_palette_u = 0, by_palette_v = 0, by_palette_agree = 0, by_palette_of = 0;
   for (const TextureBlockState::TexpageRect& r : s.texpage_rects[mode])
   {
@@ -283,19 +289,29 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     if (found >= 0)
       break;
 
-    // Within it, texels no name gives, a palette a name there has: the first such, for the
-    // pictures shown by palette (below).
-    if (!any_texels && within && texels.valid && by_palette_name < 0)
+    // Within it, texels no name gives, and the shape's palette (over a range the names there
+    // use) one the pack names in rectangles of this size, here or elsewhere: the first such, for
+    // the pictures shown by palette (below).
+    if (!any_texels && within && texels.valid && !by_palette_key)
     {
       for (const uint32_t i : r.names)
       {
         const TextureReplacements::TexpageName& n = names[i];
         if (clut_x + n.palette_last >= VRAM_WIDTH)
           continue;
-        const TextureBlockState::Hashed& palette = palette_for(n);
-        if (palette.valid && palette.hash == n.palette_hash)
+        const TextureBlockState::Hashed& named = palette_of(n.palette_first, n.palette_last);
+        uint64_t key = PaletteGroupKey(named.hash, bits, n.palette_first, n.palette_last, r.width, r.height);
+        bool valid = named.valid;
+        if (!s.texpage_palette_groups.count(key) && n.palette_first > 0)
         {
-          by_palette_name = static_cast<int>(i);
+          // (as older packs hashed the range: as many entries from entry 0)
+          const TextureBlockState::Hashed& older = palette_of(0, n.palette_last - n.palette_first);
+          key = PaletteGroupKey(older.hash, bits, n.palette_first, n.palette_last, r.width, r.height);
+          valid = older.valid;
+        }
+        if (valid && s.texpage_palette_groups.count(key))
+        {
+          by_palette_key = key;
           by_palette_u = r.u;
           by_palette_v = r.v;
           break;
@@ -413,12 +429,13 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       }
     }
   }
-  // Neither: a rectangle the shape is within, with a palette a name there has, shows the
-  // picture more than half (at least 2) of the pack's names of that palette and size have.
+  // Neither: a rectangle the shape is within, with a palette the pack names in rectangles of its
+  // size, shows the picture more than half (at least 2) of the pack's names of that palette and
+  // size have.
   bool by_palette = false;
-  if (found < 0 && by_palette_name >= 0 && !texture_window)
+  if (found < 0 && by_palette_key && !texture_window)
   {
-    auto group = s.texpage_palette_groups.find(PaletteGroupKey(names[by_palette_name]));
+    auto group = s.texpage_palette_groups.find(by_palette_key);
     if (group != s.texpage_palette_groups.end())
     {
       TextureBlockState::TexpagePaletteGroup& g = group->second;
