@@ -122,6 +122,14 @@ Build 32 (not yet released)
     lost up to 18 kHz, and what is added is 87 dB down. The small changes of
     speed that keep picture and sound together no longer follow every frame,
     so the pitch is steadier.
+  - No click where a game's sound breaks off or starts again: at a pause, a
+    loaded state, fast forward, or when the game comes late. It goes out
+    and comes in over 4 ms (it was cut from one sample to the next).
+  - A game that comes late again and again no longer breaks the sound each
+    time: more of it is kept ahead (up to twice the Audio Latency chosen,
+    96 ms at most), and less again once it has run evenly for five minutes.
+  - After many frames at once, the sound goes on from the newest: it stayed
+    late, by up to 200 ms, for half a minute or more.
   - With the Glass or Paper sound set, the first sound after the start was
     the title's own.
   Changed

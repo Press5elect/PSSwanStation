@@ -2667,8 +2667,8 @@ void frontendItems(int kind, std::vector<Item>& items)
 		}
 		items.push_back(choice("Sound delay", f.audioLatency, { "Normal (60 ms)", "Low (32 ms)", "Lowest (16 ms)" },
 				"How far ahead of the speakers the game's sound is kept. Lower is heard sooner, for rhythm games and "
-				"wireless headphones; should the sound crackle, a game is coming late now and then, and Normal "
-				"keeps it smooth.",
+				"wireless headphones. Should the game come late again and again, more is kept for a while by "
+				"itself; if the sound still breaks up, choose Normal.",
 				[](int i) { options::frontend().audioLatency = i; }));
 		items.push_back(header("What plays"));
 		items.push_back(choice("Menu music", f.music, sound::musicNames(),

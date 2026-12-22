@@ -12,8 +12,15 @@
 	pacing setting) the nudging is a fifth of that, only against the two
 	clocks' slow drift. The nudge follows the ring's level over half a second:
 	it goes up and down with every frame and grain, and the pitch would with it.
-	A full ring drops what does not fit instead of holding
-	the emulator; a dry one plays silence.
+	A ring filled far over its target (frames given in a burst) goes on from
+	the newest sound, instead of staying late or holding the emulator; a dry
+	one plays silence, and one that runs dry again and again, for a moment
+	each time, is kept fuller for a while.
+
+	Where the game's sound breaks off, to silence or to another place in it,
+	it is not cut: what was last heard goes on for 4 ms, turned round at its
+	last sample so that it leaves in the direction it was going, and fades
+	while what follows fades in.
 
 	The interface's own sounds (sound.cpp) are 48 kHz already: they are mixed
 	into what goes out, game or no game. So is the menus' music, one piece
@@ -42,7 +49,10 @@ constexpr size_t Capacity = 9600;		// frames: 200 ms
 // 60, 32 or 16 ms. Less is heard sooner, and runs dry sooner when a frame of
 // the game comes late.
 const size_t Targets[3] = { 2880, 1536, 768 };
-size_t Target = Targets[0];
+size_t Target = Targets[0];				// with `extra`
+// Kept ahead on top while the game's frames keep coming late.
+size_t chosen = Targets[0], extra;
+constexpr size_t MostKept = 4608;		// frames: 96 ms, whatever was chosen
 constexpr double MaxRateDelta = 0.005;
 
 std::mutex mutex;
@@ -55,6 +65,20 @@ std::atomic<bool> isPaused{true};
 std::atomic<int> volume{100};
 std::atomic<unsigned> dry{0};
 bool primed;
+
+// The sound that was heard last and how it goes over into what follows.
+constexpr size_t Joint = 192;			// frames: 4 ms
+int16_t heard[(Joint + 1) * 2];			// a ring; heardAt is the oldest
+size_t heardAt;
+float leaving[Joint * 2];
+size_t joining = Joint;					// how far it is; Joint: done
+bool sounding;							// the last frame came from the game
+bool jumped;							// the ring's sound does not follow on what was heard
+
+// How long ago it last ran dry, and for how long it was silent then.
+constexpr uint64_t Second = 48000;
+uint64_t sinceDry = ~0ull / 2, silentFor;
+bool ranDry;
 bool open;
 
 // The interface's sounds being played.
@@ -198,6 +222,8 @@ void clear()
 	nudge = 0;
 	game.reset();
 	primed = false;
+	ranDry = false;
+	jumped = true;
 }
 
 void setPaused(bool paused)
@@ -226,7 +252,22 @@ void push(const int16_t *samples, size_t frames)
 	if (muted)
 		return;
 	std::lock_guard<std::mutex> lock(mutex);
-	Target = Targets[std::clamp(options::frontend().audioLatency, 0, 2)];
+	const size_t wanted = Targets[std::clamp(options::frontend().audioLatency, 0, 2)];
+	if (wanted != chosen)
+	{
+		chosen = wanted;
+		extra = 0;
+	}
+	Target = chosen + extra;
+	// What the game's timing and the nudge make of it stays under twice the
+	// target and a few frames; more would take the nudge minutes to undo.
+	if (primed && filled > std::min(Target * 2 + 2400, Capacity - 1024))
+	{
+		readPos = (readPos + filled - Target) % Capacity;
+		filled = Target;
+		nudge = 0;
+		jumped = true;
+	}
 	double deviation = ((double)filled - (double)Target) / (double)Target;
 	deviation = std::clamp(deviation, -1.0, 1.0);
 	if (options::frontend().pacing != 0)
@@ -337,45 +378,108 @@ void stopSounds()
 
 namespace
 {
+// The sound breaks here: what was heard last, turned round, is what leaves.
+void breakOff()
+{
+	const size_t last = (heardAt + Joint) % (Joint + 1);
+	for (int side = 0; side < 2; side++)
+		for (size_t i = 0; i < Joint; i++)
+			leaving[i * 2 + side] = 2.f * heard[last * 2 + side]
+					- heard[((last + Joint - i) % (Joint + 1)) * 2 + side];
+	joining = 0;
+}
+
+// One frame of the game's part goes out.
+void give(int16_t *out, int16_t l, int16_t r)
+{
+	int16_t frame[2] = { l, r };
+	if (joining < Joint)
+	{
+		// What leaves is gone after half of it: turned round, it can go over
+		// what was there by far.
+		const float x = (float)(joining + 1) / (float)(Joint + 1), y = std::min(x * 2.f, 1.f);
+		const float part = x * x * (3.f - 2.f * x), rest = 1.f - y * y * (3.f - 2.f * y);
+		for (int side = 0; side < 2; side++)
+			frame[side] = (int16_t)std::clamp(frame[side] * part + leaving[joining * 2 + side] * rest, -32768.f,
+					32767.f);
+		joining++;
+	}
+	heard[heardAt * 2] = frame[0];
+	heard[heardAt * 2 + 1] = frame[1];
+	heardAt = (heardAt + 1) % (Joint + 1);
+	const int gain = volume;
+	out[0] = (int16_t)(frame[0] * gain / 100);
+	out[1] = (int16_t)(frame[1] * gain / 100);
+}
+
+void giveSilence(int16_t *out, size_t frames)
+{
+	if (frames > 0 && sounding)
+		breakOff();
+	sounding = false;
+	for (size_t i = 0; i < frames; i++)
+		give(out + i * 2, 0, 0);
+}
+
+// The sound goes on after it ran dry. A short gap a minute or less after
+// another: the game's frames come late again and again, so more is kept.
+// Not for one long stall, which no ring would have covered.
+void afterDry()
+{
+	if (!ranDry)
+		return;
+	ranDry = false;
+	if (silentFor > Target * 2 + 2400)
+		return;
+	if (sinceDry < 60 * Second)
+		extra = std::min({ extra + chosen / 4, chosen, MostKept - chosen });
+	sinceDry = 0;
+}
+
 // The game's part of a grain, with the lock held.
 void renderGame(int16_t *out, size_t frames)
 {
-	if (isPaused)
-	{
-		memset(out, 0, frames * 4);
-		return;
-	}
 	// After a start or an underrun, wait for the ring to reach its target
 	// once, so the output does not chase an empty ring grain by grain.
-	if (!primed)
+	if (!isPaused && !primed && filled >= chosen + extra)
 	{
-		if (filled < Target)
-		{
-			memset(out, 0, frames * 4);
-			return;
-		}
 		primed = true;
+		afterDry();
+	}
+	if (isPaused || !primed)
+	{
+		if (!isPaused)
+			silentFor += frames;
+		giveSilence(out, frames);
+		return;
 	}
 	const size_t available = std::min(filled, frames);
-	const int gain = volume;
+	if (available > 0 && (jumped || !sounding))
+	{
+		breakOff();
+		jumped = false;
+		sounding = true;
+	}
 	for (size_t i = 0; i < available; i++)
 	{
-		int l = ring[readPos * 2], r = ring[readPos * 2 + 1];
-		if (gain != 100)
-		{
-			l = l * gain / 100;
-			r = r * gain / 100;
-		}
-		out[i * 2] = (int16_t)l;
-		out[i * 2 + 1] = (int16_t)r;
+		give(out + i * 2, ring[readPos * 2], ring[readPos * 2 + 1]);
 		readPos = (readPos + 1) % Capacity;
 	}
 	filled -= available;
+	sinceDry += available;
+	// Even for five minutes: a little less is kept, and again a minute later.
+	if (extra > 0 && sinceDry >= 300 * Second)
+	{
+		extra -= std::min(extra, chosen / 8);
+		sinceDry -= 60 * Second;
+	}
 	if (available < frames)
 	{
-		memset(out + available * 2, 0, (frames - available) * 4);
+		giveSilence(out + available * 2, frames - available);
 		dry++;
 		primed = false;
+		ranDry = true;
+		silentFor = frames - available;
 	}
 }
 }
