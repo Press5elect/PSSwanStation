@@ -145,6 +145,13 @@ Build 32 (not yet released)
     the mode and control of the controller and serial ports read at once
     came without the control; the base address ports had the wrong fixed
     bits; reads from the expansion port took no time.
+  - Code a game had replaced could go on running as it was before: when it
+    ran at a mirror of its place in memory, above the first 2 MB with 8 MB
+    of memory, or in the delay slot of a jump in a jump's delay slot. And a
+    piece of code across two pages of memory stayed noted for one of them
+    after it was thrown away, which could read freed memory. With the
+    experimental lookup table for memory and 8 MB, writes above 2 MB could
+    miss that they changed code.
   - A game that wrote just past the memory control ports wrote over the
     emulator's own memory.
   Changed

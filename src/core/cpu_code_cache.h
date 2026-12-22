@@ -71,6 +71,11 @@ struct CodeBlock
   HostCodePointer host_code = nullptr;
 
   std::vector<CodeBlockInstruction> instructions;
+
+  /// The pages of RAM the instructions are in, each once. Usually one, or two next to each other; the
+  /// delay slot of a branch in a delay slot can be anywhere.
+  std::vector<uint32_t> ram_pages;
+
   std::vector<LinkInfo> link_predecessors;
   std::vector<LinkInfo> link_successors;
 
@@ -92,13 +97,6 @@ struct CodeBlock
 
   uint32_t GetPC() const { return key.GetPC(); }
   uint32_t GetSizeInBytes() const { return static_cast<uint32_t>(instructions.size()) * sizeof(Instruction); }
-  uint32_t GetStartPageIndex() const { return (key.GetPCPhysicalAddress() / HOST_PAGE_SIZE); }
-  uint32_t GetEndPageIndex() const { return ((key.GetPCPhysicalAddress() + GetSizeInBytes()) / HOST_PAGE_SIZE); }
-  bool IsInRAM() const
-  {
-    // TODO: Constant
-    return key.GetPCPhysicalAddress() < 0x200000;
-  }
 };
 
 namespace CodeCache {

@@ -308,6 +308,12 @@ static ALWAYS_INLINE_RELEASE void SetLUTFastmemPage(uint32_t address, uint8_t* p
   m_fastmem_lut[FASTMEM_LUT_NUM_PAGES + FastmemAddressToLUTPageIndex(address)] = writable ? ptr : nullptr;
 }
 
+/// With 8 MB of memory it is there once in each segment: the places of the 2 MB one's mirrors are its own.
+static ALWAYS_INLINE bool IsRAMMirrorStart(uint32_t address)
+{
+  return (address & g_ram_mask) == 0;
+}
+
 uint8_t* GetFastmemBase()
 {
 #ifdef WITH_MMAP_FASTMEM
@@ -414,31 +420,18 @@ void UpdateFastmemViews(CPUFastmemMode mode)
     }
   }
 
-  auto MapRAM = [](uint32_t base_address) {
+  // KUSEG and KSEG0 (cached), KSEG1 (uncached), each with the mirrors
+  for (uint32_t mirror_start : m_fastmem_ram_mirrors)
+  {
+    if (!IsRAMMirrorStart(mirror_start))
+      continue;
+
     for (uint32_t address = 0; address < g_ram_size; address += HOST_PAGE_SIZE)
     {
-      SetLUTFastmemPage(base_address + address, &g_ram[address],
+      SetLUTFastmemPage(mirror_start + address, &g_ram[address],
                         !m_ram_code_bits[FastmemAddressToLUTPageIndex(address)]);
     }
-  };
-
-  // KUSEG - cached
-  MapRAM(0x00000000);
-  MapRAM(0x00200000);
-  MapRAM(0x00400000);
-  MapRAM(0x00600000);
-
-  // KSEG0 - cached
-  MapRAM(0x80000000);
-  MapRAM(0x80200000);
-  MapRAM(0x80400000);
-  MapRAM(0x80600000);
-
-  // KSEG1 - uncached
-  MapRAM(0xA0000000);
-  MapRAM(0xA0200000);
-  MapRAM(0xA0400000);
-  MapRAM(0xA0600000);
+  }
 }
 
 bool CanUseFastmemForAddress(VirtualMemoryAddress address)
@@ -511,7 +504,10 @@ void SetCodePageFastmemProtection(uint32_t page_index, bool writable)
     // mirrors...
     const uint32_t ram_address = page_index * HOST_PAGE_SIZE;
     for (uint32_t mirror_start : m_fastmem_ram_mirrors)
-      SetLUTFastmemPage(mirror_start + ram_address, &g_ram[ram_address], writable);
+    {
+      if (IsRAMMirrorStart(mirror_start))
+        SetLUTFastmemPage(mirror_start + ram_address, &g_ram[ram_address], writable);
+    }
   }
 }
 
@@ -534,7 +530,10 @@ void ClearRAMCodePageFlags()
     {
       const uint32_t addr = (i * HOST_PAGE_SIZE);
       for (uint32_t mirror_start : m_fastmem_ram_mirrors)
-        SetLUTFastmemPage(mirror_start + addr, &g_ram[addr], true);
+      {
+        if (IsRAMMirrorStart(mirror_start))
+          SetLUTFastmemPage(mirror_start + addr, &g_ram[addr], true);
+      }
     }
   }
 }

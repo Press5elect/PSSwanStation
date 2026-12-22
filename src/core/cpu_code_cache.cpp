@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "system.h"
 #include "timing_event.h"
+#include <algorithm>
 #include <cstring>
 Log_SetChannel(CPU::CodeCache);
 
@@ -556,6 +557,9 @@ recompile:
   }
 
   block->instructions.clear();
+#ifdef WITH_RECOMPILER
+  block->loadstore_backpatch_info.clear();
+#endif
 
   if (!CompileBlock(block, allow_flush))
   {
@@ -580,6 +584,22 @@ recompile:
 }
 
 static constexpr size_t MAX_BLOCK_INSTRUCTIONS = 1024;
+
+static void FindBlockPages(CodeBlock* block)
+{
+  block->ram_pages.clear();
+  for (const CodeBlockInstruction& cbi : block->instructions)
+  {
+    const PhysicalMemoryAddress address = cbi.pc & PHYSICAL_MEMORY_ADDRESS_MASK;
+    if (address >= Bus::RAM_MIRROR_END)
+      continue;
+
+    // Writes are looked up by the page of the memory itself, whichever mirror the code runs at.
+    const uint32_t page = Bus::GetRAMCodePageIndex(address);
+    if (std::find(block->ram_pages.begin(), block->ram_pages.end(), page) == block->ram_pages.end())
+      block->ram_pages.push_back(page);
+  }
+}
 
 bool CompileBlock(CodeBlock* block, bool allow_flush)
 {
@@ -666,6 +686,8 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
   if (block->instructions.empty())
     return false;
+
+  FindBlockPages(block);
 
 #ifdef WITH_RECOMPILER
   if (g_settings.IsUsingRecompiler())
@@ -779,11 +801,29 @@ static void InvalidateBlock(CodeBlock* block, bool allow_frame_invalidation)
 #endif
 }
 
+static void RemoveBlockFromPage(CodeBlock* block, uint32_t page)
+{
+  auto& page_blocks = m_ram_block_map[page];
+  const auto iter = std::find(page_blocks.begin(), page_blocks.end(), block);
+  if (iter != page_blocks.end())
+    page_blocks.erase(iter);
+}
+
 void InvalidateBlocksWithPageIndex(uint32_t page_index)
 {
   auto& blocks = m_ram_block_map[page_index];
   for (CodeBlock* block : blocks)
+  {
     InvalidateBlock(block, true);
+
+    // It is in the lists of its other pages too. Left there, it would be added again with each
+    // invalidation, and stay after it is deleted.
+    for (const uint32_t page : block->ram_pages)
+    {
+      if (page != page_index)
+        RemoveBlockFromPage(block, page);
+    }
+  }
 
   // Block will be re-added next execution.
   blocks.clear();
@@ -806,7 +846,7 @@ void InvalidateAll()
 
 void RemoveReferencesToBlock(CodeBlock* block)
 {
-  BlockMap::iterator iter = s_blocks.find(block->key.GetPC());
+  BlockMap::iterator iter = s_blocks.find(block->key.bits);
 
 #ifdef WITH_RECOMPILER
   SetFastMap(block->GetPC(), FastCompileBlockFunction);
@@ -827,12 +867,7 @@ void RemoveReferencesToBlock(CodeBlock* block)
 
 void AddBlockToPageMap(CodeBlock* block)
 {
-  if (!block->IsInRAM())
-    return;
-
-  const uint32_t start_page = block->GetStartPageIndex();
-  const uint32_t end_page = block->GetEndPageIndex();
-  for (uint32_t page = start_page; page <= end_page; page++)
+  for (const uint32_t page : block->ram_pages)
   {
     m_ram_block_map[page].push_back(block);
     Bus::SetRAMCodePage(page);
@@ -841,17 +876,8 @@ void AddBlockToPageMap(CodeBlock* block)
 
 void RemoveBlockFromPageMap(CodeBlock* block)
 {
-  if (!block->IsInRAM())
-    return;
-
-  const uint32_t start_page = block->GetStartPageIndex();
-  const uint32_t end_page = block->GetEndPageIndex();
-  for (uint32_t page = start_page; page <= end_page; page++)
-  {
-    auto& page_blocks = m_ram_block_map[page];
-    auto page_block_iter = std::find(page_blocks.begin(), page_blocks.end(), block);
-    page_blocks.erase(page_block_iter);
-  }
+  for (const uint32_t page : block->ram_pages)
+    RemoveBlockFromPage(block, page);
 }
 
 void LinkBlock(CodeBlock* from, CodeBlock* to, void* host_pc, void* host_resolve_pc, uint32_t host_pc_size)

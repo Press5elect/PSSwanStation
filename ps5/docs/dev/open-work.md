@@ -7,6 +7,13 @@ change; when a test build confirms something, move it from the first list to the
 
 From build 32 (not yet in a test build), checked on the PC only:
 
+- Replaced code that went on running (CHANGELOG): `ps5/tests/codecache/run.sh`, ten checks in each of
+  six CPU modes (interpreter, cached interpreter, recompiler, with the lookup table, and both with 8 MB):
+  14 wrong before, none now; the old code read a freed block under AddressSanitizer. One real game's
+  first 6000 frames give the same video memory as before. The freed block and the two pages concern
+  every game that loads code over old code; the other cases have been seen in no game. After a change
+  of a header, build the libretro core clean: its makefile left old objects that made the instruction
+  cache's test fail.
 - A display that is off, and movies' smoothed colours at the picture's edge (CHANGELOG):
   `ps5/tests/display/run.sh`, both renderers, 1x and 4x: 5 of 12 checks wrong before (8504 of the
   screen's pixels off by up to 78 levels), none now. The start of one real game, 6000 frames, has three
