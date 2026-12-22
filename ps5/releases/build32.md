@@ -41,6 +41,7 @@ Sound:
 
 Emulation and the title:
 
+- **The graphics driver kept none of the shaders it compiled** between starts. It should keep them now, in `radv-shader-cache`; until it is seen to, the emulator keeps its own file of them.
 - **The button that closes the menu** over a game reached the game for one frame when still held (issue 11).
 - **The title could end by itself**, very rarely, at its start or when a game was started. Seen twice on a PC, never reported from a console.
 - **Code a game had replaced** could go on running as it was before, in some cases.
@@ -62,11 +63,13 @@ Saves, discs and files:
 
 ### Tested
 
-The last test build ran on the author's console for 19 minutes and four games, and closed normally: the resolution changed while games ran, a change of renderer in a game, both renderers, Downsampling "Adaptive", a save state loaded, games from a network share, and `texpage-` pictures shown.
+A test build ran on the author's console for 19 minutes and four games, and closed normally: the resolution changed while games ran, a change of renderer in a game, both renderers, Downsampling "Adaptive", a save state loaded, games from a network share, and `texpage-` pictures shown.
 
 On a PC, the graphics, DMA, port and geometry engine changes were compared with recordings of a console published with JaCzekanski's ps1-tests, and with what psx-spx and PCSX-Redux say of it. In nine of its graphics programs the software renderer gives the console's video memory pixel for pixel; the Vulkan renderer at 1x differs by one step (of 31) of a colour in two of them.
 
-Not checked on a console: Data Location in `/mnt/ext0` and on the M.2 storage; texture block packs on large shapes. Not done: the OpenGL and Direct3D renderers, which this title does not have, lack some of the picture fixes.
+What was added or fixed after it was checked on a PC only: Green Edge Removal, texture block packs on large shapes, the driver's kept shaders, and everything under "Saves, discs and files". Three new tests (cards kept with a cloud, disc images, small programs on the emulator's core) fail on the code before those fixes and pass now, and a game drew the same pictures before and after them.
+
+Also not checked on a console: Data Location in `/mnt/ext0` and on the M.2 storage. Not done: the OpenGL and Direct3D renderers, which this title does not have, lack some of the picture fixes.
 
 Your settings, saves, states and games are kept when this build is installed over an earlier one.
 
