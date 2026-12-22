@@ -54,6 +54,12 @@ Build 32
     drawn once for each 2 x 2 blocks, every pixel by one of them only.
     "Write Out Texture Blocks" writes the blocks of these shapes out as well
     (issue 12, proposed by Anostraca).
+  - Green Edge Removal (Settings, Graphics, Textures; off at first, and best
+    set for a game on its own): some games keep bright green behind what
+    stands in front in their 2D backgrounds, and texture filters (Bilinear,
+    JINC2, xBR) drew thin green lines there. On, the filters leave pure green
+    out of 2D pictures. A game that draws text in that very green would lose
+    it. Vulkan.
   - The pictures of texture packs (texpage- and texture blocks) keep all of
     their detail with every texture filter: with Bilinear, JINC2 (the
     Beautiful preset's) and xBR they were read once per texel of the game's

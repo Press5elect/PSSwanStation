@@ -1197,6 +1197,10 @@ void GPU_HW::LoadVertices()
       };
       const float shift_x = (native && flip_x) ? 0.5f : 0.0f, shift_y = (native && flip_y) ? 0.5f : 0.0f;
 
+      // The texture filters leave a game's pure green out (batch_filter_key.glslinc).
+      const bool leave_green_out = g_settings.gpu_green_edge_removal && rc.texture_enable &&
+                                   m_texture_filtering != GPUTextureFilter::Nearest;
+
       // Split the rectangle into multiple quads if it's greater than 256x256, as the texture page should repeat.
       uint16_t tex_top = orig_tex_top;
       for (int32_t y_offset = 0; y_offset < rectangle_height;)
@@ -1234,12 +1238,16 @@ void GPU_HW::LoadVertices()
             AddNewVertex(quad_start_x, quad_end_y, depth, 1.0f, color, texpage, l16, b16, uv_limits);
             AddNewVertex(quad_end_x, quad_start_y, depth, 1.0f, color, texpage, r16, t16, uv_limits);
             AddNewVertex(quad_end_x, quad_end_y, depth, 1.0f, color, texpage, r16, b16, uv_limits);
-            if (num_parts != 0)
+            if (num_parts != 0 || leave_green_out)
             {
+              // (Bit 24 means something else for a texpage- picture, bit 28, which is not filtered.)
+              const uint32_t replacement = (num_parts != 0) ? parts[part].replacement : 0u;
+              const uint32_t slots = (num_parts != 0) ? parts[part].slots : 0u;
+              const uint32_t key = (leave_green_out && !(replacement & (1u << 28))) ? (1u << 24) : 0u;
               for (BatchVertex* v = m_batch_current_vertex_ptr - 6; v != m_batch_current_vertex_ptr; v++)
               {
-                v->replacement = parts[part].replacement;
-                v->replacement_slots = parts[part].slots;
+                v->replacement = replacement | key;
+                v->replacement_slots = slots;
               }
             }
           }

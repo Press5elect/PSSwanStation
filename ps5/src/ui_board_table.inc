@@ -82,6 +82,7 @@
 { "swanstation_GPU_CloseGaps", Graphics, "Geometry", nullptr, nullptr, -1 },
 { "swanstation_GPU_ExactLines", Graphics, "Geometry", nullptr, nullptr, -1 },
 { "swanstation_GPU_TextureFilter", Graphics, "Textures", nullptr, nullptr, -1 },
+{ "swanstation_GPU_GreenEdgeRemoval", Graphics, "Textures", nullptr, nullptr, -1 },
 { "swanstation_TextureReplacements_*", Graphics, "Textures", nullptr, nullptr, -1 },
 { "swanstation_GPU_TrueColor", Graphics, "Colour", nullptr, nullptr, -1 },
 { "swanstation_GPU_ScaledDithering", Graphics, "Colour", nullptr, nullptr, -1 },

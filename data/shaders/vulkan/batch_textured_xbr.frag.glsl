@@ -173,6 +173,8 @@ vec4 SampleFromVRAMBase(uvec4 texpage, vec2 coords)
   }
 }
 
+#include "batch_filter_key.glslinc"
+
 // ---- xBR helpers ---------------------------------------------------
 const int   BLEND_NONE                = 0;
 const int   BLEND_NORMAL              = 1;
@@ -210,12 +212,14 @@ float get_left_ratio(vec2 center, vec2 origin, vec2 direction, vec2 scale_in)
   return smoothstep(-sqrt(2.0) / 2.0, sqrt(2.0) / 2.0, v);
 }
 
-#define P(coord, xoffs, yoffs) SampleFromVRAMBase(texpage, clamp(coord + vec2(float(xoffs), float(yoffs)) - FilterCentre(), uv_limits.xy, uv_limits.zw))
+#define P(coord, xoffs, yoffs) SampleForFilter(texpage, clamp(coord + vec2(float(xoffs), float(yoffs)) - FilterCentre(), uv_limits.xy, uv_limits.zw))
 
 // ---- xBR FilteredSampleFromVRAM ------------------------------------
 void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
                             out vec4 texcol, out float ialpha)
 {
+  FindKeyFill(texpage, coords, uv_limits);
+
   vec2 scale_v = vec2(8.0, 8.0);
   vec2 pos = fract(coords.xy) - vec2(0.5, 0.5);
   vec2 coord = coords.xy - pos;

@@ -550,6 +550,21 @@ struct retro_core_option_v2_definition option_defs_us[] = {
      {NULL, NULL},
    },
    "true"},
+  {"swanstation_GPU_GreenEdgeRemoval",
+   "Green Edge Removal",
+   NULL,
+   "For a game whose 2D backgrounds get thin green lines with a texture filter. Such a game keeps bright green "
+   "behind what stands in front, and the filter mixes it in. On: the filters leave pure green out of 2D "
+   "pictures. A game that draws in that very green (text, for one) loses it, so switch this on only for a game "
+   "that needs it. Vulkan renderer only; nothing changes without a texture filter.",
+   NULL,
+   "enhancement",
+   {
+     {"true", "Enabled"},
+     {"false", "Disabled"},
+     {NULL, NULL},
+   },
+   "false"},
   {"swanstation_GPU_AccurateBlending",
    "Accurate Blending",
    NULL,

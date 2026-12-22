@@ -57,6 +57,8 @@ struct Settings
   bool gpu_close_gaps = true;
   bool gpu_exact_lines = true;
   bool gpu_accurate_blending = true;
+  // PSSwanStation: pure green texels left out of the texture filters (batch_filter_key.glslinc).
+  bool gpu_green_edge_removal = false;
   DisplayCropMode display_crop_mode = DisplayCropMode::None;
   DisplayAspectRatio display_aspect_ratio = DisplayAspectRatio::Auto;
   uint16_t display_aspect_ratio_custom_numerator = 0;

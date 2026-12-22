@@ -202,6 +202,8 @@ vec4 SampleFromVRAMBase(uvec4 texpage, vec2 coords)
   }
 }
 
+#include "batch_filter_key.glslinc"
+
 // ---- Bilinear-filter four-tap weighted sample ----------------------
 // Body lifted from gpu_hw_shadergen.cpp::WriteBatchTextureFilter for
 // Bilinear / BilinearBinAlpha. BINALPHA collapses the two enum values
@@ -210,6 +212,8 @@ vec4 SampleFromVRAMBase(uvec4 texpage, vec2 coords)
 void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
                             out vec4 texcol, out float ialpha)
 {
+  FindKeyFill(texpage, coords, uv_limits);
+
   // Coordinates of the four texels we interpolate between, clamped to
   // the polygon's UV bounds.
   vec2 texel_top_left = fract(coords) - vec2(0.5, 0.5);
@@ -217,10 +221,10 @@ void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
   vec4 fcoords        = max(coords.xyxy + vec4(0.0, 0.0, texel_offset.x, texel_offset.y),
                             vec4(0.0, 0.0, 0.0, 0.0));
 
-  vec4 s00 = SampleFromVRAMBase(texpage, clamp(fcoords.xy - FilterCentre(), uv_limits.xy, uv_limits.zw));
-  vec4 s10 = SampleFromVRAMBase(texpage, clamp(fcoords.zy - FilterCentre(), uv_limits.xy, uv_limits.zw));
-  vec4 s01 = SampleFromVRAMBase(texpage, clamp(fcoords.xw - FilterCentre(), uv_limits.xy, uv_limits.zw));
-  vec4 s11 = SampleFromVRAMBase(texpage, clamp(fcoords.zw - FilterCentre(), uv_limits.xy, uv_limits.zw));
+  vec4 s00 = SampleForFilter(texpage, clamp(fcoords.xy - FilterCentre(), uv_limits.xy, uv_limits.zw));
+  vec4 s10 = SampleForFilter(texpage, clamp(fcoords.zy - FilterCentre(), uv_limits.xy, uv_limits.zw));
+  vec4 s01 = SampleForFilter(texpage, clamp(fcoords.xw - FilterCentre(), uv_limits.xy, uv_limits.zw));
+  vec4 s11 = SampleForFilter(texpage, clamp(fcoords.zw - FilterCentre(), uv_limits.xy, uv_limits.zw));
 
   // Per-corner alpha: 1 if the texel is non-transparent, 0 if it is the
   // VRAM "0000h" sentinel.

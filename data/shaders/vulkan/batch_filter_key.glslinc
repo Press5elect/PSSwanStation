@@ -1,0 +1,57 @@
+// PSSwanStation - a colour the texture filters leave out (included by the
+// filtering textured templates, after SampleFromVRAMBase).
+//
+// Some games fill the parts of a 2D background that lie behind something in
+// front of it with pure green (0, 31, 0). It is never seen with the console's own
+// sampling; a filter mixes it into the texels beside it and a green line shows
+// around whatever is in front. With "Green Edge Removal" such a texel counts,
+// for the filter, as the nearest one that is not that green (nor transparent)
+// of those around the pixel, or as black where there is none (a tile green up to its
+// edge, behind another whose filtered edge is not the console's to the pixel).
+//
+// The flag is bit 24 of v_replacement.x, set for rectangles by
+// GPU_HW::LoadVertices (0x1000000; not read for a texpage- picture, which is
+// not filtered).
+//
+// SPDX-FileCopyrightText: 2026 Press5elect
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+vec4 s_key_fill;
+bool s_key_used = false;
+
+bool IsKeyColour(vec4 c)
+{
+  return c.r < 0.016 && c.g > 0.984 && c.b < 0.016;
+}
+
+// Once a pixel, before SampleForFilter. `coords` as the filter's.
+void FindKeyFill(uvec4 texpage, vec2 coords, vec4 uv_limits)
+{
+  if ((v_replacement.x & 0x1000000u) == 0u)
+    return;
+  s_key_used = true;
+  s_key_fill = vec4(vec3(1.0 / 255.0), 0.0); // 0000h is transparent
+  vec2 centre = floor(coords) + vec2(0.5);
+  float best = 1.0e6;
+  for (int y = -1; y <= 1; y++)
+  {
+    for (int x = -1; x <= 1; x++)
+    {
+      vec2 at = clamp(centre + vec2(float(x), float(y)) - FilterCentre(), uv_limits.xy, uv_limits.zw);
+      vec4 c = SampleFromVRAMBase(texpage, at);
+      vec2 off = centre + vec2(float(x), float(y)) - coords;
+      float away = dot(off, off);
+      if (away < best && !IsKeyColour(c) && any(notEqual(c, vec4(0.0))))
+      {
+        best = away;
+        s_key_fill = c;
+      }
+    }
+  }
+}
+
+vec4 SampleForFilter(uvec4 texpage, vec2 coords)
+{
+  vec4 c = SampleFromVRAMBase(texpage, coords);
+  return (s_key_used && IsKeyColour(c)) ? s_key_fill : c;
+}

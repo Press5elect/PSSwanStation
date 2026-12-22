@@ -168,6 +168,8 @@ vec4 SampleFromVRAMBase(uvec4 texpage, vec2 coords)
   }
 }
 
+#include "batch_filter_key.glslinc"
+
 // ---- JINC2 (sinc-windowed) 4x4-tap weighted sample -----------------
 // Lifted from gpu_hw_shadergen.cpp WriteBatchTextureFilter for JINC2 /
 // JINC2BinAlpha. BINALPHA spec const collapses the two enum values.
@@ -192,6 +194,8 @@ vec4 jinc2_resampler(vec4 x)
 void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
                             out vec4 texcol, out float ialpha)
 {
+  FindKeyFill(texpage, coords, uv_limits);
+
   vec4 weights[4];
   vec2 dx = vec2(1.0, 0.0);
   vec2 dy = vec2(0.0, 1.0);
@@ -215,7 +219,7 @@ void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
                                     dist2d(pc, tc        + dx + 2.0 * dy),
                                     dist2d(pc, tc + 2.0 * dx + 2.0 * dy)));
 
-  #define SAMP(c) SampleFromVRAMBase(texpage, clamp((c) - FilterCentre(), uv_limits.xy, uv_limits.zw))
+  #define SAMP(c) SampleForFilter(texpage, clamp((c) - FilterCentre(), uv_limits.xy, uv_limits.zw))
   vec4 c00 = SAMP(tc         - dx        - dy); float a00 = any(notEqual(c00, vec4(0.0))) ? 1.0 : 0.0;
   vec4 c10 = SAMP(tc                     - dy); float a10 = any(notEqual(c10, vec4(0.0))) ? 1.0 : 0.0;
   vec4 c20 = SAMP(tc         + dx        - dy); float a20 = any(notEqual(c20, vec4(0.0))) ? 1.0 : 0.0;

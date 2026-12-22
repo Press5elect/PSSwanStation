@@ -126,6 +126,12 @@ From build 32, checked on the PC only but for what is said above:
   checked: the console, a real pack, what the extra drawing costs the graphics chip. A primitive
   is drawn again even where a part has no picture. With MSAA lavapipe lets a scissored upload
   write half of the samples of the row above it: the PC's driver, not looked for on the console.
+- Green Edge Removal (the owner saw the lines with xBR and JINC2, 2026-12-22): a game's back layer
+  is pure green under its front one, and a filter mixes the two. `batch_filter_key.glslinc` gives
+  such a texel the colour of the nearest other one, for rectangles, by a bit of the vertex's
+  `replacement`. Off by default, for no rule tells that green from a game's green text. Checked in
+  the game on the PC with three filters (off: the same picture as before). Not checked: the console,
+  polygons (not covered), a game that keys with another colour.
 - The button that closes the menu kept from the game from that moment (issue 11):
   `ps5/tests/menu-release` now looks at every frame; build 31 gave the game Circle or Cross for
   the one frame after the menu closed. The report also names a save state loaded; that closes the
