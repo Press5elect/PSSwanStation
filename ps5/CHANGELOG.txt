@@ -55,6 +55,9 @@ Build 32 (not yet released)
     averaged and no longer speckle, and their right and bottom edges are
     drawn whole.
   Fixed
+  - Textures and palettes that go on from the right edge of the PlayStation's
+    video memory to its left were drawn as they had been before a change to
+    the part at the left (Vulkan).
   - The internal resolution scale changed while a game runs is drawn at. The
     emulator waited for the front end to make its hardware context anew,
     which ours does not, and went on at the old scale until the next start;

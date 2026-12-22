@@ -25,6 +25,8 @@ From build 32 (not yet in a test build), checked on the PC only:
   picture). Known: the cache is not in save states, a loaded state reads the palette anew (so do
   rewind and netplay's); texture packs look a picture up by the palette in video memory, not the
   cached one; the OpenGL and Direct3D renderers have no such cache.
+- Texture pages and palettes over video memory's right edge (CHANGELOG): random runs 82, 83 and 114 of
+  the same test, 1537 pixels wrong in 82 before.
 - `ps5/tests/gpu/blocks.sh` fails, as before these changes: textured cells hang over into the
   "lines" cell by a few rows of the picture. The test's cells need moving, not the renderer.
 

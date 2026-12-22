@@ -68,7 +68,7 @@ def main():
                 bad += any(counts)
                 print("%-22s %-10s" % (TESTS[mode], name), " ".join("%s %-6d" % p for p in zip(runs, counts)))
         else:
-            parts = "+".join(n for b, n in ((1, "mask"), (2, "draw"), (4, "wrap"), (8, "near"), (32, "palette")) if mode & b) or "plain"
+            parts = "+".join(n for b, n in ((1, "mask"), (2, "draw"), (4, "wrap"), (8, "near"), (32, "palette"), (64, "edge")) if mode & b) or "plain"
             for r in runs:
                 if data[r][-2:] != (0x1543, 0x2ABC):
                     sys.exit("console test: %s-%d did not run to its end" % (r, mode))

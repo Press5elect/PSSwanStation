@@ -1463,6 +1463,14 @@ GPU_HW::VRAMCopyUBOData GPU_HW::GetVRAMCopyUBOData(uint32_t src_x, uint32_t src_
   return uniforms;
 }
 
+// Whether rect (within video memory) touches area, which goes on at the left where it passes the right edge.
+static bool IntersectsWrapped(const Common::Rectangle<uint32_t>& area, const Common::Rectangle<uint32_t>& rect)
+{
+  return area.Intersects(rect) ||
+         (area.right > VRAM_WIDTH &&
+          Common::Rectangle<uint32_t>(0, area.top, area.right - VRAM_WIDTH, area.bottom).Intersects(rect));
+}
+
 void GPU_HW::IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect)
 {
   m_vram_dirty_rect.Include(rect);
@@ -1470,8 +1478,8 @@ void GPU_HW::IncludeVRAMDirtyRectangle(const Common::Rectangle<uint32_t>& rect)
   // the vram area can include the texture page, but the game can leave it as-is. in this case, set it as dirty so the
   // shadow texture is updated
   if (!m_draw_mode.IsTexturePageChanged() &&
-      (m_draw_mode.mode_reg.GetTexturePageRectangle().Intersects(rect) ||
-       (m_draw_mode.mode_reg.IsUsingPalette() && m_draw_mode.GetTexturePaletteRectangle().Intersects(rect))))
+      (IntersectsWrapped(m_draw_mode.mode_reg.GetTexturePageRectangle(), rect) ||
+       (m_draw_mode.mode_reg.IsUsingPalette() && IntersectsWrapped(m_draw_mode.GetTexturePaletteRectangle(), rect))))
   {
     m_draw_mode.SetTexturePageChanged();
   }
@@ -1671,13 +1679,9 @@ void GPU_HW::ClearPaletteCache()
 bool GPU_HW::IsPaletteDirty(uint16_t palette_reg, uint32_t entries) const
 {
   const GPUTexturePaletteReg reg{palette_reg};
-  const uint32_t x = reg.GetXBase(), y = reg.GetYBase();
-  if (!m_vram_dirty_rect.Valid())
-    return false;
-  // over the right edge it goes on at the left
-  return m_vram_dirty_rect.Intersects(Common::Rectangle<uint32_t>::FromExtents(x, y, std::min(entries, VRAM_WIDTH - x), 1)) ||
-         ((x + entries) > VRAM_WIDTH &&
-          m_vram_dirty_rect.Intersects(Common::Rectangle<uint32_t>::FromExtents(0, y, x + entries - VRAM_WIDTH, 1)));
+  return m_vram_dirty_rect.Valid() &&
+         IntersectsWrapped(Common::Rectangle<uint32_t>::FromExtents(reg.GetXBase(), reg.GetYBase(), entries, 1),
+                           m_vram_dirty_rect);
 }
 
 bool GPU_HW::KeepPalette()
@@ -1712,7 +1716,7 @@ void GPU_HW::DispatchRenderCommand()
     if (m_draw_mode.IsTexturePageChanged() || (load_palette && m_supports_palette_cache))
     {
       m_draw_mode.ClearTexturePageChangedFlag();
-      if (m_vram_dirty_rect.Valid() && (m_draw_mode.mode_reg.GetTexturePageRectangle().Intersects(m_vram_dirty_rect) ||
+      if (m_vram_dirty_rect.Valid() && (IntersectsWrapped(m_draw_mode.mode_reg.GetTexturePageRectangle(), m_vram_dirty_rect) ||
                                         (load_palette && IsPaletteDirty(m_draw_mode.palette_reg, palette_entries))))
       {
         if (m_batch_current_vertex_ptr != m_batch_start_vertex_ptr)

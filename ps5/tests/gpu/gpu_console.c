@@ -6,7 +6,7 @@
  * console's own video memory after each. console.sh compares ours with it.
  *
  * MODE 16 and up is a random run of fills, uploads, copies and rectangles all
- * over video memory (the bits of MODE & 15 below pick which), the same for
+ * over video memory (the bits of MODE below pick which), the same for
  * the software and the hardware renderer, whose results must agree.
  *
  * SPDX-FileCopyrightText: 2026 Press5elect
@@ -26,6 +26,7 @@ __attribute__((section(".params"))) const volatile u32 param_mode = 0;
 #define STRESS_WRAP 4u /* transfers over the edges of video memory */
 #define STRESS_NEAR 8u /* copies onto or beside themselves */
 #define STRESS_PALETTE 32u /* with DRAW: 4- and 8-bit textures, their palettes written over */
+#define STRESS_EDGE 64u /* with DRAW: texture pages that go on at the left edge, which is written over */
 
 static u32 rng_state;
 
@@ -262,6 +263,11 @@ static void stress(u32 what)
 		int w = 1 + (int)(rng() % 200u), h = 1 + (int)(rng() % 60u);
 		int x = (int)(rng() % (wrap ? 1024u : (u32)(1024 - w)));
 		int y = (int)(rng() % (wrap ? 512u : (u32)(512 - h)));
+		if ((what & STRESS_EDGE) && op <= 5 && (rng() & 1u))
+		{
+			w = 1 + (int)(rng() % 60u);
+			x = (int)(rng() % 180u);
+		}
 		if (what & STRESS_MASK)
 			GP0(0xE6000000u | (rng() & 3u));
 		if (op == 0)
@@ -319,9 +325,18 @@ static void stress(u32 what)
 		}
 		else
 		{
-			const int page = (int)(rng() & 31u), px = (page & 15) * 64, py = (page >> 4) * 256;
+			/* At the edge the page is kept for some draws: a new one is looked at anew. */
+			const int page = (what & STRESS_EDGE) ? 13 + ((n >> 5) % 3) + ((n >> 7) & 1) * 16 : (int)(rng() & 31u);
+			const int px = (page & 15) * 64, py = (page >> 4) * 256;
+			if (what & STRESS_EDGE)
+			{
+				if (x < px + 256 - 1024 || x + w > px)
+					continue;
+				if (py < y + h && y < py + 256)
+					y = py ? y & 127 : 256 + (y & 127);
+			}
 			/* Not from where it draws: that shows the console's texture cache. */
-			if ((px < x + w && x < px + 256) || px + 256 > 1024 || x + w > 1024 || (py < y + h && y < py + 256) || y + h > 512)
+			else if ((px < x + w && x < px + 256) || px + 256 > 1024 || x + w > 1024 || (py < y + h && y < py + 256) || y + h > 512)
 				continue;
 			if ((what & STRESS_PALETTE) && (rng() & 7u) == 0)
 				GP0(0x01000000u);
@@ -373,7 +388,7 @@ void test_main(void)
 		clut_cache();
 	else
 	{
-		stress(param_mode & 47u);
+		stress(param_mode & 111u);
 		/* Drawn to the end: console.py looks for these two. */
 		GP0(0xE6000000u);
 		put(1023, 511, 0x2ABCu);
