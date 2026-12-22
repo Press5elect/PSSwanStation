@@ -227,7 +227,7 @@ bool sound(const std::vector<uint8_t>& ttf, int offset)
 	const uint32_t tables = u16((size_t)offset + 4);
 	if (tables == 0 || (size_t)offset + 12 + (size_t)tables * 16 > size)
 		return false;
-	size_t loca = 0, locaSize = 0, glyfSize = 0, head = 0, maxp = 0, hhea = 0, hmtxSize = 0;
+	size_t loca = 0, locaSize = 0, glyfSize = 0, head = 0, maxp = 0, hhea = 0, hmtxSize = 0, cmap = 0;
 	for (uint32_t i = 0; i < tables; i++)
 	{
 		const size_t entry = (size_t)offset + 12 + (size_t)i * 16;
@@ -239,6 +239,8 @@ bool sound(const std::vector<uint8_t>& ttf, int offset)
 			loca = at, locaSize = bytes;
 		else if (is("glyf"))
 			glyfSize = bytes;
+		else if (is("cmap") && bytes >= 4)
+			cmap = at;
 		else if (is("head") && bytes >= 54)
 			head = at;
 		else if (is("maxp") && bytes >= 6)
@@ -248,7 +250,30 @@ bool sound(const std::vector<uint8_t>& ttf, int offset)
 		else if (is("hmtx"))
 			hmtxSize = bytes;
 	}
-	if (head == 0 || maxp == 0 || hhea == 0)
+	if (head == 0 || maxp == 0 || hhea == 0 || cmap == 0)
+		return false;
+	// The table of characters stb_truetype takes: the last one for Unicode.
+	size_t map = 0;
+	for (uint32_t i = 0; i < u16(cmap + 2); i++)
+	{
+		const size_t entry = cmap + 4 + (size_t)i * 8;
+		if (entry + 8 > size)
+			return false;
+		const uint32_t platform = u16(entry), encoding = u16(entry + 2);
+		if (platform == 0 || (platform == 3 && (encoding == 1 || encoding == 10)))
+			map = cmap + u32(entry + 4);
+	}
+	if (map == 0 || map + 16 > size)
+		return false;
+	// The formats it reads; the others end the program. The short ones reach at
+	// most 400 KiB on, which the zeros after the file cover.
+	const uint32_t format = u16(map);
+	if (format == 12 || format == 13)
+	{
+		if (u32(map + 12) > (size - map - 16) / 12)
+			return false;
+	}
+	else if (format != 0 && format != 4 && format != 6)
 		return false;
 	const uint32_t glyphs = u16(maxp + 4), metrics = u16(hhea + 34);
 	if (metrics == 0 || metrics > glyphs || hmtxSize < (size_t)metrics * 4 + (size_t)(glyphs - metrics) * 2)
@@ -267,6 +292,36 @@ bool sound(const std::vector<uint8_t>& ttf, int offset)
 		before = at;
 	}
 	return true;
+}
+
+// Whether a letter made of other letters comes to an end: one that names
+// itself does not. `left` bounds the parts in all.
+bool ends(const stbtt_fontinfo& font, int glyph, int depth, int& left)
+{
+	if (glyph < 0 || glyph >= font.numGlyphs || font.glyf == 0)
+		return true;	// stb_truetype draws nothing for it
+	const uint8_t *data = font.data;
+	const auto u16 = [&](size_t at) -> uint32_t { return (uint32_t)data[at] << 8 | data[at + 1]; };
+	const auto place = [&](int n) -> size_t {
+		return font.indexToLocFormat != 0 ? (size_t)(u16((size_t)font.loca + (size_t)n * 4) << 16
+				| u16((size_t)font.loca + (size_t)n * 4 + 2)) : (size_t)u16((size_t)font.loca + (size_t)n * 2) * 2;
+	};
+	const size_t start = place(glyph), stop = place(glyph + 1);
+	if (start == stop || (int16_t)u16((size_t)font.glyf + start) >= 0)
+		return true;
+	if (depth == 0)
+		return false;
+	for (size_t at = start + 10;;)
+	{
+		if (at + 4 > stop || --left < 0)
+			return false;
+		const uint32_t flags = u16((size_t)font.glyf + at);
+		if (!ends(font, (int)u16((size_t)font.glyf + at + 2), depth - 1, left))
+			return false;
+		at += 4 + ((flags & 1) != 0 ? 4 : 2) + ((flags & 8) != 0 ? 2 : (flags & 64) != 0 ? 4 : (flags & 128) != 0 ? 8 : 0);
+		if ((flags & 32) == 0)
+			return true;
+	}
 }
 
 } // namespace
@@ -293,7 +348,16 @@ bool bake(const std::vector<uint8_t>& file, std::string& out, std::string& why)
 	std::vector<Baked> glyphs;
 	for (const int cp : codepoints())
 	{
-		if (cp != ' ' && stbtt_FindGlyphIndex(&font, cp) == 0)
+		const int index = stbtt_FindGlyphIndex(&font, cp);
+		int parts = 256;
+		if (index < 0 || index >= font.numGlyphs || !ends(font, index, 8, parts))
+		{
+			for (Baked& g : glyphs)
+				release(g);
+			why = "a letter of the font is damaged";
+			return false;
+		}
+		if (cp != ' ' && index == 0)
 			continue;
 		Baked g;
 		g.codepoint = cp;

@@ -931,7 +931,10 @@ void addGameHacking(const std::string& serial, std::vector<Cheat>& codes)
 
 void loadFor(const std::string& gameSerial, const std::string& firstDisc)
 {
-	unload();
+	// In a netplay session the settings held are the session's, not a cheat's.
+	entries.clear();
+	if (!(host::running() && netplay::active()))
+		options::clearOverrides();
 	loadedSerial = gameSerial;
 	if (loadedSerial.empty())
 		return;
@@ -1119,15 +1122,27 @@ void setValue(size_t index, uint32_t value)
 		apply();
 }
 
-void runOnce(size_t index)
+bool runOnce(size_t index, std::string& why)
 {
 	if (index >= entries.size() || !entries[index].supported || !host::running())
-		return;
+		return false;
+	// The two that allow no cheat, as in apply().
+	if (netplay::active() || host::restricted())
+	{
+		why = netplay::active() ? "Cheats do not run in netplay: the two consoles would part."
+				: "RetroAchievements' hardcore mode allows no cheats.";
+		return false;
+	}
 	CheatCode code;
 	code.description = entries[index].name;
 	code.enabled = true;
-	if (CheatList::ParseLibretroCheat(&code, instantiate(entries[index]).c_str()))
-		code.Apply();
+	if (!CheatList::ParseLibretroCheat(&code, instantiate(entries[index]).c_str()))
+	{
+		why = "The code could not be read.";
+		return false;
+	}
+	code.Apply();
+	return true;
 }
 
 std::string summary()
@@ -1196,14 +1211,15 @@ std::string codeLines(const Cheat& cheat)
 	return out;
 }
 
-bool addOwn(const std::string& rawName, const std::string& lines, std::string& why)
+bool addOwn(const std::string& rawName, const std::string& lines, std::string& why, bool edited)
 {
 	if (loadedSerial.empty())
 	{
 		why = "The game's serial number is not known, and a game's own codes are kept under it.";
 		return false;
 	}
-	const std::string name = sectionName(rawName);
+	// One of the file's own entries keeps its name, the group in it too.
+	const std::string name = edited ? rawName : sectionName(rawName);
 	if (name.empty())
 	{
 		why = "The code needs a name.";
@@ -1288,7 +1304,7 @@ bool addOwn(const std::string& rawName, const std::string& lines, std::string& w
 	const std::string serialNow = loadedSerial;
 	loadFor(serialNow);
 	for (size_t i = 0; i < entries.size(); i++)
-		if (entries[i].own && entries[i].group.empty() && entries[i].name == name)
+		if (entries[i].own && (entries[i].group.empty() ? entries[i].name : entries[i].group + "\\" + entries[i].name) == name)
 			setEnabled(i, true);
 	return true;
 }

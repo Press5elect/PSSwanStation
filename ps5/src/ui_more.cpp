@@ -3042,6 +3042,10 @@ void startNotices()
 				+ ", and this start cannot use them: " + outsideProblem() + ". Until that is put right, PSSwanStation "
 				"uses the files in its own folder (" + shownApp() + "), which are as they were when the files moved. "
 				"A game started now saves there, not where your files are kept.");
+	else if (filesAt == 0 && !outsideProblem().empty() && !startedSafely())
+		message("Your files are not here yet", "Your files were kept outside PSSwanStation's folder until now, and this start "
+				"could not copy them back: " + outsideProblem() + ". Nothing of them is lost; the next start tries again. "
+				"A game started now does not have the saves made there.");
 	// Sleep-safe saving: the console closed the title while a game ran.
 	host::LaunchedGame interrupted;
 	if (host::interruptedGame(interrupted))

@@ -127,7 +127,7 @@ void earlyInit()
 	}
 	else if (filesAt == 3)
 		outsideUsed = true;
-	else if (filesAt == 0 && !safeStart && getenv("SWANSTATION_ELEVATED") != nullptr)
+	else if (filesAt == 0 && !safeStart && (getenv("SWANSTATION_ELEVATED") != nullptr || storage::keptElsewhere(appDir)))
 		storage::migrate(appDir, appDir, appDir);
 	else if (filesAt == 1)
 	{

@@ -3369,6 +3369,7 @@ void cheatItems(std::vector<Item>& items, bool running)
 			else
 				item.value = cheat.enabled ? "On" : "Off";
 			item.ticked = cheat.enabled && !cheat.manual;
+			item.info = cheat.description;
 			if (!cheat.enabled && (int)i == cheats::automaticWidescreen())
 			{
 				item.value = "On, by itself";
@@ -3377,7 +3378,6 @@ void cheatItems(std::vector<Item>& items, bool running)
 						"set wide (Settings, Graphics: \"Use Widescreen Patches\"). Switching it on here keeps it on "
 						"whatever the picture is.");
 			}
-			item.info = cheat.description;
 			if (!cheat.author.empty())
 				item.info += (item.info.empty() ? "" : "\n\n") + std::string("By ") + cheat.author;
 			if (!cheat.settings.empty())
@@ -3392,8 +3392,11 @@ void cheatItems(std::vector<Item>& items, bool running)
 			item.confirmHint = cheat.manual ? "Apply once" : cheat.enabled ? "Switch off" : "Switch on";
 			if (cheat.manual)
 				item.activate = [i] {
-					cheats::runOnce(i);
-					host::addMessage("Applied: " + cheats::list()[i].name);
+					std::string why;
+					if (cheats::runOnce(i, why))
+						host::addMessage("Applied: " + cheats::list()[i].name);
+					else if (!why.empty())
+						host::addMessage(why);
 				};
 			else
 				item.activate = [i] { cheats::setEnabled(i, !cheats::list()[i].enabled); };
@@ -3430,7 +3433,7 @@ void cheatItems(std::vector<Item>& items, bool running)
 							return;
 						}
 						std::string why;
-						if (!cheats::addOwn(name, codes, why))
+						if (!cheats::addOwn(name, codes, why, true))
 							message("The code was not changed", why);
 					});
 				};

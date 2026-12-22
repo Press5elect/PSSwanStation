@@ -38,6 +38,9 @@ CMakeLists.txt.user
 # python bytecode
 __pycache__
 
+# what a release must not tell (ps5/tools/release.py)
+/.release-private
+
 # other repos
 /dep/mac
 /android

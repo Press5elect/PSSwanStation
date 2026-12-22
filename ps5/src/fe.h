@@ -278,6 +278,9 @@ void makeFolders(const std::string& root);
 // what is there and not in `to` is copied; before files-last.txt was kept, that
 // place is `legacy`. How many files were copied.
 int migrate(const std::string& appDir, const std::string& legacy, const std::string& to);
+// Whether the last start that used its place kept the files outside the title's
+// folder: back in the title's folder, one start leaves the sandbox to copy them.
+bool keptElsewhere(const std::string& appDir);
 // "A folder of my choice" (Data Location, as OGBox's Data folder): the folder
 // named in the title folder's files-folder.txt, with a trailing '/', or "".
 // A file of its own, so that a build before it, reading frontend.cfg, finds
@@ -1192,13 +1195,14 @@ std::vector<Cheat>& list();
 void setEnabled(size_t index, bool enabled);
 // The value a cheat with choices uses (saved, applied when it is on).
 void setValue(size_t index, uint32_t value);
-// Runs a manual cheat once.
-void runOnce(size_t index);
+// Runs a manual cheat once. False, and `why`, when it may not.
+bool runOnce(size_t index, std::string& why);
 // GameShark codes typed in: `lines` is "80012345 0063" lines (any spacing,
 // one code a line or '+' between them). Checked, written to the game's own
 // <root>cheats/<serial>.cht, listed and switched on. False, and `why`, when
-// the codes are not GameShark codes or the file cannot be written.
-bool addOwn(const std::string& name, const std::string& lines, std::string& why);
+// the codes are not GameShark codes or the file cannot be written. `edited`:
+// `name` is an entry's of that file ("Group\Name"), which is replaced.
+bool addOwn(const std::string& name, const std::string& lines, std::string& why, bool edited = false);
 // Takes one of the user's own entries out of that file again.
 bool removeOwn(size_t index);
 // An entry's code as typed lines, "80012345 0063" each, '\n' between them.

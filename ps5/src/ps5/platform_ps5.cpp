@@ -252,7 +252,9 @@ std::string usbDataFolder()
 		for (int i = 0; i < 8; i++)
 		{
 			const std::string mount = "/mnt/usb" + std::to_string(i);
-			if (pass == 0 ? writableDir(mount + "/" + storage::UsbFolder) : writableDir(mount))
+			const std::string kept = mount + "/" + storage::UsbFolder;
+			// (writableDir() makes the folder it asks about: only one that is there is asked for first.)
+			if (pass == 0 ? dirExists(kept) && writableDir(kept) : writableDir(mount))
 			{
 				const std::string folder = mount + "/" + storage::UsbFolder;
 				makeDir(folder);
@@ -363,8 +365,11 @@ void earlyInit()
 	const bool foldersOut = folders::outsideSandbox();
 	if (foldersOut)
 		diag::mark("sandbox: folders.cfg names a folder outside the title's folder");
+	const bool comesBack = filesAt == 0 && storage::keptElsewhere(appDir);
+	if (comesBack)
+		diag::mark("sandbox: the files were kept outside the title's folder until now");
 	const bool wantOut = (options::frontend().usb || options::frontend().discDrive || options::frontend().usbPads != 0
-			|| options::frontend().sinden != 0 || filesAt != 0 || foldersOut) && !safeStart;
+			|| options::frontend().sinden != 0 || filesAt != 0 || comesBack || foldersOut) && !safeStart;
 	if (wantOut)
 	{
 		// Before any other thread exists, as the helper's protocol asks: the
@@ -500,6 +505,8 @@ void earlyInit()
 	// left the sandbox and can see it.
 	else if (elevated)
 		migrated = storage::migrate(appDir, appDir, appDir);
+	else if (comesBack)
+		outsideWhy = sandboxWhy;
 	// The boot log is in the title's folder, wherever the files are kept:
 	// where the manual says it is, the same place in every set-up. Or on a
 	// USB drive (Settings, System, Logging), off the console's storage.
@@ -524,7 +531,7 @@ void earlyInit()
 		diag::mark("storage: first start with the files in this place: %d copied", migrated);
 	if (!outsideWhy.empty())
 		diag::mark("storage: the files are kept in %s, which this start cannot use: %s",
-				filesAt == 4 ? "a folder of the user's choice" : filesAt == 2 ? "a USB drive" : storage::OutsideDir,
+				filesAt == 0 ? "the place used until now" : filesAt == 4 ? "a folder of the user's choice" : filesAt == 2 ? "a USB drive" : storage::OutsideDir,
 				outsideWhy.c_str());
 	storage::makeFolders(rootDir);
 	if (rootDir != appDir)

@@ -629,6 +629,14 @@ void handle(int fd)
 	{
 		const std::string game = body();
 		later([game] {
+			// Not while one is being read, or an update is put in: those pages
+			// have a thread that only they end.
+			for (const ui::Frame& frame : ui::stack)
+				if (frame.page == ui::Page::Loading || frame.page == ui::Page::Launch || frame.page == ui::Page::Update)
+				{
+					host::addMessage("Another game is starting: the web panel's was not started.");
+					return;
+				}
 			for (int source = 0; source < library::SourceCount; source++)
 				for (const library::Game& entry : library::games(source))
 					if (entry.path == game)
@@ -809,8 +817,15 @@ void stop()
 void apply()
 {
 	const bool wanted = options::frontend().web;
-	if (wanted && !serving)
+	// A port that is taken is tried for again every ten seconds.
+	static double triedAt = -60.0;
+	if (!wanted)
+		triedAt = -60.0;
+	if (wanted && !serving && now() - triedAt >= 10.0)
+	{
+		triedAt = now();
 		start();
+	}
 	else if (!wanted && serving)
 		stop();
 }

@@ -99,9 +99,14 @@ mv "$work/ext1/one" "$work/ext1/away"; run
 echo "$work/ext1/two" > "$work/app/files-folder.txt"; mv "$work/ext1/away" "$work/ext1/one"
 echo more > "$work/ext1/one/bios/more.bin"; run
 check "a start that could not use its place changes none of it" "$(has "$work/ext1/two/bios/more.bin" more)"
+touch -d "2024-03-05 06:07:08" "$work/ext1/two/bios/more.bin"
 rm "$work/app/files-folder.txt"
-SWANSTATION_ELEVATED=1 run
+run
 check "the title's folder again: the same" "$(has "$work/app/bios/more.bin" more)"
+check "with the file's own time" "$( [[ $(stat -c %Y "$work/app/bios/more.bin") == $(stat -c %Y "$work/ext1/two/bios/more.bin") ]] && echo 1 || echo 0)"
+echo home > "$work/app/bios/home.bin"
+echo "$work/ext1/two" > "$work/app/files-folder.txt"; run
+check "and what the title's folder got since goes along again" "$(has "$work/ext1/two/bios/home.bin" home)"
 
 echo "4 folders refused"
 fresh

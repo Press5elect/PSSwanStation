@@ -330,6 +330,9 @@ std::vector<Game> build(std::vector<Found> found, int source)
 		{
 			// The playlist the emulator starts: the discs by their full
 			// paths. Its name is the game's, which names the memory card.
+			// (Each kind of source is scanned on a thread of its own.)
+			static std::mutex playlistMutex;
+			std::lock_guard<std::mutex> lock(playlistMutex);
 			makeDir(rootDir + "data/cache/playlists");
 			game.path = rootDir + "data/cache/playlists/" + safeName(base) + ".m3u";
 			std::string text;
@@ -340,7 +343,8 @@ std::vector<Game> build(std::vector<Found> found, int source)
 			// The same game in another folder has the playlist of that name:
 			// this one's is in a folder of its own, for each to start its own discs.
 			const std::string first = existing.substr(0, existing.find('\n'));
-			if (existing != text && !first.empty() && folderOf(first) != folderOf(discs[0].file.path) && fileExists(first))
+			if (existing != text && !first.empty() && folderOf(first) != folderOf(discs[0].file.path) 
+					&& (smb::isNetworkPath(first) || fileExists(first)))
 			{
 				uint32_t sum = 2166136261u;
 				for (unsigned char c : folderOf(discs[0].file.path))

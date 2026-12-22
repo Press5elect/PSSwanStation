@@ -597,8 +597,8 @@ void list()
 			else
 				*gone = name;
 		}
-	while (!places.empty() && !isThere(places.back()))
-		places.pop_back();
+	// A place taken away is kept here too, the last one as well: the next preset
+	// brought in must not be what a game that used it draws with.
 	std::string text;
 	for (const std::string& place : places)
 		text += place + "\n";
@@ -607,6 +607,8 @@ void list()
 	for (std::string& place : places)
 		if (!isThere(place))
 			place.clear();
+	while (!places.empty() && places.back().empty())
+		places.pop_back();
 	names = places;
 	listed = true;
 	changes++;

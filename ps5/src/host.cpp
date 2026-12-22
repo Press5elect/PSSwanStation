@@ -117,8 +117,16 @@ GameInfo current;
 // that have none of their own.
 std::string firstDiscSerial;
 std::string errorText;
+std::mutex errorMutex;	// the disc's read-ahead and the achievements' hash log their errors too
 // The last start was refused for a missing .sbi; the next one may go ahead without it.
-bool sbiMissing = false;
+std::atomic<bool> sbiMissing{false};
+
+void setError(const std::string& text)
+{
+	std::lock_guard<std::mutex> lock(errorMutex);
+	errorText = text;
+}
+
 bool allowNoSbiOnce = false;
 // When adaptive resolution last stepped: the emulator's notice of the change is not shown then.
 double adaptiveStepAt = -100;
@@ -759,6 +767,7 @@ void logCallback(retro_log_level level, const char *format, ...)
 		sbiMissing = true;
 	if (level == RETRO_LOG_ERROR)
 	{
+		std::lock_guard<std::mutex> lock(errorMutex);
 		while (!errorText.empty() && errorText.back() == '\n')
 			errorText.pop_back();
 		errorText = text;
@@ -848,7 +857,7 @@ bool environment(unsigned command, void *data)
 		if (message != nullptr && message->msg != nullptr)
 		{
 			if (strncmp(message->msg, "ERROR: ", 7) == 0)
-				errorText = message->msg + 7;
+				setError(message->msg + 7);
 			// Adaptive resolution's own step is not announced on the screen.
 			if (now() - adaptiveStepAt < 5.0 && strncmp(message->msg, "Resolution changed", 18) == 0)
 				return true;
@@ -1597,6 +1606,7 @@ const GameInfo& game()
 
 std::string lastError()
 {
+	std::lock_guard<std::mutex> lock(errorMutex);
 	return errorText;
 }
 
@@ -1661,7 +1671,7 @@ bool start(const std::string& path, int stateSlot, int disc, const std::string& 
 	if (!coreReady)
 		return false;
 	stop();
-	errorText.clear();
+	setError("");
 	sbiMissing = false;
 	diag::mark("game: starting %s", path.empty() ? "(the BIOS)" : path.c_str());
 	const double startBegan = now();
@@ -1702,17 +1712,17 @@ bool start(const std::string& path, int stateSlot, int disc, const std::string& 
 			hwRender.context_destroy();
 		retro_unload_game();
 		loaded = false;
-		if (errorText.empty())
-			errorText = "The disc image could not be opened.";
+		if (lastError().empty())
+			setError("The disc image could not be opened.");
 	}
 	if (!loaded)
 	{
-		diag::mark("game: the emulator refused it: %s", errorText.c_str());
-		if (errorText.empty())
-			errorText = "The emulator could not start this game.";
-		const std::string why = errorText;
+		std::string why = lastError();
+		diag::mark("game: the emulator refused it: %s", why.c_str());
+		if (why.empty())
+			why = "The emulator could not start this game.";
 		reinitCore();
-		errorText = why;
+		setError(why);
 		hwRenderSet = false;
 		options::loadGame("");
 		smb::releaseImages();

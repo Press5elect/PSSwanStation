@@ -35,6 +35,7 @@
 #include <dirent.h>
 #include <mutex>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 namespace fe::storage
@@ -59,6 +60,8 @@ bool copyFile(const std::string& from, const std::string& to)
 		fclose(in);
 		return false;
 	}
+	struct stat st = {};
+	const bool dated = fstat(fileno(in), &st) == 0;
 	static char block[1 << 20];
 	bool ok = true;
 	size_t got;
@@ -77,6 +80,14 @@ bool copyFile(const std::string& from, const std::string& to)
 		return false;
 	}
 	chmod(to.c_str(), 0666);
+	// The file's own time: the newest state is the quick slot, and a card kept
+	// with a cloud or a share is compared by it.
+	if (dated)
+	{
+		struct timeval times[2] = {};
+		times[0].tv_sec = times[1].tv_sec = st.st_mtime;
+		utimes(to.c_str(), times);
+	}
 	return true;
 }
 
@@ -167,6 +178,15 @@ void makeFolders(const std::string& root)
 			"data/game-options", "data/cheats", "data/cache", "textures", "music", "borders", "layouts", "memcards",
 			"memcards/import", "memcards/export", "mods", "themes", "media" })
 		makeDir(root + sub);
+}
+
+bool keptElsewhere(const std::string& appDir)
+{
+	std::vector<uint8_t> bytes;
+	if (!readFile(appDir + "files-last.txt", bytes))
+		return false;
+	const std::string last = trim(std::string(bytes.begin(), bytes.end()));
+	return !last.empty() && last != TitleFolder;
 }
 
 int migrate(const std::string& appDir, const std::string& legacy, const std::string& to)
