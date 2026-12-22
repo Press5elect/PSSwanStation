@@ -29,7 +29,82 @@ Build 33
     example), the library listed every game twice and the BIOS files as
     games. Each game is listed once, and what is in the data folder's bios
     and other folders is no longer taken for a game (issue 10).
+  Fixed after reading the whole code for faults. None of these was reported;
+  they were checked on the PC, not yet on a console.
+  Your files
+  - A save state loaded while the game was saving put half of the new save
+    into the memory card's file. The file now keeps the whole save it had.
+    A save that takes longer than five seconds is written when it is done.
+  - A drive with your memory card plugged in after the game had started:
+    the card on it was replaced by an empty one. It is left as it is now,
+    and what is saved goes to a file beside it, which the screen says.
+  - Data Location: going from one place to another brings what the last
+    place holds and the new one does not, as the setting has always said.
+    Before, only the first change did. Nothing is ever written over.
+  - The network share's or cloud's folder emptied from outside: every
+    memory card here was moved away too. They are kept and sent again. Two
+    consoles that finish at the same moment no longer lose an entry of the
+    list they share.
+  - An update never leaves the title's folder without its program, not even
+    for a moment.
+  - "The interface's settings back to the usual" could forget where the
+    files are if the console was switched off at that moment.
+  - A game of several discs that is in two places (inside and on a drive)
+    started the discs of the wrong one.
+  - Undo after a speedrun's last split gives back the best times too.
+  Picture
+  - Internal resolution or MSAA too large for the console's memory: the
+    game goes on at 1x and says so, where the picture was lost for good.
+  - PGXP's depth buffer: a very long run without a clear could lose some of
+    the drawing, and switching it while playing left old depths behind.
+  - Downsampling in PAL games of more than 512 lines, reading back an odd
+    number of columns, and texture packs' uploads with MSAA on.
+  - The software renderer's picture could be torn apart for a moment when a
+    game changes its number of colours.
+  - Several shader presets from USB: removing or adding one no longer
+    changes which one a game uses.
+  Games
+  - Cheats with several conditions (codes that begin with F6): what follows
+    a condition that is not met ran, or did not, wrongly.
+  - A sector that cannot be read is told to the game as the console does,
+    and tried twice. The game was given the sector before it.
+  - The timers: setting one ends the interrupt it had asked for, and the
+    third stops only where the console's does.
+  - A saved state brings back the controller's analog mode it was made in.
+  - A line of two points in one colour no longer waits for a word too many.
+  - MDS images whose tracks were refused, and damaged PBP, ECM and CHD
+    files and discs, which could end the title.
+  - The geometry engine's waiting time counts the reads of memory that come
+    between; games waited a little too long for it.
+  - Rare code that the recompiler took another way than the console: a
+    system call or a write to its own code right after a jump, a return
+    address lost after a load, jumps that chase each other without end.
+    The title could also end when the memory for compiled code was full.
+  - Cheats that write 4 bytes at an address between two words wrote the
+    wrong value.
+  Interface
+  - Circle in an opened choice of Quick Settings closed the whole menu.
+  - A read of a USB disc that failed once could leave the game waiting.
+  - Typed text: paths longer than 64 letters, letters with an accent taken
+    away whole, and numbers that begin with 0.
+  - A cheat made in Memory Search goes into the cheats folder you chose.
+  - "Stay in the sandbox" (safe start) also lets go of folders outside.
+  - Menu music goes on when a file in the folder cannot be played. Videos
+    of ES-DE themes on a share that does not answer no longer hold the
+    screen, and a damaged font or theme no longer ends the title.
+  Network
+  - A server that hangs up in the middle no longer ends the title. After
+    rest mode, NFS and FTP connect again at once.
+  - The covers and updates work when the network comes up after the title.
+  - Large save states have the time they need on a slow line to the cloud.
+  - The web panel does not give out kept copies of files with passwords,
+    and the boot log does not repeat a line of network.cfg it cannot read.
   Changed
+  - The recompiler reads and writes the game's main memory by itself, where
+    it called a function each time: about 20 percent less work for the
+    processor in the scenes measured (on the PC, software renderer), with
+    the same result to the byte. It leaves more for overclocking, run-ahead
+    and fast forward.
   - Settings, Library, Sources, Data Folder opens the folder browser. It was
     only text before; it chooses the same folder as Data Location's "A
     folder of my choice" (issue 10). Both now say that games are not copied.
@@ -47,6 +122,9 @@ Build 33
     folder's sign-in now takes its random numbers from the console's own
     source. On the PC, SMB with and without encryption and NFS read and
     write correctly against real servers. Not yet tried on a console.
+  - Only what the PS5 needs is left in the source: SwanStation's OpenGL and
+    Direct3D renderers, its ARM recompilers and its other platforms are
+    gone (110,000 lines). What the title does is the same.
   Note
   - Save states of earlier builds load. Those made with this build do not
     load in earlier ones.

@@ -869,8 +869,8 @@ media, network.cfg and settings live in
                           folder there; named in files-folder.txt in the
                           title's folder
 
-From the next start, what the title's folder holds is copied over once (and
-left where it is). The
+At the next start, what the place used until then holds and the new one does
+not is copied over once (and left where it is; nothing is written over). The
 console hides that folder from a title, so PSSwanStation has to leave its
 sandbox each time it starts: that needs the ELF
 loader on port 9021, as USB drives do. Without it, it says so and uses the

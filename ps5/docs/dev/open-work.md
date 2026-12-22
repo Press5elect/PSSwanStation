@@ -15,6 +15,20 @@ builds before: with frame generation on, 330 to 360 ms in "interface" each time 
 changes size ("frame generation (optical flow): pictures of ..."), with an underrun of the sound. The
 same at 1920x1344 and 5760x4032, so not the memory: the ten shaders were compiled again for each size.
 
+From build 33, checked on the PC only:
+
+- The faults found by reading the whole code (CHANGELOG, "Fixed after reading the whole code"). To see on
+  the console first: Data Location from one place to another, a cloud or share after a second device used
+  it, a USB drive with a memory card plugged in late, a disc in the USB drive, ES-DE videos from a share,
+  rest mode with NFS or FTP games.
+- Main memory read and written in the recompiled code (`EmitLoadGuestMemoryInline`,
+  `EmitStoreGuestMemoryInline`): the console has no fastmem (16 KiB pages), so each access called a function,
+  about 50000 a frame in the game measured. 4000 frames from a state and from the start: 2.55 s before,
+  2.0 after, the same memory, sound and pictures by their hashes. `ps5/tests/core-units` (cpu), regfuzz and
+  160000 random programs against the cached interpreter show no difference. -O3 and ThinLTO for the core gave
+  nothing beyond the noise and were left out. To see on the console: the "emulator" time in the statistics.
+- The other platforms' and renderers' code is gone: the shaders as compiled are byte-identical.
+
 From build 32, checked on the PC only but for what is said above:
 
 - Frame generation's shaders kept in a pipeline cache of the title's (CHANGELOG): `ps5/tests/fg-resize/run.sh`
@@ -55,8 +69,7 @@ From build 32, checked on the PC only but for what is said above:
   `ps5/tests/display/run.sh`, both renderers, 1x and 4x: 5 of 12 checks wrong before (8504 of the
   screen's pixels off by up to 78 levels), none now. The start of one real game, 6000 frames, has three
   blank stretches of 43, 171 and 294 frames and no blank frame on its own. To see on the console:
-  black instead of a standing picture between scenes, and no flashes. Known: the OpenGL and Direct3D
-  renderers, not in the title, keep the last picture and the old smoothing. An interlaced game with
+  black instead of a standing picture between scenes, and no flashes. An interlaced game with
   Disable Interlacing off is woven only; blending its fields, or only where they move, is not done.
 - Hardware ports at odd sizes (CHANGELOG): `ps5/tests/bus/run.sh`, a program that writes and reads
   them, with the interpreter and the recompiler, against psx-spx: 11 of 16 checks wrong before in
@@ -93,14 +106,13 @@ From build 32, checked on the PC only but for what is said above:
   behaviour, no console picture of one wider than 16 pixels was at hand. Rectangles textured from
   where they draw are left out (the console's texture cache is not emulated). With MSAA colours
   still drift by a step at each copy (as before), with the PGXP depth buffer the mask test is not
-  made (as before). The OpenGL and
-  Direct3D renderers, not in the title, still copy overlapping rectangles in one go.
+  made (as before).
 - The palette cache (CHANGELOG): the same test, mode 3 (ps1-tests' clut-cache, the console's picture)
   and random runs 50, 51 and 55. By the console, a palette read for 8-bit textures serves 4-bit
   ones too (Mednafen reads it again). GP1(01h) clears it by psx-spx (Mednafen does not; no console
   picture). Known: the cache is not in save states, a loaded state reads the palette anew (so do
   rewind and netplay's); texture packs look a picture up by the palette in video memory, not the
-  cached one; the OpenGL and Direct3D renderers have no such cache.
+  cached one.
 - Texture pages and palettes over video memory's right edge (CHANGELOG): random runs 82, 83 and 114 of
   the same test, 1537 pixels wrong in 82 before.
 - Polygons' colours and texture coordinates (CHANGELOG; `batch_interpolation.glslinc`,
@@ -108,8 +120,7 @@ From build 32, checked on the PC only but for what is said above:
   133 and 81 wrong colours (3927 and 4018 before), a step of 1 in 31 each: the console's colour
   steps are cut off too, which would take 8 bytes more in every vertex. Random run 146 is textured
   polygons, 0 at 1x. Above 1x both differ by design (more pixels are drawn than the console has);
-  there the mean colour error went from -0.02 to under 0.001. The OpenGL and Direct3D renderers
-  still cut off.
+  there the mean colour error went from -0.02 to under 0.001.
 - Texture filters at 1x (CHANGELOG): texture-flip (mode 1) with Bilinear and xBR has no wrong pixel in
   the unflipped parts (65415 and 48895 of 65536 before); one column is off with Bilinear and a
   sprite flipped left to right down to texel 0. JINC2 softens at any scale. Above 1x: byte for byte
