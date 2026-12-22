@@ -54,8 +54,10 @@ constexpr HostReg HostReg_Invalid = static_cast<HostReg>(HostReg_Count);
 constexpr RegSize HostPointerSize = RegSize_64;
 
 // A reasonable "maximum" number of bytes per instruction.
-constexpr uint32_t MAX_NEAR_HOST_BYTES_PER_INSTRUCTION = 64;
-constexpr uint32_t MAX_FAR_HOST_BYTES_PER_INSTRUCTION = 128;
+constexpr uint32_t MAX_NEAR_HOST_BYTES_PER_INSTRUCTION = 128;
+constexpr uint32_t MAX_FAR_HOST_BYTES_PER_INSTRUCTION = 256;
+/// What a block needs besides its instructions (entry, exits, links): short blocks are mostly this.
+constexpr uint32_t MAX_HOST_BYTES_PER_BLOCK = 4096;
 
 // Alignment of code stoarge.
 constexpr uint32_t CODE_STORAGE_ALIGNMENT = 4096;

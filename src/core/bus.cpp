@@ -68,7 +68,7 @@ union MEMCTRL
   };
 };
 
-std::bitset<RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits{};
+std::array<bool, RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits{};
 static uint32_t m_ram_code_page_count = 0;
 uint8_t* g_ram = nullptr; // 2MB RAM
 uint32_t g_ram_size = 0;
@@ -505,7 +505,7 @@ void SetCodePageFastmemProtection(uint32_t page_index, bool writable)
 
 void ClearRAMCodePageFlags()
 {
-  m_ram_code_bits.reset();
+  m_ram_code_bits.fill(false);
 
 #ifdef WITH_MMAP_FASTMEM
   if (m_fastmem_mode == CPUFastmemMode::MMap)
@@ -1028,8 +1028,12 @@ ALWAYS_INLINE_RELEASE bool DoInstructionRead(PhysicalMemoryAddress address, void
 
     return true;
   }
-  if (raise_exceptions)
-    CPU::RaiseException(address, Cop0Registers::CAUSE::MakeValueForException(Exception::IBE, false, false, 0));
+  if constexpr (raise_exceptions)
+  {
+    // The handler's first instruction is where data points to by now.
+    CPU::RaiseException(Cop0Registers::CAUSE::MakeValueForException(Exception::IBE, false, false, 0), g_state.regs.npc);
+    return false;
+  }
 
   std::memset(data, 0, sizeof(uint32_t) * word_count);
   return false;
@@ -1626,7 +1630,7 @@ bool SafeWriteMemoryWord(VirtualMemoryAddress addr, uint32_t value)
   if ((addr & 3) == 0)
     return DoSafeMemoryAccess<MemoryAccessType::Write, MemoryAccessSize::Word>(addr, value);
 
-  return SafeWriteMemoryHalfWord(addr, static_cast<uint16_t>(value >> 16)) &&
+  return SafeWriteMemoryHalfWord(addr, static_cast<uint16_t>(value)) &&
          SafeWriteMemoryHalfWord(addr + 2, static_cast<uint16_t>(value >> 16));
 }
 

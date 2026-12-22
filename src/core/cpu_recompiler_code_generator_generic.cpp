@@ -53,6 +53,9 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
     }
   }
 
+  // How long the read takes depends on the address, main memory or not.
+  WriteOutGTETicks();
+
   Value result = m_register_cache.AllocateScratch(HostPointerSize);
 
   const bool use_fastmem =
@@ -61,6 +64,10 @@ Value CodeGenerator::EmitLoadGuestMemory(const CodeBlockInstruction& cbi, const 
   if (g_settings.IsUsingFastmem() && use_fastmem && g_settings.cpu_fastmem_rewrite)
   {
     EmitLoadGuestMemoryFastmem(cbi, address, size, result);
+  }
+  else if (CanInlineGuestRAMAccess(address, address_spec))
+  {
+    EmitLoadGuestMemoryInline(cbi, address, size, result);
   }
   else
   {
@@ -120,6 +127,10 @@ void CodeGenerator::EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const 
   if (g_settings.IsUsingFastmem() && use_fastmem && g_settings.cpu_fastmem_rewrite)
   {
     EmitStoreGuestMemoryFastmem(cbi, address, size, value);
+  }
+  else if (CanInlineGuestRAMAccess(address, address_spec))
+  {
+    EmitStoreGuestMemoryInline(cbi, address, size, value);
   }
   else
   {

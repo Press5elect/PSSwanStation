@@ -1648,6 +1648,7 @@ void InterpretUncachedBlock()
   // At this point, pc contains the last address executed (in the previous block). The instruction has not been fetched
   // yet. pc shouldn't be updated until the fetch occurs, that way the exception occurs in the delay slot.
   bool in_branch_delay_slot = false;
+  size_t branch_chain = 0;
   for (;;)
   {
     g_state.pending_ticks++;
@@ -1684,6 +1685,11 @@ void InterpretUncachedBlock()
     {
       break;
     }
+
+    // Jumps in each other's delay slots can go round for ever: let the rest of the console have its turn.
+    branch_chain = branch ? (branch_chain + 1) : 0;
+    if (branch_chain >= MAX_BRANCH_CHAIN)
+      break;
 
     in_branch_delay_slot = branch;
   }

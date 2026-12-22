@@ -286,6 +286,9 @@ public:
   /// Moves load delay to the next load delay, and writes any previous load delay to the destination register.
   void UpdateLoadDelay();
 
+  /// Forgets the load that is still to arrive in this register: something else was written to it.
+  void CancelLoadDelay(Reg guest_reg);
+
   /// Writes the load delay to the CPU structure, so it is synced up with the interpreter.
   void WriteLoadDelayToCPU(bool clear);
 

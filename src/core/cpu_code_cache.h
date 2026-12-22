@@ -137,6 +137,9 @@ void InterpretCachedBlock(const CodeBlock& block);
 template<PGXPMode pgxp_mode>
 void InterpretUncachedBlock();
 
+/// Branches in each other's delay slots that are followed in one go.
+constexpr size_t MAX_BRANCH_CHAIN = 1024;
+
 /// Invalidates any code pages which overlap the specified range.
 ALWAYS_INLINE void InvalidateCodePages(PhysicalMemoryAddress address, uint32_t word_count)
 {

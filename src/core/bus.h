@@ -3,7 +3,6 @@
 #include "common/memory_arena.h"
 #include "types.h"
 #include <array>
-#include <bitset>
 #include <optional>
 #include <string>
 #include <vector>
@@ -71,7 +70,8 @@ bool CanUseFastmemForAddress(VirtualMemoryAddress address);
 void SetExpansionROM(std::vector<uint8_t> data);
 void SetBIOS(const uint8_t *image, size_t image_size);
 
-extern std::bitset<RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits;
+/// One byte for each page, not a bit: the recompiler's code looks here before it writes.
+extern std::array<bool, RAM_8MB_CODE_PAGE_COUNT> m_ram_code_bits;
 extern uint8_t* g_ram;            // 2MB-8MB RAM
 extern uint32_t g_ram_size;       // Active size of RAM.
 extern uint32_t g_ram_mask;       // Active address bits for RAM.

@@ -86,6 +86,11 @@ public:
                             RegSize size);
   void EmitLoadGuestRAMFastmem(const Value& address, RegSize size, Value& result);
   void EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result);
+  /// Main memory read and written in the block itself, without fastmem's page faults; anything else goes the slow way.
+  bool CanInlineGuestRAMAccess(const Value& address, const SpeculativeValue& address_spec);
+  void EmitLoadGuestMemoryInline(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result);
+  void EmitStoreGuestMemoryInline(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
+                                  const Value& value);
   void EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size, Value& result,
                                   bool in_far_code);
   void EmitStoreGuestMemory(const CodeBlockInstruction& cbi, const Value& address, const SpeculativeValue& address_spec,
@@ -204,6 +209,9 @@ private:
   void AddPendingCycles(bool commit);
   void AddGTETicks(TickCount ticks);
   void StallUntilGTEComplete();
+  /// What the GTE still has to do, as a tick in the state, looked at there from now on: for what comes before the
+  /// block knows how long it takes.
+  void WriteOutGTETicks();
   void AddMultiplyTicks(const Value& rs, bool is_signed);
   void AddMulDivTicks(const Value& ticks, TickCount max_ticks);
   void StallUntilMulDivComplete();

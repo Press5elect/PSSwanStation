@@ -577,7 +577,7 @@ recompile:
   return true;
 }
 
-static constexpr size_t MAX_BLOCK_INSTRUCTIONS = 1024;
+static constexpr size_t MAX_BLOCK_INSTRUCTIONS = CPU::CodeCache::MAX_BRANCH_CHAIN;
 
 static void FindBlockPages(CodeBlock* block)
 {
@@ -674,8 +674,15 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
 
     /* Code without branches has to end somewhere: a jump into zero-filled RAM runs megabytes of NOPs,
      * more than the code buffer holds. The next block carries on from here. */
-    if (!is_branch_delay_slot && block->instructions.size() >= MAX_BLOCK_INSTRUCTIONS)
-      break;
+    if (block->instructions.size() >= MAX_BLOCK_INSTRUCTIONS)
+    {
+      if (!is_branch_delay_slot)
+        break;
+
+      /* Jumps in each other's delay slots can go round for ever; the interpreter takes such code. */
+      if (block->instructions.size() >= MAX_BLOCK_INSTRUCTIONS * 2)
+        return false;
+    }
   }
 
   if (block->instructions.empty())
@@ -688,9 +695,11 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
   {
     // Ensure we're not going to run out of space while compiling this block.
     if (s_code_buffer.GetFreeCodeSpace() <
-          (block->instructions.size() * Recompiler::MAX_NEAR_HOST_BYTES_PER_INSTRUCTION) ||
+          (block->instructions.size() * Recompiler::MAX_NEAR_HOST_BYTES_PER_INSTRUCTION +
+           Recompiler::MAX_HOST_BYTES_PER_BLOCK) ||
         s_code_buffer.GetFreeFarCodeSpace() <
-          (block->instructions.size() * Recompiler::MAX_FAR_HOST_BYTES_PER_INSTRUCTION))
+          (block->instructions.size() * Recompiler::MAX_FAR_HOST_BYTES_PER_INSTRUCTION +
+           Recompiler::MAX_HOST_BYTES_PER_BLOCK))
     {
       if (allow_flush)
       {

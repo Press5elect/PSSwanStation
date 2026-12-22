@@ -1856,6 +1856,121 @@ void CodeGenerator::EmitLoadGuestMemoryFastmem(const CodeBlockInstruction& cbi, 
   m_block->loadstore_backpatch_info.push_back(bpi);
 }
 
+// The address bits that are 0 for main memory and its mirrors in KUSEG and KSEG0. (KSEG1's go the slow way.)
+static constexpr uint32_t INLINE_RAM_ADDRESS_MASK = UINT32_C(0x7FFFFFFF) & ~(Bus::RAM_MIRROR_END - 1u);
+
+bool CodeGenerator::CanInlineGuestRAMAccess(const Value& address, const SpeculativeValue& address_spec)
+{
+  return !g_settings.cpu_recompiler_memory_exceptions && !address.IsConstant() && !SpeculativeIsCacheIsolated() &&
+         (!address_spec || (*address_spec & INLINE_RAM_ADDRESS_MASK) == 0);
+}
+
+void CodeGenerator::EmitLoadGuestMemoryInline(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
+                                              Value& result)
+{
+  m_register_cache.InhibitAllocation();
+
+  EmitCopyValue(RARG1, address);
+  m_emit->test(GetHostReg32(RARG1), INLINE_RAM_ADDRESS_MASK);
+  const void* slow_code = GetCurrentFarCodePointer();
+  m_emit->jnz(slow_code);
+  m_emit->and_(GetHostReg32(RARG1), Bus::g_ram_mask);
+  m_emit->mov(GetHostReg64(RRETURN), reinterpret_cast<size_t>(Bus::g_ram));
+
+  const Xbyak::RegExp from = GetHostReg64(RRETURN) + GetHostReg64(RARG1);
+  switch (size)
+  {
+    case RegSize_8:
+      m_emit->movzx(GetHostReg32(result.host_reg), m_emit->byte[from]);
+      break;
+
+    case RegSize_16:
+      m_emit->movzx(GetHostReg32(result.host_reg), m_emit->word[from]);
+      break;
+
+    default:
+      m_emit->mov(GetHostReg32(result.host_reg), m_emit->dword[from]);
+      break;
+  }
+
+  SwitchToFarCode();
+
+  // The ticks so far are added for the devices to see, and taken back: the block adds them later. It also adds main
+  // memory's for this read, which are not this address's.
+  EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_delayed_cycles_add)));
+  m_delayed_cycles_add += Bus::RAM_READ_TICKS;
+  EmitLoadGuestMemorySlowmem(cbi, address, size, result, true);
+  EmitAddCPUStructField(offsetof(State, pending_ticks),
+                        Value::FromConstantU32(static_cast<uint32_t>(-m_delayed_cycles_add)));
+  m_emit->jmp(GetCurrentNearCodePointer());
+
+  SwitchToNearCode();
+  m_register_cache.UninhibitAllocation();
+}
+
+void CodeGenerator::EmitStoreGuestMemoryInline(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
+                                               const Value& value)
+{
+  m_register_cache.InhibitAllocation();
+
+  const void* slow_code = GetCurrentFarCodePointer();
+  EmitCopyValue(RARG1, address);
+  m_emit->test(GetHostReg32(RARG1), INLINE_RAM_ADDRESS_MASK);
+  m_emit->jnz(slow_code);
+
+  // With the cache isolated a write does not reach memory.
+  Cop0Registers::SR isolated = {};
+  isolated.Isc = true;
+  m_emit->test(m_emit->dword[GetCPUPtrReg() + offsetof(State, cop0_regs.sr.bits)], isolated.bits);
+  m_emit->jnz(slow_code);
+
+  // A page with code that was compiled: the blocks have to go.
+  m_emit->and_(GetHostReg32(RARG1), Bus::g_ram_mask);
+  m_emit->mov(GetHostReg32(RARG2), GetHostReg32(RARG1));
+  m_emit->shr(GetHostReg32(RARG2), 12);
+  static_assert(HOST_PAGE_SIZE == 4096 && sizeof(Bus::m_ram_code_bits[0]) == 1);
+  m_emit->mov(GetHostReg64(RRETURN), reinterpret_cast<size_t>(Bus::m_ram_code_bits.data()));
+  m_emit->cmp(m_emit->byte[GetHostReg64(RRETURN) + GetHostReg64(RARG2)], 0);
+  m_emit->jne(slow_code);
+
+  m_emit->mov(GetHostReg64(RRETURN), reinterpret_cast<size_t>(Bus::g_ram));
+  const Xbyak::RegExp to = GetHostReg64(RRETURN) + GetHostReg64(RARG1);
+  switch (size)
+  {
+    case RegSize_8:
+      if (value.IsConstant())
+        m_emit->mov(m_emit->byte[to], value.constant_value & 0xFFu);
+      else
+        m_emit->mov(m_emit->byte[to], GetHostReg8(value.host_reg));
+      break;
+
+    case RegSize_16:
+      if (value.IsConstant())
+        m_emit->mov(m_emit->word[to], value.constant_value & 0xFFFFu);
+      else
+        m_emit->mov(m_emit->word[to], GetHostReg16(value.host_reg));
+      break;
+
+    default:
+      if (value.IsConstant())
+        m_emit->mov(m_emit->dword[to], value.constant_value);
+      else
+        m_emit->mov(m_emit->dword[to], GetHostReg32(value.host_reg));
+      break;
+  }
+
+  SwitchToFarCode();
+
+  EmitAddCPUStructField(offsetof(State, pending_ticks), Value::FromConstantU32(static_cast<uint32_t>(m_delayed_cycles_add)));
+  EmitStoreGuestMemorySlowmem(cbi, address, size, value, true);
+  EmitAddCPUStructField(offsetof(State, pending_ticks),
+                        Value::FromConstantU32(static_cast<uint32_t>(-m_delayed_cycles_add)));
+  m_emit->jmp(GetCurrentNearCodePointer());
+
+  SwitchToNearCode();
+  m_register_cache.UninhibitAllocation();
+}
+
 void CodeGenerator::EmitLoadGuestMemorySlowmem(const CodeBlockInstruction& cbi, const Value& address, RegSize size,
                                                Value& result, bool in_far_code)
 {

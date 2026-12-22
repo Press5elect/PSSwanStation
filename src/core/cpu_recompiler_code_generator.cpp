@@ -1104,6 +1104,16 @@ void CodeGenerator::StallUntilGTEComplete()
   m_gte_busy_cycles_dirty = false;
 }
 
+void CodeGenerator::WriteOutGTETicks()
+{
+  if (m_gte_done_cycle <= m_delayed_cycles_add)
+    return;
+
+  AddPendingCycles(true);
+  m_gte_done_cycle = 0;
+  m_gte_busy_cycles_dirty = true;
+}
+
 void CodeGenerator::AddMulDivTicks(const Value& ticks, TickCount max_ticks)
 {
   // The instruction's own tick is among the delayed ones already.
@@ -1165,14 +1175,9 @@ void CodeGenerator::StallUntilMulDivComplete()
   if (m_muldiv_max_ticks_left == 0)
     return;
 
-  // How long it waits is only known when it runs. What the GTE still has to do is written out before, as a tick in the
-  // state, and looked at there from now on.
+  // How long it waits is only known when it runs.
   AddPendingCycles(true);
-  if (m_gte_done_cycle > 0)
-  {
-    m_gte_done_cycle = 0;
-    m_gte_busy_cycles_dirty = true;
-  }
+  WriteOutGTETicks();
 
   EmitStallUntilTick(offsetof(State, muldiv_completion_tick));
   m_muldiv_max_ticks_left = 0;
@@ -1639,7 +1644,8 @@ bool CodeGenerator::Compile_Store(const CodeBlockInstruction& cbi)
 
   InstructionEpilogue(cbi);
 
-  if (address_spec)
+  // In a delay slot the block ends here anyway, and the next PC is the branch's.
+  if (address_spec && !cbi.is_branch_delay_slot)
   {
     const CPU::Segment seg = GetSegmentForAddress(*address_spec);
     if (seg == Segment::KUSEG || seg == Segment::KSEG0 || seg == Segment::KSEG1)
@@ -2257,7 +2263,11 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
 
   auto DoBranch = [this, &cbi](Condition condition, const Value& lhs, const Value& rhs, Reg lr_reg,
                                Value&& branch_target) {
-    const bool can_link_block = cbi.is_direct_branch_instruction && g_settings.cpu_recompiler_block_linking;
+    // A syscall or break in the delay slot goes to the handler, and not to the branch's target.
+    const CodeBlockInstruction* const delay_slot = m_current_instruction + 1;
+    const bool delay_slot_raises = delay_slot != m_block_end && IsExitBlockInstruction(delay_slot->instruction);
+    const bool can_link_block =
+      cbi.is_direct_branch_instruction && g_settings.cpu_recompiler_block_linking && !delay_slot_raises;
 
     // ensure the lr register is flushed, since we want it's correct value after the branch
     // we don't want to invalidate it yet because of "jalr r0, r0", branch_target could be the lr_reg.
@@ -2330,6 +2340,7 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
       // Can't cache because we have two branches. Load delay cancel is due to the immediate flush afterwards,
       // if we don't cancel it, at the end of the instruction the value we write can be overridden.
       EmitCancelInterpreterLoadDelayForReg(lr_reg);
+      m_register_cache.CancelLoadDelay(lr_reg);
       EmitStoreGuestRegister(lr_reg, next_pc);
 
       // now invalidate lr because it was possibly written in the branch
