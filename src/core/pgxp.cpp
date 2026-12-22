@@ -152,10 +152,34 @@ ALWAYS_INLINE_RELEASE double f16Unsign(double in)
 }
 ALWAYS_INLINE_RELEASE double f16Overflow(double in)
 {
-  double out = 0;
-  int64_t v = ((int64_t)in) >> 16;
-  out = (double)v;
-  return out;
+  // The upper half of a number whose lower half is f16Sign(): rounded down, so that just below 0 is -1.
+  return std::floor(in / 65536.0);
+}
+
+/// The CPU's own value, with no depth: for results that have no fraction worth keeping.
+ALWAYS_INLINE_RELEASE PGXP_value WholeValue(uint32_t value)
+{
+  PGXP_value ret;
+  ret.x = static_cast<float>(static_cast<int16_t>(static_cast<uint16_t>(value)));
+  ret.y = static_cast<float>(static_cast<int16_t>(static_cast<uint16_t>(value >> 16)));
+  ret.z = 0.f;
+  ret.flags = VALID_01;
+  ret.value = value;
+  return ret;
+}
+
+/// A number into both halves, in the steps of 1/65536 f16Sign() keeps.
+ALWAYS_INLINE_RELEASE void SetNumber(PGXP_value* pV, double number)
+{
+  number = std::trunc(number * 65536.0) / 65536.0;
+  pV->x = static_cast<float>(f16Sign(number));
+  pV->y = static_cast<float>(f16Sign(f16Overflow(number)));
+}
+
+/// Nothing to add: 0, and not a fraction that rounds to it.
+ALWAYS_INLINE_RELEASE bool IsZero(const PGXP_value& reg, uint32_t value)
+{
+  return (value == 0 && ((reg.flags & VALID_01) != VALID_01 || (reg.x == 0.f && reg.y == 0.f)));
 }
 
 ALWAYS_INLINE_RELEASE PGXP_value* GetPtr(uint32_t addr)
@@ -188,7 +212,7 @@ ALWAYS_INLINE_RELEASE void ValidateAndCopyMem(PGXP_value* dest, uint32_t addr, u
   *dest = PGXP_value_invalid;
 }
 
-ALWAYS_INLINE_RELEASE static void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, int sign)
+ALWAYS_INLINE_RELEASE static void ValidateAndCopyMem16(PGXP_value* dest, uint32_t addr, uint32_t value, bool sign)
 {
   uint32_t validMask = 0;
   psx_value val, mask;
@@ -221,8 +245,13 @@ ALWAYS_INLINE_RELEASE static void ValidateAndCopyMem16(PGXP_value* dest, uint32_
       dest->compFlags[0] = dest->compFlags[1];
     }
 
-    // truncate value
-    dest->y = (dest->x < 0) ? -1.f * sign : 0.f; // 0.f;
+    // The upper half: the sign, or 0 for an unsigned load. The precise value can be on the other side of
+    // 0 than the CPU's.
+    const bool negative = ((value & 0x8000u) != 0);
+    if (sign || !negative)
+      dest->y = (dest->x < 0) ? -1.f : 0.f;
+    else
+      dest->y = (dest->x < 0) ? 0.f : 1.f;
     dest->value = value;
     dest->compFlags[1] = VALID; // iCB: High word is valid, just 0
     return;
@@ -415,6 +444,12 @@ float GTE_NCLIP()
   return nclip;
 }
 
+/// SXYP reads as SXY2.
+ALWAYS_INLINE static uint32_t ReadIndex(uint32_t reg)
+{
+  return (reg == 15) ? 14 : reg;
+}
+
 static void PGXP_MTC2_int(PGXP_value value, uint32_t reg)
 {
   switch (reg)
@@ -441,8 +476,9 @@ static void PGXP_MTC2_int(PGXP_value value, uint32_t reg)
 void CPU_MFC2(uint32_t instr, uint32_t rtVal, uint32_t rdVal)
 {
   // CPU[Rt] = GTE_D[Rd]
-  Validate(&GTE_data_reg[rd(instr)], rdVal);
-  CPU_reg[rt(instr)] = GTE_data_reg[rd(instr)];
+  PGXP_value& reg = GTE_data_reg[ReadIndex(rd(instr))];
+  Validate(&reg, rdVal);
+  CPU_reg[rt(instr)] = reg;
   CPU_reg[rt(instr)].value = rtVal;
 }
 
@@ -484,8 +520,9 @@ void CPU_LWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
 void CPU_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
 {
   //  Mem[addr] = GTE_D[Rt]
-  Validate(&GTE_data_reg[rt(instr)], rtVal);
-  WriteMem(&GTE_data_reg[rt(instr)], addr);
+  PGXP_value& reg = GTE_data_reg[ReadIndex(rt(instr))];
+  Validate(&reg, rtVal);
+  WriteMem(&reg, addr);
 }
 
 ALWAYS_INLINE_RELEASE void PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value& vertex)
@@ -596,7 +633,7 @@ void CPU_LBx(uint32_t instr, uint32_t rtVal, uint32_t addr)
 void CPU_LHx(uint32_t instr, uint32_t rtVal, uint32_t addr)
 {
   // Rt = Mem[Rs + Im] (sign/zero extended)
-  ValidateAndCopyMem16(&CPU_reg[rt(instr)], addr, rtVal, 1);
+  ValidateAndCopyMem16(&CPU_reg[rt(instr)], addr, rtVal, op(instr) == 0x21 /* lh */);
 }
 
 void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr)
@@ -749,38 +786,14 @@ void CPU_XORI(uint32_t instr, uint32_t rsVal)
 
 void CPU_SLTI(uint32_t instr, uint32_t rsVal)
 {
-  // Rt = Rs < Imm (signed)
-  psx_value tempImm;
-  PGXP_value ret;
-
-  Validate(&CPU_reg[rs(instr)], rsVal);
-  ret = CPU_reg[rs(instr)];
-
-  tempImm.w.h = imm(instr);
-  ret.y = 0.f;
-  ret.x = (CPU_reg[rs(instr)].x < tempImm.sw.h) ? 1.f : 0.f;
-  ret.flags |= VALID_1;
-  ret.value = static_cast<uint32_t>(static_cast<int32_t>(rsVal) < imm_sext(instr));
-
-  CPU_reg[rt(instr)] = ret;
+  // Rt = Rs < Imm, as the CPU has it
+  CPU_reg[rt(instr)] = WholeValue(static_cast<uint32_t>(static_cast<int32_t>(rsVal) < imm_sext(instr)));
 }
 
 void CPU_SLTIU(uint32_t instr, uint32_t rsVal)
 {
-  // Rt = Rs < Imm (Unsigned)
-  psx_value tempImm;
-  PGXP_value ret;
-
-  Validate(&CPU_reg[rs(instr)], rsVal);
-  ret = CPU_reg[rs(instr)];
-
-  tempImm.w.h = imm(instr);
-  ret.y = 0.f;
-  ret.x = (f16Unsign(CPU_reg[rs(instr)].x) < tempImm.w.h) ? 1.f : 0.f;
-  ret.flags |= VALID_1;
-  ret.value = static_cast<uint32_t>(rsVal < imm(instr));
-
-  CPU_reg[rt(instr)] = ret;
+  // Rt = Rs < Imm, as the CPU has it
+  CPU_reg[rt(instr)] = WholeValue(static_cast<uint32_t>(rsVal < static_cast<uint32_t>(imm_sext(instr))));
 }
 
 ////////////////////////////////////
@@ -806,7 +819,11 @@ void CPU_ADD(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
   Validate(&CPU_reg[rs(instr)], rsVal);
   Validate(&CPU_reg[rt(instr)], rtVal);
 
-  if (rtVal != 0)
+  if (IsZero(CPU_reg[rs(instr)], rsVal))
+  {
+    ret = CPU_reg[rt(instr)];
+  }
+  else if (!IsZero(CPU_reg[rt(instr)], rtVal))
   {
     // iCB: Only require one valid input
     if (((CPU_reg[rt(instr)].flags & VALID_01) != VALID_01) != ((CPU_reg[rs(instr)].flags & VALID_01) != VALID_01))
@@ -829,7 +846,12 @@ void CPU_ADD(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
     // truncate on overflow/underflow
     ret.y += (ret.y > SHRT_MAX) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
 
-    // TODO: decide which "z/w" component to use
+    // The depth of the one that has it: a vertex moved by a constant, in either order.
+    if (ret.compFlags[2] != VALID && CPU_reg[rt(instr)].compFlags[2] == VALID)
+    {
+      ret.z = CPU_reg[rt(instr)].z;
+      ret.compFlags[2] = VALID;
+    }
 
     ret.halfFlags[0] &= CPU_reg[rt(instr)].halfFlags[0];
   }
@@ -882,7 +904,7 @@ static void CPU_BITWISE(uint32_t instr, uint32_t rdVal, uint32_t rsVal, uint32_t
 {
   // Rd = Rs & Rt
   psx_value vald, vals, valt;
-  PGXP_value ret;
+  PGXP_value ret = PGXP_value_invalid;
 
   Validate(&CPU_reg[rs(instr)], rsVal);
   Validate(&CPU_reg[rt(instr)], rtVal);
@@ -992,54 +1014,14 @@ void CPU_NOR(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
 
 void CPU_SLT(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
 {
-  // Rd = Rs < Rt (signed)
-  PGXP_value ret;
-  Validate(&CPU_reg[rs(instr)], rsVal);
-  Validate(&CPU_reg[rt(instr)], rtVal);
-
-  // iCB: Only require one valid input
-  if (((CPU_reg[rt(instr)].flags & VALID_01) != VALID_01) != ((CPU_reg[rs(instr)].flags & VALID_01) != VALID_01))
-  {
-    MakeValid(&CPU_reg[rs(instr)], rsVal);
-    MakeValid(&CPU_reg[rt(instr)], rtVal);
-  }
-
-  ret = CPU_reg[rs(instr)];
-  ret.y = 0.f;
-  ret.compFlags[1] = VALID;
-
-  ret.x = (CPU_reg[rs(instr)].y < CPU_reg[rt(instr)].y)                       ? 1.f :
-          (f16Unsign(CPU_reg[rs(instr)].x) < f16Unsign(CPU_reg[rt(instr)].x)) ? 1.f :
-                                                                                0.f;
-
-  ret.value = static_cast<uint32_t>(static_cast<int32_t>(rsVal) < static_cast<int32_t>(rtVal));
-  CPU_reg[rd(instr)] = ret;
+  // Rd = Rs < Rt, as the CPU has it
+  CPU_reg[rd(instr)] = WholeValue(static_cast<uint32_t>(static_cast<int32_t>(rsVal) < static_cast<int32_t>(rtVal)));
 }
 
 void CPU_SLTU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
 {
-  // Rd = Rs < Rt (unsigned)
-  PGXP_value ret;
-  Validate(&CPU_reg[rs(instr)], rsVal);
-  Validate(&CPU_reg[rt(instr)], rtVal);
-
-  // iCB: Only require one valid input
-  if (((CPU_reg[rt(instr)].flags & VALID_01) != VALID_01) != ((CPU_reg[rs(instr)].flags & VALID_01) != VALID_01))
-  {
-    MakeValid(&CPU_reg[rs(instr)], rsVal);
-    MakeValid(&CPU_reg[rt(instr)], rtVal);
-  }
-
-  ret = CPU_reg[rs(instr)];
-  ret.y = 0.f;
-  ret.compFlags[1] = VALID;
-
-  ret.x = (f16Unsign(CPU_reg[rs(instr)].y) < f16Unsign(CPU_reg[rt(instr)].y)) ? 1.f :
-          (f16Unsign(CPU_reg[rs(instr)].x) < f16Unsign(CPU_reg[rt(instr)].x)) ? 1.f :
-                                                                                0.f;
-
-  ret.value = static_cast<uint32_t>(rsVal < rtVal);
-  CPU_reg[rd(instr)] = ret;
+  // Rd = Rs < Rt, as the CPU has it
+  CPU_reg[rd(instr)] = WholeValue(static_cast<uint32_t>(rsVal < rtVal));
 }
 
 ////////////////////////////////////
@@ -1070,7 +1052,7 @@ void CPU_MULT(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
   xx = f16Unsign(CPU_reg[rs(instr)].x) * f16Unsign(CPU_reg[rt(instr)].x);
   xy = f16Unsign(CPU_reg[rs(instr)].x) * (CPU_reg[rt(instr)].y);
   yx = (CPU_reg[rs(instr)].y) * f16Unsign(CPU_reg[rt(instr)].x);
-  yy = (CPU_reg[rs(instr)].y) * (CPU_reg[rt(instr)].y);
+  yy = static_cast<double>(CPU_reg[rs(instr)].y) * static_cast<double>(CPU_reg[rt(instr)].y);
 
   // Split values into outputs
   lx = xx;
@@ -1146,6 +1128,19 @@ void CPU_DIV(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
 {
   // Lo = Rs / Rt (signed)
   // Hi = Rs % Rt (signed)
+  if (rtVal == 0)
+  {
+    CPU_Lo = WholeValue((static_cast<int32_t>(rsVal) >= 0) ? UINT32_C(0xFFFFFFFF) : UINT32_C(1));
+    CPU_Hi = WholeValue(rsVal);
+    return;
+  }
+  if (rsVal == UINT32_C(0x80000000) && rtVal == UINT32_C(0xFFFFFFFF))
+  {
+    CPU_Lo = WholeValue(UINT32_C(0x80000000));
+    CPU_Hi = WholeValue(0);
+    return;
+  }
+
   Validate(&CPU_reg[rs(instr)], rsVal);
   Validate(&CPU_reg[rt(instr)], rtVal);
 
@@ -1163,38 +1158,36 @@ void CPU_DIV(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
   double vs = f16Unsign(CPU_reg[rs(instr)].x) + (CPU_reg[rs(instr)].y) * (double)(1 << 16);
   double vt = f16Unsign(CPU_reg[rt(instr)].x) + (CPU_reg[rt(instr)].y) * (double)(1 << 16);
 
-  double lo = vs / vt;
-  CPU_Lo.y = (float)f16Sign(f16Overflow(lo));
-  CPU_Lo.x = (float)f16Sign(lo);
+  if (vt == 0.0)
+  {
+    // a divisor the CPU has as something else
+    CPU_Lo = WholeValue(static_cast<uint32_t>(static_cast<int32_t>(rsVal) / static_cast<int32_t>(rtVal)));
+    CPU_Hi = WholeValue(static_cast<uint32_t>(static_cast<int32_t>(rsVal) % static_cast<int32_t>(rtVal)));
+    return;
+  }
 
-  double hi = fmod(vs, vt);
-  CPU_Hi.y = (float)f16Sign(f16Overflow(hi));
-  CPU_Hi.x = (float)f16Sign(hi);
+  const double lo = vs / vt;
+  SetNumber(&CPU_Lo, lo);
+  CPU_Lo.value = static_cast<uint32_t>(static_cast<int32_t>(rsVal) / static_cast<int32_t>(rtVal));
 
-  // compute PSX value
-  if (static_cast<int32_t>(rtVal) == 0)
-  {
-    // divide by zero
-    CPU_Lo.value = (static_cast<int32_t>(rsVal) >= 0) ? UINT32_C(0xFFFFFFFF) : UINT32_C(1);
-    CPU_Hi.value = static_cast<uint32_t>(static_cast<int32_t>(rsVal));
-  }
-  else if (rsVal == UINT32_C(0x80000000) && static_cast<int32_t>(rtVal) == -1)
-  {
-    // unrepresentable
-    CPU_Lo.value = UINT32_C(0x80000000);
-    CPU_Hi.value = 0;
-  }
-  else
-  {
-    CPU_Lo.value = static_cast<uint32_t>(static_cast<int32_t>(rsVal) / static_cast<int32_t>(rtVal));
-    CPU_Hi.value = static_cast<uint32_t>(static_cast<int32_t>(rsVal) % static_cast<int32_t>(rtVal));
-  }
+  // What is left with the CPU's quotient. The precise one can be the next whole number, and its
+  // remainder a whole divisor away.
+  const double hi = vs - vt * static_cast<double>(static_cast<int32_t>(CPU_Lo.value));
+  SetNumber(&CPU_Hi, hi);
+  CPU_Hi.value = static_cast<uint32_t>(static_cast<int32_t>(rsVal) % static_cast<int32_t>(rtVal));
 }
 
 void CPU_DIVU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
 {
   // Lo = Rs / Rt (unsigned)
   // Hi = Rs % Rt (unsigned)
+  if (rtVal == 0)
+  {
+    CPU_Lo = WholeValue(UINT32_C(0xFFFFFFFF));
+    CPU_Hi = WholeValue(rsVal);
+    return;
+  }
+
   Validate(&CPU_reg[rs(instr)], rsVal);
   Validate(&CPU_reg[rt(instr)], rtVal);
 
@@ -1212,200 +1205,109 @@ void CPU_DIVU(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
   double vs = f16Unsign(CPU_reg[rs(instr)].x) + f16Unsign(CPU_reg[rs(instr)].y) * (double)(1 << 16);
   double vt = f16Unsign(CPU_reg[rt(instr)].x) + f16Unsign(CPU_reg[rt(instr)].y) * (double)(1 << 16);
 
-  double lo = vs / vt;
-  CPU_Lo.y = (float)f16Sign(f16Overflow(lo));
-  CPU_Lo.x = (float)f16Sign(lo);
-
-  double hi = fmod(vs, vt);
-  CPU_Hi.y = (float)f16Sign(f16Overflow(hi));
-  CPU_Hi.x = (float)f16Sign(hi);
-
-  if (rtVal == 0)
+  if (vt == 0.0)
   {
-    // divide by zero
-    CPU_Lo.value = UINT32_C(0xFFFFFFFF);
-    CPU_Hi.value = rsVal;
+    // a divisor the CPU has as something else
+    CPU_Lo = WholeValue(rsVal / rtVal);
+    CPU_Hi = WholeValue(rsVal % rtVal);
+    return;
   }
-  else
-  {
-    CPU_Lo.value = rsVal / rtVal;
-    CPU_Hi.value = rsVal % rtVal;
-  }
+
+  const double lo = vs / vt;
+  SetNumber(&CPU_Lo, lo);
+  CPU_Lo.value = rsVal / rtVal;
+
+  // What is left with the CPU's quotient. The precise one can be the next whole number, and its
+  // remainder a whole divisor away.
+  const double hi = vs - vt * static_cast<double>(CPU_Lo.value);
+  SetNumber(&CPU_Hi, hi);
+  CPU_Hi.value = rsVal % rtVal;
 }
 
 ////////////////////////////////////
 // Shift operations (sa)
 ////////////////////////////////////
-void CPU_SLL(uint32_t instr, uint32_t rtVal)
+static PGXP_value ShiftLeft(const PGXP_value& in, uint32_t value, uint32_t sh)
 {
-  // Rd = Rt << Sa
-  const uint32_t rdVal = rtVal << sa(instr);
-  PGXP_value ret;
-  uint32_t sh = sa(instr);
-  Validate(&CPU_reg[rt(instr)], rtVal);
-
-  ret = CPU_reg[rt(instr)];
-
-  // TODO: Shift flags
-  double x = f16Unsign(CPU_reg[rt(instr)].x);
-  double y = f16Unsign(CPU_reg[rt(instr)].y);
-  if (sh >= 32)
+  PGXP_value ret = in;
+  double x = f16Unsign(in.x);
+  double y = f16Unsign(in.y);
+  if (sh >= 16)
   {
-    x = 0.f;
-    y = 0.f;
-  }
-  else if (sh == 16)
-  {
-    y = f16Sign(x);
-    x = 0.f;
-  }
-  else if (sh >= 16)
-  {
-    y = x * (1 << (sh - 16));
-    y = f16Sign(y);
-    x = 0.f;
+    y = f16Sign(x * (1 << (sh - 16)));
+    x = 0.0;
   }
   else
   {
     x = x * (1 << sh);
-    y = y * (1 << sh);
-    y += f16Overflow(x);
+    y = f16Sign(y * (1 << sh) + f16Overflow(x));
     x = f16Sign(x);
-    y = f16Sign(y);
   }
 
-  ret.x = (float)x;
-  ret.y = (float)y;
+  ret.x = static_cast<float>(x);
+  ret.y = static_cast<float>(y);
+  ret.value = value;
+  return ret;
+}
 
-  ret.value = rdVal;
-  CPU_reg[rd(instr)] = ret;
+/// inVal and value are the CPU's, before and after.
+static PGXP_value ShiftRight(const PGXP_value& in, uint32_t inVal, uint32_t value, uint32_t sh, bool arithmetic)
+{
+  // Only the sign left: code makes masks of it, which have to be whole.
+  if (value == 0 || value == UINT32_C(0xFFFFFFFF))
+  {
+    PGXP_value ret = WholeValue(value);
+    ret.flags = in.flags;
+    ret.z = in.z;
+    return ret;
+  }
+
+  PGXP_value ret = in;
+  ret.value = value;
+  const double high = arithmetic ? static_cast<double>(in.y) : f16Unsign(in.y);
+  if (sh >= 16)
+  {
+    // The upper half taken out. What the lower one would add is left out: it can be another coordinate.
+    const double number = high / (1 << (sh - 16));
+    SetNumber(&ret, number);
+    return ret;
+  }
+
+  const double low = f16Unsign(in.x);
+  if (std::floor(high) != high && (inVal & 0xFFFFu) != 0)
+  {
+    // A fraction in the upper half, with something in the lower one: two coordinates. The upper one's
+    // fraction stays with it, only its bits move down.
+    const uint32_t bits = (inVal >> 16) & ((1u << sh) - 1u);
+    ret.x = static_cast<float>(f16Sign((bits * 65536.0 + low) / (1 << sh)));
+    ret.y = static_cast<float>(f16Sign(high / (1 << sh)));
+    return ret;
+  }
+
+  const double number = (high * 65536.0 + low) / (1 << sh);
+  SetNumber(&ret, number);
+  return ret;
+}
+
+void CPU_SLL(uint32_t instr, uint32_t rtVal)
+{
+  const uint32_t sh = sa(instr);
+  Validate(&CPU_reg[rt(instr)], rtVal);
+  CPU_reg[rd(instr)] = ShiftLeft(CPU_reg[rt(instr)], rtVal << sh, sh);
 }
 
 void CPU_SRL(uint32_t instr, uint32_t rtVal)
 {
-  // Rd = Rt >> Sa
-  const uint32_t rdVal = rtVal >> sa(instr);
-  PGXP_value ret;
-  uint32_t sh = sa(instr);
+  const uint32_t sh = sa(instr);
   Validate(&CPU_reg[rt(instr)], rtVal);
-
-  ret = CPU_reg[rt(instr)];
-
-  double x = CPU_reg[rt(instr)].x, y = f16Unsign(CPU_reg[rt(instr)].y);
-
-  psx_value iX;
-  iX.d = rtVal;
-  psx_value iY;
-  iY.d = rtVal;
-
-  iX.sd = (iX.sd << 16) >> 16; // remove Y
-  iY.sw.l = iX.sw.h;           // overwrite x with sign(x)
-
-  // Shift test values
-  psx_value dX;
-  dX.sd = iX.sd >> sh;
-  psx_value dY;
-  dY.d = iY.d >> sh;
-
-  if (dX.sw.l != iX.sw.h)
-    x = x / (1 << sh);
-  else
-    x = dX.sw.l; // only sign bits left
-
-  if (dY.sw.l != iX.sw.h)
-  {
-    if (sh == 16)
-    {
-      x = y;
-    }
-    else if (sh < 16)
-    {
-      x += y * (1 << (16 - sh));
-      if (CPU_reg[rt(instr)].x < 0)
-        x += 1 << (16 - sh);
-    }
-    else
-    {
-      x += y / (1 << (sh - 16));
-    }
-  }
-
-  if ((dY.sw.h == 0) || (dY.sw.h == -1))
-    y = dY.sw.h;
-  else
-    y = y / (1 << sh);
-
-  x = f16Sign(x);
-  y = f16Sign(y);
-
-  ret.x = (float)x;
-  ret.y = (float)y;
-
-  ret.value = rdVal;
-  CPU_reg[rd(instr)] = ret;
+  CPU_reg[rd(instr)] = ShiftRight(CPU_reg[rt(instr)], rtVal, rtVal >> sh, sh, false);
 }
 
 void CPU_SRA(uint32_t instr, uint32_t rtVal)
 {
-  // Rd = Rt >> Sa
-  const uint32_t rdVal = static_cast<uint32_t>(static_cast<int32_t>(rtVal) >> sa(instr));
-  PGXP_value ret;
-  uint32_t sh = sa(instr);
+  const uint32_t sh = sa(instr);
   Validate(&CPU_reg[rt(instr)], rtVal);
-  ret = CPU_reg[rt(instr)];
-
-  double x = CPU_reg[rt(instr)].x, y = CPU_reg[rt(instr)].y;
-
-  psx_value iX;
-  iX.d = rtVal;
-  psx_value iY;
-  iY.d = rtVal;
-
-  iX.sd = (iX.sd << 16) >> 16; // remove Y
-  iY.sw.l = iX.sw.h;           // overwrite x with sign(x)
-
-  // Shift test values
-  psx_value dX;
-  dX.sd = iX.sd >> sh;
-  psx_value dY;
-  dY.sd = iY.sd >> sh;
-
-  if (dX.sw.l != iX.sw.h)
-    x = x / (1 << sh);
-  else
-    x = dX.sw.l; // only sign bits left
-
-  if (dY.sw.l != iX.sw.h)
-  {
-    if (sh == 16)
-    {
-      x = y;
-    }
-    else if (sh < 16)
-    {
-      x += y * (1 << (16 - sh));
-      if (CPU_reg[rt(instr)].x < 0)
-        x += 1 << (16 - sh);
-    }
-    else
-    {
-      x += y / (1 << (sh - 16));
-    }
-  }
-
-  if ((dY.sw.h == 0) || (dY.sw.h == -1))
-    y = dY.sw.h;
-  else
-    y = y / (1 << sh);
-
-  x = f16Sign(x);
-  y = f16Sign(y);
-
-  ret.x = (float)x;
-  ret.y = (float)y;
-
-  ret.value = rdVal;
-  CPU_reg[rd(instr)] = ret;
+  CPU_reg[rd(instr)] = ShiftRight(CPU_reg[rt(instr)], rtVal, static_cast<uint32_t>(static_cast<int32_t>(rtVal) >> sh), sh, true);
 }
 
 ////////////////////////////////////
@@ -1413,177 +1315,23 @@ void CPU_SRA(uint32_t instr, uint32_t rtVal)
 ////////////////////////////////////
 void CPU_SLLV(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
-  // Rd = Rt << Rs
-  const uint32_t rdVal = rtVal << rsVal;
-  PGXP_value ret;
-  uint32_t sh = rsVal & 0x1F;
+  const uint32_t sh = rsVal & 0x1Fu;
   Validate(&CPU_reg[rt(instr)], rtVal);
-  Validate(&CPU_reg[rs(instr)], rsVal);
-
-  ret = CPU_reg[rt(instr)];
-
-  double x = f16Unsign(CPU_reg[rt(instr)].x);
-  double y = f16Unsign(CPU_reg[rt(instr)].y);
-  if (sh >= 32)
-  {
-    x = 0.f;
-    y = 0.f;
-  }
-  else if (sh == 16)
-  {
-    y = f16Sign(x);
-    x = 0.f;
-  }
-  else if (sh >= 16)
-  {
-    y = x * (1 << (sh - 16));
-    y = f16Sign(y);
-    x = 0.f;
-  }
-  else
-  {
-    x = x * (1 << sh);
-    y = y * (1 << sh);
-    y += f16Overflow(x);
-    x = f16Sign(x);
-    y = f16Sign(y);
-  }
-
-  ret.x = (float)x;
-  ret.y = (float)y;
-
-  ret.value = rdVal;
-  CPU_reg[rd(instr)] = ret;
+  CPU_reg[rd(instr)] = ShiftLeft(CPU_reg[rt(instr)], rtVal << sh, sh);
 }
 
 void CPU_SRLV(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
-  // Rd = Rt >> Sa
-  const uint32_t rdVal = rtVal >> rsVal;
-  PGXP_value ret;
-  uint32_t sh = rsVal & 0x1F;
+  const uint32_t sh = rsVal & 0x1Fu;
   Validate(&CPU_reg[rt(instr)], rtVal);
-  Validate(&CPU_reg[rs(instr)], rsVal);
-
-  ret = CPU_reg[rt(instr)];
-
-  double x = CPU_reg[rt(instr)].x, y = f16Unsign(CPU_reg[rt(instr)].y);
-
-  psx_value iX;
-  iX.d = rtVal;
-  psx_value iY;
-  iY.d = rtVal;
-
-  iX.sd = (iX.sd << 16) >> 16; // remove Y
-  iY.sw.l = iX.sw.h;           // overwrite x with sign(x)
-
-  // Shift test values
-  psx_value dX;
-  dX.sd = iX.sd >> sh;
-  psx_value dY;
-  dY.d = iY.d >> sh;
-
-  if (dX.sw.l != iX.sw.h)
-    x = x / (1 << sh);
-  else
-    x = dX.sw.l; // only sign bits left
-
-  if (dY.sw.l != iX.sw.h)
-  {
-    if (sh == 16)
-    {
-      x = y;
-    }
-    else if (sh < 16)
-    {
-      x += y * (1 << (16 - sh));
-      if (CPU_reg[rt(instr)].x < 0)
-        x += 1 << (16 - sh);
-    }
-    else
-    {
-      x += y / (1 << (sh - 16));
-    }
-  }
-
-  if ((dY.sw.h == 0) || (dY.sw.h == -1))
-    y = dY.sw.h;
-  else
-    y = y / (1 << sh);
-
-  x = f16Sign(x);
-  y = f16Sign(y);
-
-  ret.x = (float)x;
-  ret.y = (float)y;
-
-  ret.value = rdVal;
-  CPU_reg[rd(instr)] = ret;
+  CPU_reg[rd(instr)] = ShiftRight(CPU_reg[rt(instr)], rtVal, rtVal >> sh, sh, false);
 }
 
 void CPU_SRAV(uint32_t instr, uint32_t rtVal, uint32_t rsVal)
 {
-  // Rd = Rt >> Sa
-  const uint32_t rdVal = static_cast<uint32_t>(static_cast<int32_t>(rtVal) >> rsVal);
-  PGXP_value ret;
-  uint32_t sh = rsVal & 0x1F;
+  const uint32_t sh = rsVal & 0x1Fu;
   Validate(&CPU_reg[rt(instr)], rtVal);
-  Validate(&CPU_reg[rs(instr)], rsVal);
-
-  ret = CPU_reg[rt(instr)];
-
-  double x = CPU_reg[rt(instr)].x, y = CPU_reg[rt(instr)].y;
-
-  psx_value iX;
-  iX.d = rtVal;
-  psx_value iY;
-  iY.d = rtVal;
-
-  iX.sd = (iX.sd << 16) >> 16; // remove Y
-  iY.sw.l = iX.sw.h;           // overwrite x with sign(x)
-
-  // Shift test values
-  psx_value dX;
-  dX.sd = iX.sd >> sh;
-  psx_value dY;
-  dY.sd = iY.sd >> sh;
-
-  if (dX.sw.l != iX.sw.h)
-    x = x / (1 << sh);
-  else
-    x = dX.sw.l; // only sign bits left
-
-  if (dY.sw.l != iX.sw.h)
-  {
-    if (sh == 16)
-    {
-      x = y;
-    }
-    else if (sh < 16)
-    {
-      x += y * (1 << (16 - sh));
-      if (CPU_reg[rt(instr)].x < 0)
-        x += 1 << (16 - sh);
-    }
-    else
-    {
-      x += y / (1 << (sh - 16));
-    }
-  }
-
-  if ((dY.sw.h == 0) || (dY.sw.h == -1))
-    y = dY.sw.h;
-  else
-    y = y / (1 << sh);
-
-  x = f16Sign(x);
-  y = f16Sign(y);
-
-  ret.x = (float)x;
-  ret.y = (float)y;
-
-  ret.value = rdVal;
-  CPU_reg[rd(instr)] = ret;
+  CPU_reg[rd(instr)] = ShiftRight(CPU_reg[rt(instr)], rtVal, static_cast<uint32_t>(static_cast<int32_t>(rtVal) >> sh), sh, true);
 }
 
 void CPU_MFHI(uint32_t instr, uint32_t hiVal)
@@ -1594,12 +1342,12 @@ void CPU_MFHI(uint32_t instr, uint32_t hiVal)
   CPU_reg[rd(instr)] = CPU_Hi;
 }
 
-void CPU_MTHI(uint32_t instr, uint32_t rdVal)
+void CPU_MTHI(uint32_t instr, uint32_t rsVal)
 {
-  // Hi = Rd
-  Validate(&CPU_reg[rd(instr)], rdVal);
+  // Hi = Rs
+  Validate(&CPU_reg[rs(instr)], rsVal);
 
-  CPU_Hi = CPU_reg[rd(instr)];
+  CPU_Hi = CPU_reg[rs(instr)];
 }
 
 void CPU_MFLO(uint32_t instr, uint32_t loVal)
@@ -1610,12 +1358,12 @@ void CPU_MFLO(uint32_t instr, uint32_t loVal)
   CPU_reg[rd(instr)] = CPU_Lo;
 }
 
-void CPU_MTLO(uint32_t instr, uint32_t rdVal)
+void CPU_MTLO(uint32_t instr, uint32_t rsVal)
 {
-  // Lo = Rd
-  Validate(&CPU_reg[rd(instr)], rdVal);
+  // Lo = Rs
+  Validate(&CPU_reg[rs(instr)], rsVal);
 
-  CPU_Lo = CPU_reg[rd(instr)];
+  CPU_Lo = CPU_reg[rs(instr)];
 }
 
 void CPU_MFC0(uint32_t instr, uint32_t rdVal)

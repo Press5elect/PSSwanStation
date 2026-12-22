@@ -7,6 +7,10 @@ change; when a test build confirms something, move it from the first list to the
 
 From build 32 (not yet in a test build), checked on the PC only:
 
+- PGXP's arithmetic (CHANGELOG): `ps5/tests/pgxp/run.sh` compares it with the CPU's: 19 kinds of check
+  wrong before, none now. In the one real game tried, nearly every corner (326226 of 328000) had its
+  precise position before and after, in both modes, and the picture is the same: no game is known that
+  looks better for it.
 - Replaced code that went on running (CHANGELOG): `ps5/tests/codecache/run.sh`, ten checks in each of
   six CPU modes (interpreter, cached interpreter, recompiler, with the lookup table, and both with 8 MB):
   14 wrong before, none now; the old code read a freed block under AddressSanitizer. One real game's

@@ -1235,7 +1235,16 @@ bool CodeGenerator::Compile_Bitwise(const CodeBlockInstruction& cbi)
       {
         case InstructionFunct::or_:
         {
-          if (g_settings.UsingPGXPCPUMode())
+          // or with nothing is a move
+          if (g_settings.gpu_pgxp_enable && (lhs.HasConstantValue(0) || rhs.HasConstantValue(0)))
+          {
+            const bool from_rs = rhs.HasConstantValue(0);
+            const Reg from = from_rs ? cbi.instruction.r.rs.GetValue() : cbi.instruction.r.rt.GetValue();
+            EmitFunctionCall(nullptr, &PGXP::CPU_MOVE,
+                             Value::FromConstantU32((static_cast<uint32_t>(dest) << 8) | static_cast<uint32_t>(from)),
+                             from_rs ? lhs : rhs);
+          }
+          else if (g_settings.UsingPGXPCPUMode())
             EmitFunctionCall(nullptr, &PGXP::CPU_OR_, Value::FromConstantU32(cbi.instruction.bits), lhs, rhs);
 
           result = OrValues(lhs, rhs);
@@ -1815,6 +1824,13 @@ bool CodeGenerator::Compile_Add(const CodeBlockInstruction& cbi)
     EmitFunctionCall(nullptr, &PGXP::CPU_MOVE,
                      Value::FromConstantU32((static_cast<uint32_t>(dest) << 8) | (static_cast<uint32_t>(lhs_src))), lhs);
   }
+  else if (g_settings.gpu_pgxp_enable && cbi.instruction.op == InstructionOp::funct && lhs.HasConstantValue(0))
+  {
+    EmitFunctionCall(
+      nullptr, &PGXP::CPU_MOVE,
+      Value::FromConstantU32((static_cast<uint32_t>(dest) << 8) | static_cast<uint32_t>(cbi.instruction.r.rt.GetValue())),
+      rhs);
+  }
   else if (g_settings.UsingPGXPCPUMode())
   {
     if (cbi.instruction.op != InstructionOp::funct)
@@ -1942,7 +1958,7 @@ bool CodeGenerator::Compile_Divide(const CodeBlockInstruction& cbi)
   Value denom = m_register_cache.ReadGuestRegister(cbi.instruction.r.rt);
 
   if (g_settings.UsingPGXPCPUMode())
-    EmitFunctionCall(nullptr, &PGXP::CPU_DIV, Value::FromConstantU32(cbi.instruction.bits), num, denom);
+    EmitFunctionCall(nullptr, &PGXP::CPU_DIVU, Value::FromConstantU32(cbi.instruction.bits), num, denom);
 
   if (num.IsConstant() && denom.IsConstant())
   {
@@ -2143,7 +2159,7 @@ bool CodeGenerator::Compile_SetLess(const CodeBlockInstruction& cbi)
     value_spec = static_cast<uint32_t>(signed_comparison ? (static_cast<int32_t>(*lhs_spec) < static_cast<int32_t>(*rhs_spec)) :
                                                   (*lhs_spec < *rhs_spec));
   }
-  SpeculativeWriteReg(cbi.instruction.r.rd, value_spec);
+  SpeculativeWriteReg(dest, value_spec);
 
   InstructionEpilogue(cbi);
   return true;

@@ -554,6 +554,20 @@ restart_instruction:
           const uint32_t new_value = ReadReg(inst.r.rs) | ReadReg(inst.r.rt);
           if constexpr (pgxp_mode >= PGXPMode::CPU)
             PGXP::CPU_OR_(inst.bits, ReadReg(inst.r.rs), ReadReg(inst.r.rt));
+          else if constexpr (pgxp_mode >= PGXPMode::Memory)
+          {
+            // or with nothing is a move
+            if (ReadReg(inst.r.rt) == 0)
+            {
+              PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd.GetValue()) << 8) | static_cast<uint32_t>(inst.r.rs.GetValue()),
+                             new_value);
+            }
+            else if (ReadReg(inst.r.rs) == 0)
+            {
+              PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd.GetValue()) << 8) | static_cast<uint32_t>(inst.r.rt.GetValue()),
+                             new_value);
+            }
+          }
 
           WriteReg(inst.r.rd, new_value);
         }
@@ -599,6 +613,11 @@ restart_instruction:
               PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd.GetValue()) << 8) | static_cast<uint32_t>(inst.r.rs.GetValue()),
                              old_value);
             }
+            else if (old_value == 0)
+            {
+              PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd.GetValue()) << 8) | static_cast<uint32_t>(inst.r.rt.GetValue()),
+                             add_value);
+            }
           }
 
           WriteReg(inst.r.rd, new_value);
@@ -618,6 +637,11 @@ restart_instruction:
             {
               PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd.GetValue()) << 8) | static_cast<uint32_t>(inst.r.rs.GetValue()),
                              old_value);
+            }
+            else if (old_value == 0)
+            {
+              PGXP::CPU_MOVE((static_cast<uint32_t>(inst.r.rd.GetValue()) << 8) | static_cast<uint32_t>(inst.r.rt.GetValue()),
+                             add_value);
             }
           }
 
