@@ -7,6 +7,12 @@ change; when a test build confirms something, move it from the first list to the
 
 From build 32 (not yet in a test build), checked on the PC only:
 
+- The software renderer's output (CHANGELOG; `gpu_sw.cpp`): `ps5/tests/display/run.sh`, now also with a
+  movie across video memory's right edge and an odd number of columns cut off. The title takes 32-bit
+  pictures from it; the libretro core still gives 16-bit ones, and there full green is full now too.
+  What it draws needed no change: `ps5/tests/gpu/programs.sh` runs nine of ps1-tests' GPU programs from a
+  disc, against the console's video memory. Software: no pixel differs. Vulkan at 1x: 2345 (triangle)
+  and 214 (uv-interpolation) pixels, a step of 1 in 31, the cut off colour steps known below.
 - The geometry engine (CHANGELOG): `ps5/tests/gte/run.sh LOG`, against ps1-tests' recording of a console
   (gte-fuzz: 1150 commands, every register), as the interpreter and as the recompiler call it: all as on
   the console. A program giving commands 00h and 1Ah crashed the recompiler before. Only 00h was

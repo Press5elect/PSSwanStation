@@ -323,8 +323,13 @@ def main():
                         help="with --texpage: a 64 x 64 polygon drawn from the texture as well")
     parser.add_argument("--texpage-copy", action="store_true",
                         help="with --texpage: that polygon's texels uploaded again lower in the page, and drawn from")
+    parser.add_argument("--exe", metavar="FILE", help="a PS-X EXE to boot instead of the program of its own")
     args = parser.parse_args()
     exe = None
+    if args.exe:
+        with open(args.exe, "rb") as f:
+            exe = f.read()
+        exe += b"\0" * (-len(exe) % 2048)
     if args.texpage:
         exe = texpage_program(int(args.colour, 16), args.texpage_polygon or args.texpage_copy, args.texpage_copy)
         page, clut = texpage_data()

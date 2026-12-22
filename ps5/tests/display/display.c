@@ -3,7 +3,7 @@
  * After a few frames of white a grey 24-bit picture, as a movie's, with red in video memory to the
  * right of it and under it, for 150 frames. Then a green 15-bit picture, whose
  * display goes off after 70 frames for 80 (GP1(03h)): a black picture, by
- * psx-spx. Each upload takes some 25 frames, run from the BIOS.
+ * psx-spx. Then a white one, and a movie across the edge of video memory. Each upload takes some 25 frames, run from the BIOS.
  *
  * SPDX-FileCopyrightText: 2026 Press5elect
  * SPDX-License-Identifier: GPL-3.0-or-later
@@ -60,7 +60,9 @@ void test_main(void)
 	GP1(0x00000000u);
 	GP1(0x04000001u);
 	GP1(0x05000000u);
-	GP1(0x06000000u | 0x260u | ((0x260u + 320 * 8) << 12));
+	/* Mode 1 starts 13 pixels to the left of what a screen shows: an odd number is cut off. */
+	const u32 left = param_mode == 1 ? 0x260u - 13 * 8 : 0x260u;
+	GP1(0x06000000u | left | ((left + 320 * 8) << 12));
 	GP1(0x07000000u | 0x10u | ((0x10u + 240) << 10));
 	/* First a white one, wider: the software renderer's texture keeps what it had. */
 	GP1(0x08000003u);
@@ -82,6 +84,21 @@ void test_main(void)
 	frames(70);
 	GP1(0x03000001u);
 	frames(80);
+	GP1(0x03000000u);
+	frames(70);
+	/* White, then a movie that goes on from video memory's right edge to its left, red 0xC1, green
+	 * 0x42 and blue 0x23, none of which has only its upper five bits. */
+	GP1(0x03000001u);
+	GP0(0x02FFFFFFu);
+	GP0(0);
+	GP0((256u << 16) | 640u);
+	wait_gpu();
+	GP1(0x03000000u);
+	frames(80);
+	GP1(0x03000001u);
+	GP1(0x05000000u | 704u);
+	GP1(0x08000011u);
+	put(704, 0, 480, 240, 0x42C1, 0xC123, 0x2342);
 	GP1(0x03000000u);
 	for (;;)
 	{

@@ -86,6 +86,24 @@ void GPU_SW::UpdateSettings()
   m_backend.UpdateSettings();
 }
 
+// 5 bits to 8 with 31 as 255, rounded as the other renderers' output is (VRAMRGBA5551ToRGBA8888).
+ALWAYS_INLINE static constexpr uint32_t Expand5To8(uint32_t value)
+{
+  return (value * 527u + 23u) >> 6;
+}
+
+#if defined(CPU_X64)
+ALWAYS_INLINE static __m128i Expand5To8(__m128i value)
+{
+  return _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(value, _mm_set1_epi16(527)), _mm_set1_epi16(23)), 6);
+}
+#elif defined(CPU_AARCH64)
+ALWAYS_INLINE static uint16x8_t Expand5To8(uint16x8_t value)
+{
+  return vshrq_n_u16(vaddq_u16(vmulq_n_u16(value, 527), vdupq_n_u16(23)), 6);
+}
+#endif
+
 template<HostDisplayPixelFormat out_format, typename out_type>
 static void CopyOutRow16(const uint16_t* src_ptr, out_type* dst_ptr, uint32_t width);
 
@@ -101,16 +119,16 @@ ALWAYS_INLINE uint16_t VRAM16ToOutput<HostDisplayPixelFormat::RGBA5551, uint16_t
 template<>
 ALWAYS_INLINE uint16_t VRAM16ToOutput<HostDisplayPixelFormat::RGB565, uint16_t>(uint16_t value)
 {
-  return ((value & 0x3E0) << 1) | ((value & 0x20) << 1) | ((value >> 10) & 0x1F) | ((value & 0x1F) << 11);
+  return ((value & 0x3E0) << 1) | ((value & 0x200) >> 4) | ((value >> 10) & 0x1F) | ((value & 0x1F) << 11);
 }
 
 template<>
 ALWAYS_INLINE uint32_t VRAM16ToOutput<HostDisplayPixelFormat::RGBA8, uint32_t>(uint16_t value)
 {
   const uint32_t value32 = static_cast<uint32_t>(value);
-  const uint32_t r = (value32 & 31u) << 3;
-  const uint32_t g = ((value32 >> 5) & 31u) << 3;
-  const uint32_t b = ((value32 >> 10) & 31u) << 3;
+  const uint32_t r = Expand5To8(value32 & 31u);
+  const uint32_t g = Expand5To8((value32 >> 5) & 31u);
+  const uint32_t b = Expand5To8((value32 >> 10) & 31u);
   const uint32_t a = ((value >> 15) != 0) ? 255 : 0;
   return static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16) | (static_cast<uint32_t>(a) << 24);
 }
@@ -119,9 +137,9 @@ template<>
 ALWAYS_INLINE uint32_t VRAM16ToOutput<HostDisplayPixelFormat::BGRA8, uint32_t>(uint16_t value)
 {
   const uint32_t value32 = static_cast<uint32_t>(value);
-  const uint32_t r = (value32 & 31u) << 3;
-  const uint32_t g = ((value32 >> 5) & 31u) << 3;
-  const uint32_t b = ((value32 >> 10) & 31u) << 3;
+  const uint32_t r = Expand5To8(value32 & 31u);
+  const uint32_t g = Expand5To8((value32 >> 5) & 31u);
+  const uint32_t b = Expand5To8((value32 >> 10) & 31u);
   return static_cast<uint32_t>(b) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(r) << 16) | (0xFF000000u);
 }
 
@@ -184,7 +202,7 @@ ALWAYS_INLINE void CopyOutRow16<HostDisplayPixelFormat::RGB565, uint16_t>(const 
     __m128i value = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_ptr));
     src_ptr += 8;
     __m128i a = _mm_slli_epi16(_mm_and_si128(value, _mm_set1_epi16(static_cast<int16_t>(0x3E0))), 1);
-    __m128i b = _mm_slli_epi16(_mm_and_si128(value, _mm_set1_epi16(static_cast<int16_t>(0x20))), 1);
+    __m128i b = _mm_srli_epi16(_mm_and_si128(value, _mm_set1_epi16(static_cast<int16_t>(0x200))), 4);
     __m128i c = _mm_and_si128(_mm_srli_epi16(value, 10), single_mask);
     __m128i d = _mm_slli_epi16(_mm_and_si128(value, single_mask), 11);
     value = _mm_or_si128(_mm_or_si128(_mm_or_si128(a, b), c), d);
@@ -199,7 +217,7 @@ ALWAYS_INLINE void CopyOutRow16<HostDisplayPixelFormat::RGB565, uint16_t>(const 
     uint16x8_t value = vld1q_u16(src_ptr);
     src_ptr += 8;
     uint16x8_t a = vshlq_n_u16(vandq_u16(value, vdupq_n_u16(0x3E0)), 1); // (value & 0x3E0) << 1
-    uint16x8_t b = vshlq_n_u16(vandq_u16(value, vdupq_n_u16(0x20)), 1);  // (value & 0x20) << 1
+    uint16x8_t b = vshrq_n_u16(vandq_u16(value, vdupq_n_u16(0x200)), 4); // (value & 0x200) >> 4
     uint16x8_t c = vandq_u16(vshrq_n_u16(value, 10), single_mask);       // ((value >> 10) & 0x1F)
     uint16x8_t d = vshlq_n_u16(vandq_u16(value, single_mask), 11);       // ((value & 0x1F) << 11)
     value = vorrq_u16(vorrq_u16(vorrq_u16(a, b), c), d);
@@ -225,9 +243,9 @@ ALWAYS_INLINE void CopyOutRow16<HostDisplayPixelFormat::RGBA8, uint32_t>(const u
     __m128i value = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_ptr));
     src_ptr += 8;
     /* Extract 5-bit channels, then scale to 8 bits. */
-    __m128i r8 = _mm_slli_epi16(_mm_and_si128(value, single_mask), 3);
-    __m128i g8 = _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(value,  5), single_mask), 3);
-    __m128i b8 = _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(value, 10), single_mask), 3);
+    __m128i r8 = Expand5To8(_mm_and_si128(value, single_mask));
+    __m128i g8 = Expand5To8(_mm_and_si128(_mm_srli_epi16(value,  5), single_mask));
+    __m128i b8 = Expand5To8(_mm_and_si128(_mm_srli_epi16(value, 10), single_mask));
     /* Alpha: bit 15 expanded.  Arithmetic right shift by 15 fills the
      * lane with 0xFFFF when the STP bit was set and 0x0000 otherwise;
      * left-shifting by 8 leaves 0xFF (or 0x00) in the high byte where
@@ -248,9 +266,9 @@ ALWAYS_INLINE void CopyOutRow16<HostDisplayPixelFormat::RGBA8, uint32_t>(const u
   {
     uint16x8_t value = vld1q_u16(src_ptr);
     src_ptr += 8;
-    uint16x8_t r8 = vshlq_n_u16(vandq_u16(value, single_mask), 3);
-    uint16x8_t g8 = vshlq_n_u16(vandq_u16(vshrq_n_u16(value,  5), single_mask), 3);
-    uint16x8_t b8 = vshlq_n_u16(vandq_u16(vshrq_n_u16(value, 10), single_mask), 3);
+    uint16x8_t r8 = Expand5To8(vandq_u16(value, single_mask));
+    uint16x8_t g8 = Expand5To8(vandq_u16(vshrq_n_u16(value,  5), single_mask));
+    uint16x8_t b8 = Expand5To8(vandq_u16(vshrq_n_u16(value, 10), single_mask));
     /* Arithmetic >> 15 on the signed reinterpretation gives -1 (0xFFFF)
      * or 0 per lane based on the STP bit; << 8 leaves 0xFF or 0 in the
      * high byte. */
@@ -284,9 +302,9 @@ ALWAYS_INLINE void CopyOutRow16<HostDisplayPixelFormat::BGRA8, uint32_t>(const u
   {
     __m128i value = _mm_loadu_si128(reinterpret_cast<const __m128i*>(src_ptr));
     src_ptr += 8;
-    __m128i r8 = _mm_slli_epi16(_mm_and_si128(value, single_mask), 3);
-    __m128i g8 = _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(value,  5), single_mask), 3);
-    __m128i b8 = _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(value, 10), single_mask), 3);
+    __m128i r8 = Expand5To8(_mm_and_si128(value, single_mask));
+    __m128i g8 = Expand5To8(_mm_and_si128(_mm_srli_epi16(value,  5), single_mask));
+    __m128i b8 = Expand5To8(_mm_and_si128(_mm_srli_epi16(value, 10), single_mask));
     /* Pack pairs so the unpack interleaves them into B|G|R|A bytes. */
     __m128i bg = _mm_or_si128(b8, _mm_slli_epi16(g8, 8));
     __m128i ra = _mm_or_si128(r8, alpha_hi);
@@ -302,9 +320,9 @@ ALWAYS_INLINE void CopyOutRow16<HostDisplayPixelFormat::BGRA8, uint32_t>(const u
   {
     uint16x8_t value = vld1q_u16(src_ptr);
     src_ptr += 8;
-    uint16x8_t r8 = vshlq_n_u16(vandq_u16(value, single_mask), 3);
-    uint16x8_t g8 = vshlq_n_u16(vandq_u16(vshrq_n_u16(value,  5), single_mask), 3);
-    uint16x8_t b8 = vshlq_n_u16(vandq_u16(vshrq_n_u16(value, 10), single_mask), 3);
+    uint16x8_t r8 = Expand5To8(vandq_u16(value, single_mask));
+    uint16x8_t g8 = Expand5To8(vandq_u16(vshrq_n_u16(value,  5), single_mask));
+    uint16x8_t b8 = Expand5To8(vandq_u16(vshrq_n_u16(value, 10), single_mask));
     uint16x8x2_t pair;
     pair.val[0] = vorrq_u16(b8, vshlq_n_u16(g8, 8));   // B|G in u16 lanes
     pair.val[1] = vorrq_u16(r8, alpha_hi);              // R|A (A=0xFF) in u16 lanes
@@ -438,7 +456,8 @@ void GPU_SW::CopyOut24Bit(uint32_t src_x, uint32_t src_y, uint32_t skip_x, uint3
   const uint32_t rows = height >> interlaced_shift;
   dst_stride <<= interlaced_shift;
 
-  if ((src_x + width) <= VRAM_WIDTH && (src_y + (rows << interleaved_shift)) <= VRAM_HEIGHT)
+  // Three bytes a pixel, so a line takes one and a half times its width in video memory.
+  if ((src_x + ((skip_x + width) * 3 + 1) / 2) <= VRAM_WIDTH && (src_y + (rows << interleaved_shift)) <= VRAM_HEIGHT)
   {
     const uint8_t* src_ptr = reinterpret_cast<const uint8_t*>(&m_vram_ptr[src_y * VRAM_WIDTH + src_x]) + (skip_x * 3);
     const uint32_t src_stride = (VRAM_WIDTH << interleaved_shift) * sizeof(uint16_t);
@@ -508,7 +527,7 @@ void GPU_SW::CopyOut24Bit(uint32_t src_x, uint32_t src_y, uint32_t skip_x, uint3
         const uint32_t offset = (src_x + (((skip_x + col) * 3) / 2));
         const uint16_t s0 = src_row_ptr[offset % VRAM_WIDTH];
         const uint16_t s1 = src_row_ptr[(offset + 1) % VRAM_WIDTH];
-        const uint8_t shift = static_cast<uint8_t>(col & 1u) * 8;
+        const uint8_t shift = static_cast<uint8_t>((skip_x + col) & 1u) * 8;
         const uint32_t rgb = (((static_cast<uint32_t>(s1) << 16) | static_cast<uint32_t>(s0)) >> shift);
 
         if constexpr (display_format == HostDisplayPixelFormat::RGBA8)
@@ -521,11 +540,11 @@ void GPU_SW::CopyOut24Bit(uint32_t src_x, uint32_t src_y, uint32_t skip_x, uint3
         }
         else if constexpr (display_format == HostDisplayPixelFormat::RGB565)
         {
-          *(dst_row_ptr++) = ((rgb >> 3) & 0x1F) | (((rgb >> 10) << 5) & 0x7E0) | (((rgb >> 19) << 11) & 0x3E0000);
+          *(dst_row_ptr++) = static_cast<uint16_t>(((rgb & 0xF8) << 8) | ((rgb >> 5) & 0x7E0) | ((rgb >> 19) & 0x1F));
         }
         else if constexpr (display_format == HostDisplayPixelFormat::RGBA5551)
         {
-          *(dst_row_ptr++) = ((rgb >> 3) & 0x1F) | (((rgb >> 11) << 5) & 0x3E0) | (((rgb >> 19) << 10) & 0x1F0000);
+          *(dst_row_ptr++) = static_cast<uint16_t>(((rgb & 0xF8) << 7) | ((rgb >> 6) & 0x3E0) | ((rgb >> 19) & 0x1F));
         }
       }
 

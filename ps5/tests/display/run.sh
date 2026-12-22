@@ -26,24 +26,27 @@ llvm-objcopy -O binary -j .reset -j .magic -j .params -j .exc -j .text -j .rodat
 
 run()
 {
-    local name=$1 renderer=$2 scale=$3 root="$out/root-$1"
+    local name=$1 renderer=$2 scale=$3 mode=$4 root="$out/root-$1" crop=None
+    [[ $mode == 0 ]] || crop=Overscan
     rm -rf "$root"
     mkdir -p "$root/bios" "$root/data"
-    python3 "$guest/mkrom.py" "$out/display.rom" "$root/bios/scph5501.bin"
+    python3 "$guest/mkrom.py" "$out/display.rom" "$root/bios/scph5501.bin" 1 "$mode"
     cp -- "$src/ps5/CHANGELOG.txt" "$root/"
     printf 'splash = 0\nseen_build = 1000000\nupdate_check = 0\ncovers = 0\n' > "$root/frontend.cfg"
     printf '%s\n' "swanstation_GPU_Renderer = \"$renderer\"" "swanstation_GPU_ResolutionScale = \"$scale\"" \
-        'swanstation_BIOS = "scph5501.bin"' 'swanstation_Display_CropMode = "None"' \
+        'swanstation_BIOS = "scph5501.bin"' "swanstation_Display_CropMode = \"$crop\"" \
         'swanstation_GPU_ChromaSmoothing24Bit = "true"' 'swanstation_GPU_ShaderPrecompile = "Disabled"' \
         > "$root/data/options.cfg"
-    printf '100 shot movie\n250 shot on\n320 shot off\n400 shot again\n' > "$root/script.txt"
+    printf '100 shot movie\n250 shot on\n320 shot off\n400 shot again\n500 shot white\n640 shot edge\n' > "$root/script.txt"
     (cd "$host" && SWANSTATION_BOOT_BIOS=1 SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" \
-        SWANSTATION_SCRIPT="$root/script.txt" SWANSTATION_FRAMES=410 SWANSTATION_SIZE=1280x960 \
+        SWANSTATION_SCRIPT="$root/script.txt" SWANSTATION_FRAMES=650 SWANSTATION_SIZE=1280x960 \
         timeout 120 ./swanstation > "$root/run.log" 2>&1) || true
 }
 
-run software Software 1 &
-run vulkan1 Vulkan 1 &
-run vulkan4 Vulkan 4 &
+run software Software 1 0 &
+run software-cut Software 1 1 &
+run vulkan1 Vulkan 1 0 &
+run vulkan1-cut Vulkan 1 1 &
+run vulkan4 Vulkan 4 0 &
 wait
-python3 -I "$here/display.py" "$out" software vulkan1 vulkan4
+python3 -I "$here/display.py" "$out" software software-cut vulkan1 vulkan1-cut vulkan4
