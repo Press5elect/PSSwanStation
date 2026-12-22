@@ -138,6 +138,15 @@ Build 32 (not yet released)
   - Chroma Smoothing (24-bit), for movies, took colours from beside the
     picture in video memory: a coloured line of a pixel or two down the
     right side and along the bottom.
+  - Hardware ports used at other sizes than their own, from what is known of
+    the console (psx-spx). A DMA length written in halves lost its other
+    half; the mirrors of the DMA control ports were missing; a byte written
+    to an odd sound chip address wrote the port, which the console ignores;
+    the mode and control of the controller and serial ports read at once
+    came without the control; the base address ports had the wrong fixed
+    bits; reads from the expansion port took no time.
+  - A game that wrote just past the memory control ports wrote over the
+    emulator's own memory.
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).

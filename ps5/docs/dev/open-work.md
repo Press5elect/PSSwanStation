@@ -14,6 +14,11 @@ From build 32 (not yet in a test build), checked on the PC only:
   black instead of a standing picture between scenes, and no flashes. Known: the OpenGL and Direct3D
   renderers, not in the title, keep the last picture and the old smoothing. An interlaced game with
   Disable Interlacing off is woven only; blending its fields, or only where they move, is not done.
+- Hardware ports at odd sizes (CHANGELOG): `ps5/tests/bus/run.sh`, a program that writes and reads
+  them, with the interpreter and the recompiler, against psx-spx: 11 of 16 checks wrong before in
+  each, none now. No game is known to need them. Known: addresses with nothing behind them read as
+  ones where the console raises an exception; the memory size port does not change what is mapped;
+  loads with the cache isolated read memory, not the cache.
 - Breaks in a game's sound (audio.cpp, CHANGELOG): `ps5/tests/sound-gaps/run.sh`. A 440 Hz tone
   paused, emptied, run dry, given in bursts: the sharpest corner in what comes out was 16000 to
   30000, now 60 (308 after a loaded state; 53 is the tone itself). 400 frames late in ten minutes:

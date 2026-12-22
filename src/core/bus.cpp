@@ -198,6 +198,10 @@ bool DoState(StateWrapper& sw)
   sw.DoArray(m_MEMCTRL.regs, countof(m_MEMCTRL.regs));
   sw.Do(&m_ram_size_reg);
   sw.Do(&m_tty_line_buffer);
+
+  // All follow from the registers; older states have none for the expansion regions.
+  if (sw.IsReading())
+    RecalculateMemoryTimings();
   return !sw.HasError();
 }
 
@@ -256,6 +260,10 @@ void RecalculateMemoryTimings()
     CalculateMemoryTiming(m_MEMCTRL.cdrom_delay_size, m_MEMCTRL.common_delay);
   std::tie(m_spu_access_time[0], m_spu_access_time[1], m_spu_access_time[2]) =
     CalculateMemoryTiming(m_MEMCTRL.spu_delay_size, m_MEMCTRL.common_delay);
+  std::tie(m_exp1_access_time[0], m_exp1_access_time[1], m_exp1_access_time[2]) =
+    CalculateMemoryTiming(m_MEMCTRL.exp1_delay_size, m_MEMCTRL.common_delay);
+  std::tie(m_exp2_access_time[0], m_exp2_access_time[1], m_exp2_access_time[2]) =
+    CalculateMemoryTiming(m_MEMCTRL.exp2_delay_size, m_MEMCTRL.common_delay);
 }
 
 bool AllocateMemory(bool enable_8mb_ram)
@@ -699,7 +707,7 @@ static TickCount DoEXP2Access(uint32_t offset, uint32_t& value)
   if (offset == 0x23 || offset == 0x80)
   {
     if (value == '\r') { }
-    else if (value == '\n')
+    else if (value == '\n' || m_tty_line_buffer.size() >= 512) // it is in the save states
       m_tty_line_buffer.clear();
     else
       m_tty_line_buffer += static_cast<char>(static_cast<uint8_t>(value));
@@ -726,6 +734,10 @@ ALWAYS_INLINE static TickCount DoUnknownEXPAccess(uint32_t address, uint32_t& va
 template<MemoryAccessType type, MemoryAccessSize size>
 ALWAYS_INLINE static TickCount DoMemoryControlAccess(uint32_t offset, uint32_t& value)
 {
+  // The ports from 24h on are not there.
+  if (offset >= sizeof(m_MEMCTRL.regs))
+    return DoInvalidAccess(type, size, MEMCTRL_BASE | offset, value);
+
   if constexpr (type == MemoryAccessType::Read)
   {
     value = m_MEMCTRL.regs[FIXUP_WORD_OFFSET(size, offset) / 4];
@@ -737,7 +749,10 @@ ALWAYS_INLINE static TickCount DoMemoryControlAccess(uint32_t offset, uint32_t& 
     const uint32_t index = FIXUP_WORD_OFFSET(size, offset) / 4;
     value = FIXUP_WORD_WRITE_VALUE(size, offset, value);
 
-    const uint32_t write_mask = (index == 8) ? COMDELAY::WRITE_MASK : MEMDELAY::WRITE_MASK;
+    // The first two are base addresses, whose bits 24-31 are fixed.
+    const uint32_t write_mask = (index < 2)  ? UINT32_C(0x00FFFFFF) :
+                                (index == 8) ? COMDELAY::WRITE_MASK :
+                                               MEMDELAY::WRITE_MASK;
     const uint32_t new_value = (m_MEMCTRL.regs[index] & ~write_mask) | (value & write_mask);
     if (m_MEMCTRL.regs[index] != new_value)
     {
@@ -771,6 +786,12 @@ ALWAYS_INLINE static TickCount DoPadAccess(uint32_t offset, uint32_t& value)
   {
     value = g_pad.ReadRegister(FIXUP_HALFWORD_OFFSET(size, offset));
     value = FIXUP_HALFWORD_READ_VALUE(size, offset, value);
+    // Mode and control, and the baud rate in the upper half, are 16 bits each.
+    if constexpr (size == MemoryAccessSize::Word)
+    {
+      if (offset & 8u)
+        value = (value & 0xFFFFu) | (g_pad.ReadRegister(offset + 2u) << 16);
+    }
     return 2;
   }
   g_pad.WriteRegister(FIXUP_HALFWORD_OFFSET(size, offset), FIXUP_HALFWORD_WRITE_VALUE(size, offset, value));
@@ -784,6 +805,12 @@ ALWAYS_INLINE static TickCount DoSIOAccess(uint32_t offset, uint32_t& value)
   {
     value = g_sio.ReadRegister(FIXUP_HALFWORD_OFFSET(size, offset));
     value = FIXUP_HALFWORD_READ_VALUE(size, offset, value);
+    // Mode and control, and the baud rate in the upper half, are 16 bits each.
+    if constexpr (size == MemoryAccessSize::Word)
+    {
+      if (offset & 8u)
+        value = (value & 0xFFFFu) | (g_sio.ReadRegister(offset + 2u) << 16);
+    }
     return 2;
   }
   g_sio.WriteRegister(FIXUP_HALFWORD_OFFSET(size, offset), FIXUP_HALFWORD_WRITE_VALUE(size, offset, value));
@@ -949,8 +976,9 @@ ALWAYS_INLINE static TickCount DoAccessSPU(uint32_t offset, uint32_t& value)
 
       case MemoryAccessSize::Byte:
       {
-        g_spu.WriteRegister(FIXUP_HALFWORD_OFFSET(size, offset),
-                            static_cast<uint16_t>(FIXUP_HALFWORD_READ_VALUE(size, offset, value)));
+        // At an even address all 16 bits are written, at an odd one nothing (psx-spx).
+        if ((offset & 1u) == 0)
+          g_spu.WriteRegister(offset, static_cast<uint16_t>(value));
         break;
       }
     }
@@ -967,7 +995,18 @@ ALWAYS_INLINE static TickCount DoDMAAccess(uint32_t offset, uint32_t& value)
     value = FIXUP_WORD_READ_VALUE(size, offset, value);
     return 2;
   }
-  g_dma.WriteRegister(FIXUP_WORD_OFFSET(size, offset), FIXUP_WORD_WRITE_VALUE(size, offset, value));
+  value = FIXUP_WORD_WRITE_VALUE(size, offset, value);
+  // Of the DMA ports only a channel's length takes a byte or half of it, and
+  // keeps the rest; the others take all 32 bits (psx-spx, I/O Write Datasize).
+  if constexpr (size != MemoryAccessSize::Word)
+  {
+    if (offset < 0x70u && (offset & 0x0Cu) == 0x04u)
+    {
+      const uint32_t mask = ((size == MemoryAccessSize::Byte) ? 0xFFu : 0xFFFFu) << ((offset & 3u) * 8u);
+      value = (g_dma.ReadRegister(offset & ~3u) & ~mask) | (value & mask);
+    }
+  }
+  g_dma.WriteRegister(FIXUP_WORD_OFFSET(size, offset), value);
   return 0;
 }
 

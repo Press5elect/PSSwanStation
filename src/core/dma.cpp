@@ -106,6 +106,7 @@ uint32_t DMA::ReadRegister(uint32_t offset)
       case 0x04:
         return m_state[channel_index].block_control.bits;
       case 0x08:
+      case 0x0C: // its mirror
         return m_state[channel_index].channel_control.bits;
       default:
         break;
@@ -142,6 +143,7 @@ void DMA::WriteRegister(uint32_t offset, uint32_t value)
       }
 
       case 0x08:
+      case 0x0C: // its mirror
       {
         // HACK: Due to running DMA in slices, we can't wait for the current halt time to finish before running the
         // first block of a new channel. This affects games like FF8, where they kick a SPU transfer while a GPU
