@@ -7,6 +7,12 @@ change; when a test build confirms something, move it from the first list to the
 
 From build 32 (not yet in a test build), checked on the PC only:
 
+- The resampler (`ps5/src/resample.h`, CHANGELOG): `ps5/tests/resample/run.sh` measures tones through
+  audio.cpp, and that the ring neither runs dry nor over for five minutes with each Audio Latency and
+  the game 0.1 % off. At 0.4 % off, near the 0.5 % the ratio may be nudged by, the 32 and 16 ms
+  settings run dry now and then, as they did before. What is left on a game's tones (-64 dB at 1 kHz)
+  is that nudge. A second of sound costs about 1 ms on the PC (0.4 before). To hear on the console:
+  music with cymbals, and that the shorter latencies do not crackle more than they did.
 - The sound chip (CHANGELOG): `ps5/tests/spu/run.sh`, a program that plays on it and reads back its
   registers and memory, against numbers worked out from psx-spx and from the measurements noted in
   PCSX-Redux's source (GPL; SCPH-1000, 1001, 9002): 21 of 31 checks were wrong before, none now. There is no

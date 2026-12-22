@@ -290,10 +290,11 @@ Frames readWav(const std::string& path)
 void loadBanks()
 {
 	static const char *const names[2] = { "glass", "paper" };
+	Bank read[2];
 	for (int set = 0; set < 2; set++)
 	{
 		const std::string dir = appDir + "assets/hui/sfx/" + names[set] + "/";
-		Bank bank;
+		Bank& bank = read[set];
 		int count = 0;
 		if (DIR *list = opendir(dir.c_str()))
 		{
@@ -315,9 +316,19 @@ void loadBanks()
 			closedir(list);
 		}
 		diag::mark("sound: the kit's %s set: %d recordings", names[set], count);
-		std::lock_guard<std::mutex> lock(bankMutex);
-		banks[set] = std::move(bank);
 	}
+	// Both at once: a set still being read would be taken to lack the sound.
+	std::lock_guard<std::mutex> lock(bankMutex);
+	for (int set = 0; set < 2; set++)
+		banks[set] = std::move(read[set]);
+}
+
+void askForBanks()
+{
+	if (banksAsked)
+		return;
+	banksAsked = true;
+	std::thread(tuning::background(loadBanks)).detach();
 }
 
 // What each of the menus' sounds is called in the kit's sets.
@@ -560,6 +571,9 @@ void init()
 	makeChime();
 	makeUnlock();
 	makeMenu();
+	// Now, not at the first menu sound, which would be another set's.
+	if (options::frontend().soundVolume > 0)
+		askForBanks();
 #if defined(SWANSTATION_HOST)
 	if (const char *dir = getenv("SWANSTATION_SOUND_DUMP"))
 	{
@@ -582,11 +596,7 @@ void play(Id id)
 		audio::playSound(sounds[id]);
 		return;
 	}
-	if (!banksAsked)
-	{
-		banksAsked = true;
-		std::thread(tuning::background(loadBanks)).detach();
-	}
+	askForBanks();
 	// The set chosen, or the theme's (the title's own theme: its own sounds).
 	const int set = settings.soundSet != 0 ? settings.soundSet : ui::themeSounds();
 	Frames frames = set >= 2 ? kitSound(set - 2, id) : nullptr;

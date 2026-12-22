@@ -5,12 +5,14 @@
 	SPDX-License-Identifier: GPL-3.0-or-later
 
 	The emulator runs at the display's pace and the output port at its own
-	48 kHz clock, and the two drift apart. push() resamples linearly into a
+	48 kHz clock, and the two drift apart. push() resamples (resample.h) into a
 	ring the output thread drains, at a ratio nudged by at most 0.5 %,
 	inaudibly, to keep 60 ms in it (or 32 or 16: "Sound delay") (dynamic rate control, as
 	RetroArch and PSFlyCast do). When the game keeps its own exact speed (the
 	pacing setting) the nudging is a fifth of that, only against the two
-	clocks' slow drift. A full ring drops what does not fit instead of holding
+	clocks' slow drift. The nudge follows the ring's level over half a second:
+	it goes up and down with every frame and grain, and the pitch would with it.
+	A full ring drops what does not fit instead of holding
 	the emulator; a dry one plays silence.
 
 	The interface's own sounds (sound.cpp) are 48 kHz already: they are mixed
@@ -21,6 +23,7 @@
 	it plays.
 */
 #include "fe.h"
+#include "resample.h"
 
 #include <algorithm>
 #include <atomic>
@@ -46,7 +49,8 @@ std::mutex mutex;
 std::vector<int16_t> ring(Capacity * 2);
 size_t readPos, writePos, filled;
 double phase;
-int16_t lastL, lastR;
+double nudge;							// -1..1, the ring's level against the target, smoothed
+Resampler game(44100, 48000);
 std::atomic<bool> isPaused{true};
 std::atomic<int> volume{100};
 std::atomic<unsigned> dry{0};
@@ -78,7 +82,7 @@ constexpr size_t StreamCapacity = 48000;
 std::vector<int16_t> stream(StreamCapacity * 2);
 size_t streamRead, streamWrite, streamFilled;
 double streamPhase;
-int16_t streamLastL, streamLastR;
+Resampler video(44100, 48000);
 std::atomic<int> streamVolume{100};
 float musicDuck = 1.f;					// the music's part while a video speaks
 
@@ -191,7 +195,8 @@ void clear()
 	std::lock_guard<std::mutex> lock(mutex);
 	readPos = writePos = filled = 0;
 	phase = 0;
-	lastL = lastR = 0;
+	nudge = 0;
+	game.reset();
 	primed = false;
 }
 
@@ -226,17 +231,17 @@ void push(const int16_t *samples, size_t frames)
 	deviation = std::clamp(deviation, -1.0, 1.0);
 	if (options::frontend().pacing != 0)
 		deviation *= 0.2;
+	nudge += (deviation - nudge) * std::min((double)frames / (InRate * 0.5), 1.0);
 	// More than the target in the ring: consume the input a little faster.
-	const double step = InRate / OutRate * (1.0 + MaxRateDelta * deviation);
+	const double step = InRate / OutRate * (1.0 + MaxRateDelta * nudge);
 	for (size_t i = 0; i < frames; i++)
 	{
-		const int16_t l = samples[i * 2], r = samples[i * 2 + 1];
+		game.push(samples[i * 2], samples[i * 2 + 1]);
 		while (phase < 1.0)
 		{
 			if (filled >= Capacity)
 				break;		// running fast: this output frame is dropped
-			ring[writePos * 2] = (int16_t)(lastL + (l - lastL) * phase);
-			ring[writePos * 2 + 1] = (int16_t)(lastR + (r - lastR) * phase);
+			game.at(phase, ring[writePos * 2], ring[writePos * 2 + 1]);
 			writePos = (writePos + 1) % Capacity;
 			filled++;
 			phase += step;
@@ -245,8 +250,6 @@ void push(const int16_t *samples, size_t frames)
 			phase -= 1.0;
 		else
 			phase = 0;
-		lastL = l;
-		lastR = r;
 	}
 }
 
@@ -275,24 +278,23 @@ void pushStream(const int16_t *samples, size_t frames, int channels, int rate)
 		return;
 	std::lock_guard<std::mutex> lock(mutex);
 	const double step = (double)rate / OutRate;
+	video.setRates(rate, (int)OutRate);
 	for (size_t f = 0; f < frames; f++)
 	{
 		// Mono to both sides; more than two channels: the front two.
 		const int16_t l = samples[f * channels];
 		const int16_t r = channels > 1 ? samples[f * channels + 1] : l;
+		video.push(l, r);
 		while (streamPhase < 1.0)
 		{
 			if (streamFilled >= StreamCapacity)
 				break;		// more than a second ahead: dropped
-			stream[streamWrite * 2] = (int16_t)(streamLastL + (l - streamLastL) * streamPhase);
-			stream[streamWrite * 2 + 1] = (int16_t)(streamLastR + (r - streamLastR) * streamPhase);
+			video.at(streamPhase, stream[streamWrite * 2], stream[streamWrite * 2 + 1]);
 			streamWrite = (streamWrite + 1) % StreamCapacity;
 			streamFilled++;
 			streamPhase += step;
 		}
 		streamPhase = streamPhase >= 1.0 ? streamPhase - 1.0 : 0;
-		streamLastL = l;
-		streamLastR = r;
 	}
 }
 
@@ -301,7 +303,7 @@ void clearStream()
 	std::lock_guard<std::mutex> lock(mutex);
 	streamRead = streamWrite = streamFilled = 0;
 	streamPhase = 0;
-	streamLastL = streamLastR = 0;
+	video.reset();
 }
 
 void setStreamVolume(int percent)

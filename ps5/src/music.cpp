@@ -18,6 +18,7 @@
 	the public domain (ps5/third_party).
 */
 #include "fe.h"
+#include "resample.h"
 
 #include <algorithm>
 #include <atomic>
@@ -182,17 +183,19 @@ Frames toOutput(const int16_t *in, size_t frames, int channels, int rate)
 	const double step = (double)rate / Rate;
 	const size_t outFrames = std::min((size_t)((double)frames / step), MostFrames);
 	auto out = std::make_shared<std::vector<int16_t>>(outFrames * 2);
+	Resampler sound(rate, (int)Rate);
+	const size_t behind = sound.taps() / 2;
+	size_t given = 0;
 	for (size_t i = 0; i < outFrames; i++)
 	{
 		const double at = (double)i * step;
-		const size_t a = (size_t)at, b = std::min(a + 1, frames - 1);
-		const double part = at - (double)a;
-		for (int side = 0; side < 2; side++)
+		const size_t before = (size_t)at;
+		for (; given <= before + behind; given++)
 		{
-			const int channel = channels > 1 ? side : 0;
-			const double x = in[a * (size_t)channels + (size_t)channel], y = in[b * (size_t)channels + (size_t)channel];
-			(*out)[i * 2 + (size_t)side] = (int16_t)(x + (y - x) * part);
+			const int16_t *s = given < frames ? in + given * (size_t)channels : nullptr;
+			sound.push(s ? s[0] : 0, s ? s[channels > 1 ? 1 : 0] : 0);
 		}
+		sound.at(at - (double)before, (*out)[i * 2], (*out)[i * 2 + 1]);
 	}
 	// Its end fades into its beginning's silence, so the turn is not a click.
 	const size_t fade = std::min(outFrames / 4, (size_t)(Rate * 0.05));

@@ -115,6 +115,15 @@ Build 32 (not yet released)
     Transfers to and from sound memory take the time they take on the
     console (they took half of it), and a voice starts four samples after
     it is told to.
+  - The sound of games, of videos and of your own music files is brought to
+    the console's 48 kHz properly: it was drawn in straight lines between
+    samples, which took the brightness off (3.6 dB at 15 kHz) and added
+    tones that were not in it (17 dB under a 10 kHz one). Now nothing is
+    lost up to 18 kHz, and what is added is 87 dB down. The small changes of
+    speed that keep picture and sound together no longer follow every frame,
+    so the pitch is steadier.
+  - With the Glass or Paper sound set, the first sound after the start was
+    the title's own.
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).
