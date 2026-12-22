@@ -48,6 +48,12 @@ Build 32
     for shows that picture
     ("Texpage picture shown by its palette"): packs made in another save
     (portraits whose neighbours differ) then show too.
+  - Texture packs of texture blocks (block-*.png) work on shapes that read
+    more than 2 x 2 blocks too, up to a whole texture page (backgrounds and
+    large sprites, for one): such a shape kept the game's own texture. It is
+    drawn once for each 2 x 2 blocks, every pixel by one of them only.
+    "Write Out Texture Blocks" writes the blocks of these shapes out as well
+    (issue 12, proposed by Anostraca).
   - The pictures of texture packs (texpage- and texture blocks) keep all of
     their detail with every texture filter: with Bilinear, JINC2 (the
     Beautiful preset's) and xBR they were read once per texel of the game's
@@ -58,6 +64,8 @@ Build 32
   - Textures and palettes that go on from the right edge of the PlayStation's
     video memory to its left were drawn as they had been before a change to
     the part at the left (Vulkan).
+  - At 1x, a texture block's picture went half a texel into the block beside
+    it (Vulkan, a pack in use).
   - Shaded and lit surfaces were a little too dark with the Vulkan renderer,
     at every resolution: it cut colours off where the console rounds them.
   - Textures on polygons at 1x with the Vulkan renderer take the console's

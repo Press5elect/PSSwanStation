@@ -663,14 +663,24 @@ protected:
     if (m_texture_blocks_active)
       MarkTextureBlockTilesDrawnSlow(left, right, top, bottom);
   }
+  // One drawing of a primitive: what its vertices carry (BatchVertex::replacement, replacement_slots).
+  struct TextureBlockPart
+  {
+    uint32_t replacement;
+    uint32_t slots;
+  };
+  // A page is at most 8 x 8 blocks (15 bits), a part 2 x 2 of them.
+  static constexpr uint32_t MAX_TEXTURE_BLOCK_PARTS = 16;
+  using TextureBlockParts = std::array<TextureBlockPart, MAX_TEXTURE_BLOCK_PARTS>;
   // The pack's pictures for a primitive reading texels [min_u, max_u] x
-  // [min_v, max_v] of the current page; false when there are none (it reads
-  // more than 2 x 2 blocks, a texture window, a block drawn by the GPU...).
+  // [min_v, max_v] of the current page: how many times it is drawn for them, each
+  // time with one of `parts` (more than once when it reads more than 2 x 2
+  // blocks); 0 when there are none (a texture window, a block drawn by the GPU...).
   // A polygon gives its vertices' coordinates (whose far edges it does not
   // read, so a texpage- rectangle ending there counts), a sprite its texels.
   // May flush the batch (a slot reused), and leaves room for the primitive.
-  bool LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
-                           uint32_t* replacement, uint32_t* replacement_slots);
+  uint32_t LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
+                               TextureBlockParts& parts);
   // PSSwanStation: texpage-*.png pictures (gpu_hw_texture_pages.cpp), looked for first by
   // LookupTextureBlocks: a primitive reading only texels within one named rectangle whose
   // texels and palette entries hash to a name's.

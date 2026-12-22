@@ -25,8 +25,18 @@
 //                      bit 29     two rows
 //                      bits 8-15  the first block's row in the page
 //                      bits 0-7   its column
+//                      bit 20     one part of a larger primitive (below)
+//                      bits 16-19 its left, right, upper, lower side is the
+//                                 primitive's own
 //   replacement_slots  a byte a block (column, then row: 0 1 / 2 3), the
 //                      atlas slot of its picture, 255 for none
+//
+// A primitive reading more blocks (issue 12, proposed by Anostraca) is drawn
+// once for each 2 x 2 of them, the same vertices each time, when any of them has
+// a picture. A pixel whose texel lies in another part's blocks is left to that
+// part, so each is drawn once, and blending and the mask are as before. Texels
+// outside all of the blocks (rounding at the primitive's edge) belong to the
+// part at that side.
 //
 // SPDX-FileCopyrightText: 2026 Press5elect
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -280,30 +290,30 @@ void GPU_HW::TextureBlocksReadBack(const Common::Rectangle<uint32_t>& rect)
   TouchTiles(s, rect.left, rect.top, right - rect.left, bottom - rect.top, 1, true);
 }
 
-bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
-                                 uint32_t* replacement, uint32_t* replacement_slots)
+uint32_t GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
+                                     TextureBlockParts& parts)
 {
   if (!m_texture_blocks_active)
-    return false;
+    return 0;
   if (m_texpage_finder)
     TexpageFinderDraw();
   const GPUTextureWindow& window = m_draw_mode.texture_window;
   const bool texture_window = window.and_x != 0xFF || window.and_y != 0xFF || window.or_x != 0 || window.or_y != 0;
   // A texpage- picture first; then blocks, when there is a pack of them (or they are written out).
   if (g_texture_replacements.HasTexpageNames() &&
-      LookupTexpage(min_u, max_u, min_v, max_v, polygon, texture_window, replacement, replacement_slots))
-    return true;
+      LookupTexpage(min_u, max_u, min_v, max_v, polygon, texture_window, &parts[0].replacement, &parts[0].slots))
+    return 1;
   if (texture_window)
-    return false;
+    return 0;
   if (!g_texture_replacements.HasTextureBlocks() && !g_texture_replacements.DumpingTextureBlocks())
-    return false;
+    return 0;
 
   TextureBlockState& s = *m_texture_blocks;
   const BlockShape shape = ShapeOf(m_draw_mode.mode_reg.texture_mode);
   const uint32_t bx0 = min_u / shape.texels_x, bx1 = max_u / shape.texels_x;
   const uint32_t by0 = min_v / shape.texels_y, by1 = max_v / shape.texels_y;
-  if (bx1 < bx0 || by1 < by0 || bx1 - bx0 > 1 || by1 - by0 > 1)
-    return false;
+  if (bx1 < bx0 || by1 < by0)
+    return 0;
 
   const uint32_t page_x = m_draw_mode.texture_page_x, page_y = m_draw_mode.texture_page_y;
   const uint32_t clut_x = shape.palette ? m_draw_mode.texture_palette_x : 0;
@@ -311,7 +321,8 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
   const bool dumping = g_texture_replacements.DumpingTextureBlocks();
   const uint32_t T = TextureBlockState::TILE;
 
-  uint32_t slots = 0xFFFFFFFFu;
+  uint8_t found[8][8]; // the slots, by the block's place in the page
+  std::memset(found, 0xFF, sizeof(found));
   bool any = false;
   for (uint32_t by = by0; by <= by1; by++)
   {
@@ -460,17 +471,42 @@ bool GPU_HW::LookupTextureBlocks(uint32_t min_u, uint32_t max_u, uint32_t min_v,
                        shape.bits, block.hash, vx, vy, clut_x, clut_y);
       }
 
-      const uint32_t index = (bx - bx0) + 2 * (by - by0);
-      slots = (slots & ~(0xFFu << (index * 8))) | (slot << (index * 8));
+      found[by][bx] = static_cast<uint8_t>(slot);
       any = true;
     }
   }
   if (!any)
-    return false;
+    return 0;
 
-  *replacement = 0x80000000u | ((bx1 > bx0) ? (1u << 30) : 0u) | ((by1 > by0) ? (1u << 29) : 0u) | (by0 << 8) | bx0;
-  *replacement_slots = slots;
-  return true;
+  const bool several = bx1 - bx0 > 1 || by1 - by0 > 1;
+  uint32_t count = 0;
+  for (uint32_t py = by0; py <= by1; py += 2)
+  {
+    for (uint32_t px = bx0; px <= bx1; px += 2)
+    {
+      const uint32_t cols = std::min(bx1 - px, 1u), rows = std::min(by1 - py, 1u);
+      uint32_t slots = 0xFFFFFFFFu;
+      for (uint32_t y = 0; y <= rows; y++)
+      {
+        for (uint32_t x = 0; x <= cols; x++)
+        {
+          const uint32_t slot = found[py + y][px + x], shift = (x + 2 * y) * 8;
+          slots = (slots & ~(0xFFu << shift)) | (slot << shift);
+          // This batch reads it, also when a later block's upload sent the one before to the GPU.
+          if (slot != 0xFF)
+            s.slots[slot].flush_serial = m_flush_serial;
+        }
+      }
+      uint32_t info = 0x80000000u | (cols << 30) | (rows << 29) | (py << 8) | px;
+      if (several)
+      {
+        info |= (1u << 20) | ((px == bx0) ? (1u << 16) : 0u) | ((px + cols == bx1) ? (1u << 17) : 0u) |
+                ((py == by0) ? (1u << 18) : 0u) | ((py + rows == by1) ? (1u << 19) : 0u);
+      }
+      parts[count++] = {info, slots};
+    }
+  }
+  return count;
 }
 
 int GPU_HW::AllocateTextureAtlasSlots(uint32_t cols, uint32_t rows, uint64_t key)

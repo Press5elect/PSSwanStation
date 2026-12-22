@@ -985,7 +985,9 @@ void GPU_HW::LoadVertices()
       if (m_using_uv_limits && textured)
         ComputePolygonUVLimits(vertices.data(), num_vertices);
 
-      // HD texture blocks (gpu_hw_texture_blocks.cpp).
+      // HD texture blocks (gpu_hw_texture_blocks.cpp): how many times the polygon is drawn, and with what.
+      TextureBlockParts parts;
+      uint32_t num_parts = 0;
       if (m_texture_blocks_active && textured)
       {
         uint32_t min_u = 255, max_u = 0, min_v = 255, max_v = 0;
@@ -997,16 +999,22 @@ void GPU_HW::LoadVertices()
           min_v = std::min(min_v, tv);
           max_v = std::max(max_v, tv);
         }
-        uint32_t replacement, replacement_slots;
-        if (LookupTextureBlocks(min_u, max_u, min_v, max_v, true, &replacement, &replacement_slots))
-        {
-          for (uint32_t i = 0; i < num_vertices; i++)
-          {
-            vertices[i].replacement = replacement;
-            vertices[i].replacement_slots = replacement_slots;
-          }
-        }
+        num_parts = LookupTextureBlocks(min_u, max_u, min_v, max_v, true, parts);
       }
+      const auto add_triangle = [&](uint32_t a, uint32_t b, uint32_t c, bool expand) {
+        for (uint32_t part = 0; part == 0 || part < num_parts; part++)
+        {
+          if (num_parts != 0)
+          {
+            for (const uint32_t i : {a, b, c})
+            {
+              vertices[i].replacement = parts[part].replacement;
+              vertices[i].replacement_slots = parts[part].slots;
+            }
+          }
+          AddPolygonTriangle(vertices[a], vertices[b], vertices[c], expand);
+        }
+      };
 
       if (!IsDrawingAreaIsValid())
         return;
@@ -1065,7 +1073,7 @@ void GPU_HW::LoadVertices()
                              native_vertex_positions[2][0], native_vertex_positions[2][1], rc.shading_enable,
                              rc.texture_enable, rc.transparency_enable);
 
-        AddPolygonTriangle(vertices[0], vertices[1], vertices[2], expand);
+        add_triangle(0, 1, 2, expand);
       }
 
       // quads
@@ -1096,7 +1104,7 @@ void GPU_HW::LoadVertices()
                                native_vertex_positions[3][0], native_vertex_positions[3][1], rc.shading_enable,
                                rc.texture_enable, rc.transparency_enable);
 
-          AddPolygonTriangle(vertices[2], vertices[1], vertices[3], expand);
+          add_triangle(2, 1, 3, expand);
         }
       }
 
@@ -1212,22 +1220,27 @@ void GPU_HW::LoadVertices()
           const uint32_t max_u = min_u + quad_width - 1u;
           const uint32_t uv_limits = BatchVertex::PackUVLimits(min_u, max_u, min_v, max_v);
           const auto [l16, r16] = edges(tex_left, quad_width, flip_x);
-          uint32_t replacement = 0, replacement_slots = 0;
-          if (m_texture_blocks_active && rc.texture_enable)
-            LookupTextureBlocks(min_u, max_u, min_v, max_v, false, &replacement, &replacement_slots);
-          AddNewVertex(quad_start_x, quad_start_y, depth, 1.0f, color, texpage, l16, t16, uv_limits);
-          AddNewVertex(quad_end_x, quad_start_y, depth, 1.0f, color, texpage, r16, t16, uv_limits);
-          AddNewVertex(quad_start_x, quad_end_y, depth, 1.0f, color, texpage, l16, b16, uv_limits);
-
-          AddNewVertex(quad_start_x, quad_end_y, depth, 1.0f, color, texpage, l16, b16, uv_limits);
-          AddNewVertex(quad_end_x, quad_start_y, depth, 1.0f, color, texpage, r16, t16, uv_limits);
-          AddNewVertex(quad_end_x, quad_end_y, depth, 1.0f, color, texpage, r16, b16, uv_limits);
-          if (replacement != 0)
+          TextureBlockParts parts;
+          const uint32_t num_parts = (m_texture_blocks_active && rc.texture_enable) ?
+                                       LookupTextureBlocks(min_u, max_u, min_v, max_v, false, parts) :
+                                       0;
+          // Once, or once for each part.
+          for (uint32_t part = 0; part == 0 || part < num_parts; part++)
           {
-            for (BatchVertex* v = m_batch_current_vertex_ptr - 6; v != m_batch_current_vertex_ptr; v++)
+            AddNewVertex(quad_start_x, quad_start_y, depth, 1.0f, color, texpage, l16, t16, uv_limits);
+            AddNewVertex(quad_end_x, quad_start_y, depth, 1.0f, color, texpage, r16, t16, uv_limits);
+            AddNewVertex(quad_start_x, quad_end_y, depth, 1.0f, color, texpage, l16, b16, uv_limits);
+
+            AddNewVertex(quad_start_x, quad_end_y, depth, 1.0f, color, texpage, l16, b16, uv_limits);
+            AddNewVertex(quad_end_x, quad_start_y, depth, 1.0f, color, texpage, r16, t16, uv_limits);
+            AddNewVertex(quad_end_x, quad_end_y, depth, 1.0f, color, texpage, r16, b16, uv_limits);
+            if (num_parts != 0)
             {
-              v->replacement = replacement;
-              v->replacement_slots = replacement_slots;
+              for (BatchVertex* v = m_batch_current_vertex_ptr - 6; v != m_batch_current_vertex_ptr; v++)
+              {
+                v->replacement = parts[part].replacement;
+                v->replacement_slots = parts[part].slots;
+              }
             }
           }
 
@@ -1533,6 +1546,10 @@ void GPU_HW::EnsureVertexBufferSpaceForCurrentCommand()
       required_vertices = m_render_command.polyline ? (GetPolyLineVertexCount() * 6u) : 6u;
       break;
   }
+
+  // A textured primitive may be drawn once for each part of its texture blocks (LookupTextureBlocks).
+  if (m_texture_blocks_active && m_render_command.primitive != GPUPrimitive::Line && m_render_command.texture_enable)
+    required_vertices *= MAX_TEXTURE_BLOCK_PARTS;
 
   // can we fit these vertices in the current depth buffer range?
   if ((m_current_depth + required_vertices) > MAX_BATCH_VERTEX_COUNTER_IDS)

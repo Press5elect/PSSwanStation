@@ -6,6 +6,7 @@
 
 - **Texture packs of `texpage-….png` pictures** (made for newer DuckStation releases, issue 9), with the Vulkan renderer and "HD Texture Packs" on. How the names' hashes are made was learned on the console with a hash finder. A shape is given its picture when its texels and palette match a name; when only the neighbours of a texture differ from what the pack's maker saw (portraits, for one), it is still found by the texels it matched before, or by its palette when the pack agrees on one picture for it. Packs of texture blocks and of whole uploads work as before. The hash finder stays as a diagnosis: with "Write Out Texture Blocks" on too, the boot log says which of a pack's names the game's textures give, and why a picture is not shown.
 - **Texture packs keep all of their detail** with every texture filter: with Bilinear, JINC2 (the Beautiful preset's) and xBR their pictures came out blurred or hatched. Drawn smaller than they are, they are averaged and no longer speckle, and their right and bottom edges are drawn whole.
+- **Texture block packs (`block-….png`) on large shapes**: a shape reading more than 2 x 2 blocks of a texture, up to a whole page, shows the pack's pictures too, and "Write Out Texture Blocks" writes its blocks out. It kept the game's own texture before (issue 12, proposed by Anostraca).
 - **Data Location, "A folder of my choice"** (Settings, Saving, Storage; issue 10; after OGBox's Data folder, OGBox by Press5elect): any folder on the console's storage, a USB drive, `/mnt/ext0` or the M.2 storage (`/mnt/ext1`), picked in a folder browser that can also make a `PSSwanStation` folder there. Your files are copied into it once, at the next start. When its drive is not plugged in, the title's folder is used, and that is said.
 
 ### Changed
@@ -53,7 +54,7 @@ The last test build ran on the author's console for 19 minutes and four games, a
 
 On a PC, the graphics, DMA, port and geometry engine changes were compared with recordings of a console published with JaCzekanski's ps1-tests, and with what psx-spx and PCSX-Redux say of it. In nine of its graphics programs the software renderer gives the console's video memory pixel for pixel; the Vulkan renderer at 1x differs by one step (of 31) of a colour in two of them.
 
-Not checked on a console: Data Location in `/mnt/ext0` and on the M.2 storage. Not done: the OpenGL and Direct3D renderers, which this title does not have, lack some of the picture fixes.
+Not checked on a console: Data Location in `/mnt/ext0` and on the M.2 storage; texture block packs on large shapes. Not done: the OpenGL and Direct3D renderers, which this title does not have, lack some of the picture fixes.
 
 Your settings, saves, states and games are kept when this build is installed over an earlier one.
 

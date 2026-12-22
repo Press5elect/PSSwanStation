@@ -3,8 +3,8 @@
 //
 // The console's texture cache holds a texture page in blocks (psx-spx,
 // "GPU Texture Caching"): 64x64 texels of a 4-bit texture, 32x64 of an
-// 8-bit one, 32x32 of a 15-bit one. When a primitive reads at most 2 x 2
-// blocks and a pack has pictures of them (GPU_HW, gpu_hw_texture_blocks.cpp),
+// 8-bit one, 32x32 of a 15-bit one. When a pack has pictures of the
+// blocks a primitive reads, 2 x 2 at a time (GPU_HW, gpu_hw_texture_blocks.cpp),
 // its vertices carry the pictures' places in the replacement atlas (16 x 16
 // slots of 256 x 256):
 //
@@ -13,6 +13,11 @@
 //                    bit 29     two rows
 //                    bits 8-15  the first block's row in its texture page
 //                    bits 0-7   its column
+//                    bit 20     one part of a primitive reading more blocks, which
+//                               is drawn once for each 2 x 2 of them: pixels whose
+//                               texels are another part's are discarded
+//                    bits 16-19 the part's left, right, upper, lower side is the
+//                               primitive's own (nothing beyond is another part's)
 //   v_replacement.y  a byte a block (0 1 / 2 3), its picture's slot, 255
 //                    for none
 //
@@ -98,7 +103,17 @@ bool SamplePicture(uvec4 texpage, vec2 coords, vec4 uv_limits, bool limited, vec
     vec2 dims = PALETTE_4_BIT ? vec2(64.0, 64.0) : (PALETTE_8_BIT ? vec2(32.0, 64.0) : vec2(32.0, 32.0));
     uvec2 first = uvec2(info & 0xFFu, (info >> 8) & 0xFFu);
     uvec2 last = first + uvec2((info >> 30) & 1u, (info >> 29) & 1u);
-    uvec2 block = clamp(uvec2(max(floor(native / dims), vec2(0.0))), first, last);
+    // The block of the texel read (rounded at 1x, as FloatToIntegerCoords).
+    vec2 texel = (RESOLUTION_SCALE == 1u) ? (native + vec2(INTERPOLATION_ROUND)) : native;
+    uvec2 block = uvec2(max(floor(texel / dims), vec2(0.0)));
+    if ((info & 0x100000u) != 0u)
+    {
+      // Another part's?
+      if ((block.x < first.x && (info & 0x10000u) == 0u) || (block.x > last.x && (info & 0x20000u) == 0u) ||
+          (block.y < first.y && (info & 0x40000u) == 0u) || (block.y > last.y && (info & 0x80000u) == 0u))
+        discard;
+    }
+    block = clamp(block, first, last);
     uvec2 which = block - first;
     uint slot = (v_replacement.y >> ((which.x + which.y * 2u) * 8u)) & 0xFFu;
     if (slot == 255u)

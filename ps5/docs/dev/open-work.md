@@ -117,6 +117,15 @@ From build 32, checked on the PC only but for what is said above:
 - `ps5/tests/gpu/blocks.sh` fails, as before these changes: textured cells hang over into the
   "lines" cell by a few rows of the picture. The test's cells need moving, not the renderer.
 
+- Texture blocks on primitives reading more than 2 x 2 of them (issue 12, proposed by Anostraca;
+  the code is our own, from the issue's description): `GPU_HW::LookupTextureBlocks` gives up to 16
+  parts, the primitive is drawn once for each, and `batch_texture_blocks.glslinc` discards the
+  pixels of the others. `ps5/tests/gpu/block_sizes.py` passes; the build before it fails for every
+  primitive over 2 x 2 and at 1x for ten of 2 x 2 (the picture chosen by the floor of the
+  coordinate, the texel by rounding), and all else in its scenes is the same to the bit. Not
+  checked: the console, a real pack, what the extra drawing costs the graphics chip. A primitive
+  is drawn again even where a part has no picture. With MSAA lavapipe lets a scissored upload
+  write half of the samples of the row above it: the PC's driver, not looked for on the console.
 - The button that closes the menu kept from the game from that moment (issue 11):
   `ps5/tests/menu-release` now looks at every frame; build 31 gave the game Circle or Cross for
   the one frame after the menu closed. The report also names a save state loaded; that closes the
