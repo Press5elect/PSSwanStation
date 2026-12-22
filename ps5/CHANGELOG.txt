@@ -154,6 +154,10 @@ Build 32 (not yet released)
     miss that they changed code.
   - A game that wrote just past the memory control ports wrote over the
     emulator's own memory.
+  - The title could end by itself, very rarely, at its start or when a game
+    was started: it changed a list of settings (its environment) that
+    another part, such as the network or the log, could be reading at that
+    moment. Seen twice on the PC, never reported from a console.
   - PGXP's CPU mode worked some sums out differently from the CPU:
     comparisons, the upper half of a product, quotients and remainders,
     shifts to the right, and unsigned halves loaded from memory. A position

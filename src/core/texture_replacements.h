@@ -45,6 +45,11 @@ public:
 
   void SetGameID(std::string game_id);
 
+#ifdef SWANSTATION_STANDALONE
+  // The folders texture packs are looked for in, with ';' between them.
+  void SetSourceDirectories(std::string directories) { m_source_directories = std::move(directories); }
+#endif
+
   void Reload();
 
   const TextureReplacementTexture* GetVRAMWriteReplacement(uint32_t width, uint32_t height, const void* pixels);
@@ -117,6 +122,9 @@ private:
   void PurgeUnreferencedTexturesFromCache();
 
   std::string m_game_id;
+#ifdef SWANSTATION_STANDALONE
+  std::string m_source_directories;
+#endif
 
   TextureCache m_texture_cache;
 

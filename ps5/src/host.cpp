@@ -57,6 +57,7 @@
 #include "common/vulkan/context.h"
 #include "core/system.h"
 #include "core/libcrypt_game_codes.h"
+#include "core/texture_replacements.h"
 
 // The core's (libretro_host_interface.cpp): the input as it is now, and the
 // run-ahead's rollback a change of it asks for, done at once.
@@ -2680,7 +2681,9 @@ void nameTextureFolders()
 	std::string folders;
 	for (const std::string& folder : textureFolders())
 		folders += (folders.empty() ? "" : ";") + folder;
-	setenv("SWANSTATION_TEXTURES_DIR", folders.c_str(), 1);
+	// (Handed over, not put in the environment as before: a write there can
+	// move it while another thread reads it, which ended the title.)
+	g_texture_replacements.SetSourceDirectories(std::move(folders));
 }
 
 std::vector<std::string> textureFolders()

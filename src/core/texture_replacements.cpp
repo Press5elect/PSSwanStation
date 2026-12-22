@@ -108,9 +108,9 @@ std::string TextureReplacements::GetSourceDirectory() const
   // The PS5 title keeps texture packs with the user's other files, or on a
   // USB drive (<folder>/<serial>/; ps5/src/host.cpp names the folders, with
   // ';' between them). The first that has this game's folder is the one.
-  if (const char* textures_directories = getenv("SWANSTATION_TEXTURES_DIR"))
+  if (!m_source_directories.empty())
   {
-    const std::string all(textures_directories);
+    const std::string& all = m_source_directories;
     std::string first;
     size_t start = 0;
     while (start <= all.size())

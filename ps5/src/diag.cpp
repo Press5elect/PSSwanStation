@@ -814,7 +814,12 @@ void mark(const char *format, ...)
 	va_start(args, format);
 	vsnprintf(text, sizeof(text), format, args);
 	va_end(args);
+	// Two threads' steps at once would leave a mix of both for the crash
+	// report (which reads it without the lock, from a signal handler).
+	static pthread_mutex_t lastMarkLock = PTHREAD_MUTEX_INITIALIZER;
+	pthread_mutex_lock(&lastMarkLock);
 	memcpy(lastMarkText, text, sizeof(lastMarkText));
+	pthread_mutex_unlock(&lastMarkLock);
 	timespec t;
 	clock_gettime(CLOCK_MONOTONIC, &t);
 	const double seconds = (t.tv_sec - startTime.tv_sec) + (t.tv_nsec - startTime.tv_nsec) / 1e9;
