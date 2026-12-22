@@ -160,6 +160,14 @@ Build 32 (not yet released)
     that went through one of them lost its precision, or got another's.
     Positions a game only moves between registers are now followed in
     PGXP's memory mode too.
+  - The DMA controller, from what is known of the console (psx-spx,
+    ps1-tests' otc-test, PCSX-Redux). Its interrupt comes once, when its
+    flag goes up, and not again for each transfer while it is up; a
+    channel's flag needs both of its enables; and the register's error bit
+    and a write that switches it on raise it. A long list to the graphics
+    chip no longer holds back the sound's and the movies' transfers until
+    it ends. The channel that clears ordering tables ignores the settings
+    it does not have.
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).

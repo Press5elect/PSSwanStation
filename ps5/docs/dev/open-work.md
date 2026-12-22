@@ -7,6 +7,13 @@ change; when a test build confirms something, move it from the first list to the
 
 From build 32 (not yet in a test build), checked on the PC only:
 
+- The DMA controller (CHANGELOG): `ps5/tests/dma/run.sh`, a program that drives it, with the interpreter
+  and the recompiler, against psx-spx, a console's log of ps1-tests' otc-test, and PCSX-Redux's rules
+  where the two speak of the same thing: 14 of 27 checks wrong before in each, none now. One real game
+  gives the same video memory and pictures as before. To see on the console: movies, and sound during
+  heavy scenes. Not decided: a list that ends with another address than FFFFFFh sets the error bit
+  says psx-spx, ends as any other says PCSX-Redux; it does the latter, as before. Not done: chopping,
+  the priorities, interrupts for each block, transfers to addresses outside memory.
 - PGXP's arithmetic (CHANGELOG): `ps5/tests/pgxp/run.sh` compares it with the CPU's: 19 kinds of check
   wrong before, none now. In the one real game tried, nearly every corner (326226 of 328000) had its
   precise position before and after, in both modes, and the picture is the same: no game is known that

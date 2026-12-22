@@ -60,6 +60,7 @@ void DMA::ClearState()
     cs.channel_control.bits = 0;
     cs.request = false;
   }
+  m_state[static_cast<uint32_t>(Channel::OTC)].channel_control.bits = ChannelState::ChannelControl::OTC_FIXED_BITS;
 
   m_DPCR.bits = 0x07654321;
   m_DICR.bits = 0;
@@ -85,6 +86,11 @@ bool DMA::DoState(StateWrapper& sw)
 
   if (sw.IsReading())
   {
+    /* States from before the ordering table's channel had only its own bits. */
+    ChannelState& otc = m_state[static_cast<uint32_t>(Channel::OTC)];
+    otc.channel_control.bits = (otc.channel_control.bits & ChannelState::ChannelControl::OTC_WRITE_MASK) |
+                               ChannelState::ChannelControl::OTC_FIXED_BITS;
+
     if (m_halt_ticks_remaining > 0)
       m_unhalt_event->SetIntervalAndSchedule(m_halt_ticks_remaining);
     else
@@ -151,12 +157,20 @@ void DMA::WriteRegister(uint32_t offset, uint32_t value)
         // breaks the interrupt.
         const bool ignore_halt = !state.channel_control.enable_busy && (value & (1u << 24));
 
-        state.channel_control.bits = (state.channel_control.bits & ~ChannelState::ChannelControl::WRITE_MASK) |
-                                     (value & ChannelState::ChannelControl::WRITE_MASK);
-
-        // start/trigger bit must be enabled for OTC
         if (static_cast<Channel>(channel_index) == Channel::OTC)
+        {
+          /* Always backwards, to memory, all at once: only start, trigger and snooping can be written. */
+          state.channel_control.bits =
+            (value & ChannelState::ChannelControl::OTC_WRITE_MASK) | ChannelState::ChannelControl::OTC_FIXED_BITS;
+
+          // start/trigger bit must be enabled for OTC
           SetRequest(static_cast<Channel>(channel_index), state.channel_control.start_trigger);
+        }
+        else
+        {
+          state.channel_control.bits = (state.channel_control.bits & ~ChannelState::ChannelControl::WRITE_MASK) |
+                                       (value & ChannelState::ChannelControl::WRITE_MASK);
+        }
 
         if (CanTransferChannel(static_cast<Channel>(channel_index), ignore_halt))
           TransferChannel(static_cast<Channel>(channel_index));
@@ -191,7 +205,7 @@ void DMA::WriteRegister(uint32_t offset, uint32_t value)
       {
         m_DICR.bits = (m_DICR.bits & ~DICR_WRITE_MASK) | (value & DICR_WRITE_MASK);
         m_DICR.bits = m_DICR.bits & ~(value & DICR_RESET_MASK);
-        m_DICR.UpdateMasterFlag();
+        UpdateIRQ();
         return;
       }
 
@@ -234,8 +248,10 @@ bool DMA::IsTransferHalted() const
 
 void DMA::UpdateIRQ()
 {
+  /* The interrupt comes when the master flag goes up, not while it stays up. */
+  const bool was_raised = m_DICR.master_flag;
   m_DICR.UpdateMasterFlag();
-  if (m_DICR.master_flag)
+  if (m_DICR.master_flag && !was_raised)
     g_interrupt_controller.InterruptRequest(InterruptController::IRQ::DMA);
 }
 
@@ -346,7 +362,10 @@ bool DMA::DoTransferChannel(Channel channel)
           break;
       }
 
-      cs.base_address = current_address;
+      if (current_address & UINT32_C(0x800000))
+        cs.base_address = current_address; // the end marker as it is
+      else
+        cs.base_address = current_address & ~UINT32_C(3);
 
       if (current_address & UINT32_C(0x800000))
         break;
@@ -394,7 +413,7 @@ bool DMA::DoTransferChannel(Channel channel)
         } while (cs.request && blocks_remaining > 0 && ticks_remaining > 0);
       }
 
-      cs.base_address = current_address & BASE_ADDRESS_MASK;
+      cs.base_address = current_address & BASE_ADDRESS_MASK & ~UINT32_C(3);
       cs.block_control.request.block_count = blocks_remaining;
 
       // finish transfer later if the request was cleared
@@ -442,19 +461,21 @@ void DMA::UnhaltTransfer(TickCount ticks)
   m_halt_ticks_remaining = std::max<TickCount>(m_halt_ticks_remaining - ticks, 0);
   m_unhalt_event->Deactivate();
 
+  bool halted = false;
+
   // TODO: Use channel priority. But doing it in ascending order is probably good enough.
   // Main thing is that OTC happens after GPU, because otherwise it'll wipe out the LL.
   for (uint32_t i = 0; i < NUM_CHANNELS; i++)
   {
-    if (CanTransferChannel(static_cast<Channel>(i), false))
-    {
-      if (!TransferChannel(static_cast<Channel>(i)))
-        return;
-    }
+    /* Every channel that waited has its turn, also when one before it halts again: a long list to the GPU
+     * would otherwise hold the sound's transfer until its end. */
+    if (CanTransferChannel(static_cast<Channel>(i), true))
+      halted |= !TransferChannel(static_cast<Channel>(i));
   }
 
   // We didn't run too long, so reset timer.
-  m_halt_ticks_remaining = 0;
+  if (!halted)
+    m_halt_ticks_remaining = 0;
 }
 
 TickCount DMA::TransferMemoryToDevice(Channel channel, uint32_t address, uint32_t increment, uint32_t word_count)

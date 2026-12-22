@@ -123,6 +123,8 @@ private:
       BitField<uint32_t, bool, 28, 1> start_trigger;
 
       static constexpr uint32_t WRITE_MASK = 0b01110001'01110111'00000111'00000011;
+      static constexpr uint32_t OTC_WRITE_MASK = 0b01010001'00000000'00000000'00000000;
+      static constexpr uint32_t OTC_FIXED_BITS = 0b00000000'00000000'00000000'00000010; // address_step_reverse
     } channel_control = {};
 
     bool request = false;
@@ -181,17 +183,16 @@ private:
     BitField<uint32_t, bool, 30, 1> OTC_irq_flag;
     BitField<uint32_t, bool, 31, 1> master_flag;
 
+    /* A channel's flag goes up only with both its own enable and the master one on. */
     bool IsIRQEnabled(Channel channel) const
     {
-      return static_cast<bool>((bits >> (static_cast<uint8_t>(channel) + 16)) & uint32_t(1));
+      return master_enable && static_cast<bool>((bits >> (static_cast<uint8_t>(channel) + 16)) & uint32_t(1));
     }
 
     void SetIRQFlag(Channel channel) { bits |= (uint32_t(1) << (static_cast<uint8_t>(channel) + 24)); }
 
-    void UpdateMasterFlag()
-    {
-      master_flag = master_enable && ((((bits >> 16) & uint32_t(0b1111111)) & ((bits >> 24) & uint32_t(0b1111111))) != 0);
-    }
+    /* The channels' enables have no part in it: a flag that is up counts until it is cleared. */
+    void UpdateMasterFlag() { master_flag = force_irq || (master_enable && ((bits >> 24) & uint32_t(0b1111111)) != 0); }
   } m_DICR = {};
 };
 
