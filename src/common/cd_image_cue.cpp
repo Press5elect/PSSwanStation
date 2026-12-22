@@ -201,7 +201,7 @@ bool CDImageCueSheet::OpenAndParse(const char* filename, Common::Error* error)
       // not specified. If this is an audio CD (likely when track 1 is not data), we don't add these pregaps, and rely
       // on the cuesheet. If we did add them, it causes issues in some games (e.g. Dancing Stage featuring DREAMS COME
       // TRUE).
-      const bool is_multi_track_bin = (track_num > 1 && track_file_index == m_indices[0].file_index);
+      const bool is_multi_track_bin = (track_num > 1 && !m_indices.empty() && track_file_index == m_indices[0].file_index);
       const bool likely_audio_cd = (parser.GetTrack(1)->mode == TrackMode::Audio);
 
       pregap_frames = track->zero_pregap.has_value() ? track->zero_pregap->ToLBA() : 0;

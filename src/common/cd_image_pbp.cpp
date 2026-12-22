@@ -81,7 +81,7 @@ private:
   std::array<uint8_t, DECOMPRESSED_BLOCK_SIZE> m_decompressed_block;
   std::vector<uint8_t> m_compressed_block;
 
-  z_stream m_inflate_stream;
+  z_stream m_inflate_stream = {};
 
   CDSubChannelReplacement m_sbi;
 };
@@ -674,6 +674,7 @@ bool CDImagePBP::OpenDisc(uint32_t index, Common::Error* error)
     return false;
   }
 
+  m_sbi = {}; // the disc before this one's
   if (m_disc_offsets.size() > 1)
   {
     std::string sbi_path(FileSystem::StripExtension(m_filename));
@@ -702,6 +703,7 @@ const std::string* CDImagePBP::LookupStringSFOTableEntry(const char* key, const 
 
 bool CDImagePBP::InitDecompressionStream()
 {
+  inflateEnd(&m_inflate_stream); // the disc before this one's
   m_inflate_stream = {};
   m_inflate_stream.next_in = Z_NULL;
   m_inflate_stream.avail_in = 0;
@@ -775,10 +777,15 @@ bool CDImagePBP::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_i
     return false;
   }
 
-  if (m_current_block != requested_block && !DecompressBlock(bi))
+  if (m_current_block != requested_block)
   {
-    Log_ErrorPrintf("Failed to decompress block %u", requested_block);
-    return false;
+    m_current_block = static_cast<uint32_t>(-1);
+    if (!DecompressBlock(bi))
+    {
+      Log_ErrorPrintf("Failed to decompress block %u", requested_block);
+      return false;
+    }
+    m_current_block = requested_block;
   }
 
   std::memcpy(buffer, &m_decompressed_block[offset_in_block], RAW_SECTOR_SIZE);
@@ -820,7 +827,10 @@ bool CDImagePBP::SwitchSubImage(uint32_t index, Common::Error* error)
   const uint32_t old_disc = m_current_disc;
   // return to old disc, this should never fail... in theory.
   if (!OpenDisc(index, error))
+  {
     OpenDisc(old_disc, nullptr);
+    return false;
+  }
 
   return true;
 }

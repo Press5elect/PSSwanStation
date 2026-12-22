@@ -150,6 +150,10 @@ static bool env_cb(unsigned cmd, void* data)
         v->value = getenv("FE_OVERCLOCK");
       else if (!strcmp(v->key, "swanstation_GPU_MDECDeblocking"))
         v->value = getenv("FE_MDEC_DEBLOCK");
+      else if (!strcmp(v->key, "swanstation_MemoryCards_Card1Type"))
+        v->value = getenv("FE_CARD");
+      else if (!strcmp(v->key, "swanstation_Main_RunaheadFrameCount"))
+        v->value = getenv("FE_RUNAHEAD");
       return v->value != NULL;
     }
     default:
@@ -850,6 +854,26 @@ int main(int argc, char** argv)
       memcpy(&w, ram + offset + k * 4, 4);
       printf("%08lx %08x\n", offset + k * 4, (unsigned)w);
     }
+  }
+
+  /* A reset, and a button pressed right after it: RAM[0], which the program counts up from 0, must have
+   * started again. (With runahead a state from before the reset was loaded.) */
+  if (getenv("RESETTEST"))
+  {
+    const unsigned char* ram =
+      (const unsigned char*)((fn_memory_data_t)lookup(h, "retro_get_memory_data"))(RETRO_MEMORY_SYSTEM_RAM);
+    uint32_t before, after;
+    memcpy(&before, ram, 4);
+    ((fn_void_t)lookup(h, "retro_reset"))();
+    ((fn_void_t)lookup(h, "retro_run"))();
+    press_analog_combo = 1;
+    for (i = 0; i < 3; i++)
+      ((fn_void_t)lookup(h, "retro_run"))();
+    press_analog_combo = 0;
+    memcpy(&after, ram, 4);
+    printf("reset test: %u before, %u after\n", (unsigned)before, (unsigned)after);
+    if (before == 0 || after >= before)
+      rc = 1;
   }
 
   if (getenv("DISKTEST"))

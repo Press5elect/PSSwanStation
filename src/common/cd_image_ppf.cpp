@@ -100,6 +100,7 @@ bool CDImagePPF::Open(const char* filename, std::unique_ptr<CDImage> parent_imag
   m_filename = parent_image->GetFileName();
   m_tracks = parent_image->GetTracks();
   m_indices = parent_image->GetIndices();
+  m_lba_count = parent_image->GetLBACount();
   m_parent_image = std::move(parent_image);
 
   bool result = false;
@@ -295,6 +296,7 @@ bool CDImagePPF::ReadV3Patch(const uint8_t* data, uint32_t len)
   uint32_t idlen = ReadFileIDDiz(data, len, 3);
 
   const uint8_t block_check = data[57];
+  const bool has_undo = (data[58] != 0); // after each piece, what it replaces
 
   // TODO: Blockcheck
 
@@ -347,6 +349,17 @@ bool CDImagePPF::ReadV3Patch(const uint8_t* data, uint32_t len)
 
     pos += chunk_size;
     count -= chunk_size;
+    if (has_undo)
+    {
+      if (count < chunk_size)
+      {
+        Log_ErrorPrintf("Failed to read undo data");
+        return false;
+      }
+
+      pos += chunk_size;
+      count -= chunk_size;
+    }
   }
 
   Log_InfoPrintf("Loaded %zu replacement sectors from version 3 PPF", m_replacement_map.size());

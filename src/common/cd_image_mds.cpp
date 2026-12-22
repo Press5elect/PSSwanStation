@@ -103,7 +103,7 @@ bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
 
   uint32_t session_offset;
   std::memcpy(&session_offset, &mds[0x50], sizeof(session_offset));
-  if ((session_offset + 24) > mds.size())
+  if ((static_cast<uint64_t>(session_offset) + 24) > mds.size())
   {
     Log_ErrorPrintf("Invalid session offset in '%s'", filename);
     if (error)

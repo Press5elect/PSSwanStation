@@ -726,6 +726,9 @@ bool Boot(const SystemBootParameters& params)
     Shutdown();
     return false;
   }
+  // PSSwanStation: that disc's own replacement subchannel, too (the one above was the first disc's).
+  if (media && params.media_playlist_index != 0)
+    ApplyGeneratedSBI(media.get(), GetGameCodeForImage(media.get(), false));
 
   // Component setup.
   if (!Initialize(params.force_software_renderer))
@@ -990,6 +993,10 @@ void Reset()
   if (IsShutdown())
     return;
 
+  // PSSwanStation: runahead's states are from before the reset; a button pressed next loaded one and undid it.
+  ClearMemorySaveStates();
+  s_runahead_replay_pending = false;
+
   g_gpu->RestoreGraphicsAPIState();
 
   CPU::Reset();
@@ -1137,6 +1144,9 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
       Log_InfoPrintf("Switched to subimage %u in '%s'", header.media_subimage_index, media_filename.c_str());
     }
   }
+  // PSSwanStation: a disc opened or switched to for the state has its replacement subchannel as one put in has.
+  if (media && !media->HasNonStandardSubchannel())
+    ApplyGeneratedSBI(media.get(), GetGameCodeForImage(media.get(), false));
 
   ClearMemorySaveStates();
 
@@ -1394,7 +1404,8 @@ bool InjectEXEFromBuffer(const void* buffer, uint32_t buffer_size, bool patch_bi
     }
   }
 
-  const uint32_t file_data_size = std::min<uint32_t>(file_size - sizeof(BIOS::PSEXEHeader), header.file_size);
+  // (file_size is without the header here already.)
+  const uint32_t file_data_size = std::min<uint32_t>(file_size, header.file_size);
   if (file_data_size >= 4)
   {
     std::vector<uint32_t> data_words((file_data_size + 3) / 4);
@@ -1842,6 +1853,7 @@ bool SwitchMediaSubImage(uint32_t index)
     g_host_interface->AddFormattedOSDMessage(
       10.0f, g_host_interface->TranslateString("OSDMessage", "Failed to switch to subimage %u in '%s': %s."),
       index + 1u, image->GetFileName().c_str(), error.GetCodeAndMessage().GetCharArray());
+    ApplyGeneratedSBI(image.get(), GetGameCodeForImage(image.get(), false)); // (the disc was opened again)
     g_cdrom.InsertMedia(std::move(image));
     return false;
   }

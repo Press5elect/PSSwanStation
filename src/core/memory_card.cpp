@@ -7,6 +7,7 @@
 #include "host_interface.h"
 #include "system.h"
 #include <cstdio>
+#include <file/file_path.h>
 Log_SetChannel(MemoryCard);
 
 MemoryCard::MemoryCard()
@@ -258,8 +259,33 @@ std::unique_ptr<MemoryCard> MemoryCard::Open(std::string_view filename)
 {
   std::unique_ptr<MemoryCard> mc = std::make_unique<MemoryCard>();
   mc->m_filename = filename;
-  if (!mc->LoadFromFile())
+  if (!mc->LoadFromFile() && !mc->LoadFromFile())
   {
+    // PSSwanStation: a file that is there but is no memory card of 128 KB, or that cannot be read, is put
+    // beside its place, not written over with the empty card made here. If that fails, this card has no file.
+    const std::string path = mc->m_filename;
+    if (path_get_size(path.c_str()) > 0)
+    {
+      std::string aside = path + ".unreadable";
+      for (uint32_t i = 2; i < 100 && path_is_valid(aside.c_str()); i++)
+        aside = path + ".unreadable-" + std::to_string(i);
+      const bool kept = !path_is_valid(aside.c_str()) && std::rename(path.c_str(), aside.c_str()) == 0;
+      if (!kept)
+        mc->m_filename.clear();
+      Log_ErrorPrintf("Memory card '%s' cannot be used (it must be 131072 bytes): %s", path.c_str(),
+                      kept ? aside.c_str() : "left as it is, and nothing is saved");
+      if (kept)
+      {
+        g_host_interface->AddFormattedOSDMessage(
+          20.0f, "This game's memory card file could not be used. It was kept as '%s', and an empty card is in its place.",
+          aside.c_str());
+      }
+      else
+      {
+        g_host_interface->AddFormattedOSDMessage(
+          20.0f, "The memory card file '%s' could not be used. What the game saves now is NOT kept.", path.c_str());
+      }
+    }
     Log_InfoPrintf("Memory card at '%s' could not be read, formatting.", mc->m_filename.c_str());
     mc->Format();
   }
@@ -285,13 +311,20 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
   if (!m_changed)
     return true;
 
-  m_changed = false;
-
   if (m_filename.empty())
+  {
+    m_changed = false;
     return false;
+  }
 
+  // Still to be saved when this fails: tried again at the next write, and when the card is taken out.
   if (!MemoryCardImage::SaveToFile(m_data, m_filename.c_str()))
+  {
+    Log_ErrorPrintf("Memory card '%s' could not be saved", m_filename.c_str());
     return false;
+  }
+
+  m_changed = false;
 
   return true;
 }

@@ -3,6 +3,7 @@
 #include "error.h"
 #include "file_system.h"
 #include "log.h"
+#include "string_util.h"
 #include <cerrno>
 #include <sstream>
 #include <map>
@@ -131,6 +132,15 @@ bool CDImageM3u::SwitchSubImage(uint32_t index, Common::Error* error)
     return true;
 
   const Entry& entry = m_entries[index];
+  // A playlist in a playlist is no disc, and one that names itself never ended.
+  if (const std::string_view name(entry.filename);
+      name.size() >= 4 && StringUtil::Strncasecmp(name.data() + name.size() - 4, ".m3u", 4) == 0)
+  {
+    Log_ErrorPrintf("Subimage %u (%s) is a playlist itself", index, entry.filename.c_str());
+    if (error)
+      error->SetFormattedMessage("'%s' is a playlist, not a disc", entry.filename.c_str());
+    return false;
+  }
   std::unique_ptr<CDImage> new_image = CDImage::Open(entry.filename.c_str(), GetOpenFlags(), error);
   if (!new_image)
   {

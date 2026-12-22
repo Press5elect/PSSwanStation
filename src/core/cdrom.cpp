@@ -776,7 +776,7 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
   }
 
   if (g_settings.cdrom_seek_speedup > 1)
-    ticks = std::min<uint32_t>(ticks / g_settings.cdrom_seek_speedup, MIN_TICKS);
+    ticks = std::max<uint32_t>(ticks / g_settings.cdrom_seek_speedup, MIN_TICKS);
 
   return System::ScaleTicksToOverclock(static_cast<TickCount>(ticks));
 }
@@ -1214,6 +1214,7 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       SoftReset(ticks_late);
 
       QueueCommandSecondResponse(Command::Reset, RESET_TICKS);
+      EndCommand(); // (without it the command ran, and was acknowledged, twice)
       return;
     }
     break;

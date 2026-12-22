@@ -491,6 +491,8 @@ void CheatCode::Apply() const
         const uint16_t min = static_cast<uint16_t>(inst.value32);
         const uint16_t max = static_cast<uint16_t>(inst.value32 >> 16);
         const uint16_t value = DoMemoryRead<uint16_t>(inst.address);
+        if ((index + 1) >= count)
+          return; // an incomplete code
         const Instruction& inst2 = instructions[index + 1];
         const uint16_t overmin = static_cast<uint16_t>(inst2.value32);
         const uint16_t overmax = static_cast<uint16_t>(inst2.value32 >> 16);
@@ -525,6 +527,8 @@ void CheatCode::Apply() const
           Log_ErrorPrintf("Incomplete find/replace instruction");
           return;
         }
+        if ((index + 4) >= count)
+          return; // an incomplete code
         const Instruction& inst2 = instructions[index + 1];
         const Instruction& inst3 = instructions[index + 2];
         const Instruction& inst4 = instructions[index + 3];
@@ -900,6 +904,8 @@ void CheatCode::Apply() const
             {
               const uint8_t totalConds = static_cast<uint8_t>(instructions[index - 1].value32);
               const uint8_t conditionType = static_cast<uint8_t>(instructions[index - 1].address);
+              if ((index + totalConds) > count)
+                return; // an incomplete code
 
               bool conditions_check;
 

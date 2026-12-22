@@ -261,7 +261,8 @@ void MDEC::Execute()
             break;
 
           default:
-            num_words = cw.parameter_word_count.GetValue();
+            // Commands 0 and 4 to 7 do nothing and take no parameters, whatever the count says (psx-spx).
+            num_words = 0;
             new_state = State::NoCommand;
             break;
         }
@@ -323,7 +324,7 @@ void MDEC::Execute()
         const uint32_t words_to_consume = std::min(m_remaining_halfwords, m_data_in_fifo.GetSize());
         m_data_in_fifo.Remove(words_to_consume);
         m_remaining_halfwords -= words_to_consume;
-        if (m_remaining_halfwords == 0)
+        if (m_remaining_halfwords != 0)
           goto finished;
 
         m_state = State::Idle;
