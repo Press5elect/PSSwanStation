@@ -31,6 +31,10 @@ public:
   void SetMode(Mode mode) { m_mode = mode; }
   uint32_t GetVersion() const { return m_version; }
 
+  /// A state of run-ahead or rewinding, kept in memory for a moment, not one the player saved.
+  bool IsMemoryState() const { return m_memory_state; }
+  void SetMemoryState(bool memory_state) { m_memory_state = memory_state; }
+
   /// Overload for integral or floating-point types. Writes bytes as-is.
   template<typename T, std::enable_if_t<std::is_integral_v<T> || std::is_floating_point_v<T>, int> = 0>
   void Do(T* value_ptr)
@@ -202,4 +206,5 @@ private:
   Mode m_mode;
   uint32_t m_version;
   bool m_error = false;
+  bool m_memory_state = false;
 };

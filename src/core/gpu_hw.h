@@ -138,9 +138,7 @@ protected:
     float u_dst_alpha_factor;
     uint32_t u_interlaced_displayed_field;
     uint32_t u_set_mask_while_drawing;
-    // Per-session fields. These used to be baked into the HLSL/GLSL
-    // source at shadergen time via DefineMacro / CONSTANT-literal
-    // emission, which forced a fresh shader compile for every value
+    // Per-session fields. These used to be baked into the shaders, which forced a fresh shader compile for every value
     // (every resolution scale, every true_color flip, every
     // scaled_dithering flip). Routing them through the batch
     // uniform buffer instead means a toggle is a single 4-byte
@@ -189,9 +187,7 @@ protected:
     // unconditionally thanks to the settings-layer coupling between
     // TEXTURE_FILTERING != Nearest and m_using_uv_limits=true via
     // ShouldUseUVLimits(); the non-filtered arm is the cbuffer
-    // runtime branch). D3D11 / D3D12 input layouts always bind
-    // ATTR4 when textured; OpenGL already did; Vulkan untouched
-    // (its own pre-baked SPIR-V path needs a separate regen).
+    // runtime branch).
     uint32_t u_uv_limits;
     // u_render_mode: per-batch BatchRenderMode enum value (0/1/2/3).
     // 0=TransparencyDisabled, 1=TransparentAndOpaque, 2=OnlyOpaque,
@@ -206,9 +202,7 @@ protected:
     // matching enum value. PSO blend state still varies by render
     // mode at the GraphicsPipelineBuilder level - the [render_mode]
     // matrix dim in m_batch_pipelines stays. Only the FS bytecode
-    // is invariant across the flip post-routing, which is the win
-    // for the D3D12 pre-bake: 288 -> 72 variants per textured
-    // filter template (4x reduction).
+    // is invariant across the flip post-routing.
     uint32_t u_render_mode;
     // PSSwanStation, accurate blending (the SHADER_BLEND batch shaders):
     // the batch's blend mode (GPUTransparencyMode, 0..3) and whether pixels
@@ -305,12 +299,8 @@ protected:
   // *shaders_changed is true AND the change is confined to the
   // settings the backend's batch pipeline cache is dimensioned over
   // (currently: texture filter, true colour, scaled dithering).
-  // Backends with a dimensioned batch cache (Vulkan) can read this
-  // to skip DestroyPipelines on such a toggle, preserving previously-
+  // DestroyPipelines is skipped on such a toggle, preserving previously-
   // built sub-cubes for instant return when the user cycles back.
-  // Backends without the dimension (D3D11 / D3D12 today) can ignore
-  // this and continue doing a full destroy + recompile on any
-  // shaders_changed event.
   //
   // The optional out-parameter downsample_changed is set to true iff
   // the downsample mode setting has changed from the cached session
@@ -327,7 +317,6 @@ protected:
   void UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
                         bool* only_dim_changed = nullptr,
                         bool* downsample_changed = nullptr,
-                        bool* shader_source_changed = nullptr,
                         bool* display_only_source_changed = nullptr);
 
   virtual void UpdateVRAMReadTexture();
@@ -416,7 +405,7 @@ protected:
   /// Returns true if a given (render_mode, texture_mode) batch shader slot can
   /// actually be selected by the runtime at draw time. Used by the precompile
   /// loop and the background-compile worker to skip cells that the runtime
-  /// would never bind, so we don't burn D3DCompile / glslang time on shaders
+  /// would never bind, so we don't burn compile time on pipelines
   /// that can't ever be used.
   ///
   /// Three classes of cell are structurally unreachable:

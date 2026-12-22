@@ -895,6 +895,7 @@ bool CreateGPU(GPURenderer renderer)
 
 bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display, bool is_memory_state)
 {
+  sw.SetMemoryState(is_memory_state);
   if (!sw.DoMarker("System"))
     return false;
 

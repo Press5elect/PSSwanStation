@@ -167,9 +167,18 @@ bool CDImagePBP::LoadSFOHeader()
   return true;
 }
 
+static constexpr uint32_t MAX_SFO_ENTRIES = 1024;
+static constexpr uint32_t MAX_SFO_STRING = 1024 * 1024;
+
 bool CDImagePBP::LoadSFOIndexTable()
 {
   m_sfo_index_table.clear();
+  // A damaged file can say any number: the real ones have about ten entries.
+  if (m_sfo_header.num_table_entries > MAX_SFO_ENTRIES)
+  {
+    Log_ErrorPrintf("Too many SFO table entries (%u)", m_sfo_header.num_table_entries);
+    return false;
+  }
   m_sfo_index_table.resize(m_sfo_header.num_table_entries);
 
   if (FileSystem::FSeek64(m_file, m_pbp_header.param_sfo_offset + sizeof(m_sfo_header), SEEK_SET) != 0)
@@ -220,6 +229,11 @@ bool CDImagePBP::LoadSFOTable()
     }
     else if (m_sfo_index_table[i].data_type == 0x0204) // null-terminated UTF-8 character string
     {
+      if (m_sfo_index_table[i].data_size == 0 || m_sfo_index_table[i].data_size > MAX_SFO_STRING)
+      {
+        Log_ErrorPrintf("Invalid data size %u for SFO table entry %zu", m_sfo_index_table[i].data_size, i);
+        return false;
+      }
       std::vector<char> data_cstr(m_sfo_index_table[i].data_size);
       if (rfgets(data_cstr.data(), static_cast<int>(data_cstr.size() * sizeof(char)), m_file) == nullptr)
       {

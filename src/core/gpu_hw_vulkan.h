@@ -160,13 +160,11 @@ private:
   bool CompilePipelines();
   void DestroyPipelines();
 
-  // Lazy batch-fragment-shader-module + PSO compile path. Same
-  // three-mode (Disabled / Enabled / Lazy) plumbing as the D3D11
-  // and D3D12 backends; see GPUShaderPrecompileMode in core/types.h
+  // Lazy batch-fragment-shader-module + PSO compile path, in
+  // three modes (Disabled / Enabled / Lazy); see GPUShaderPrecompileMode in core/types.h
   // for the user-facing semantics.
   //
-  // Unlike D3D11 / D3D12, Vulkan can't share a refcounted resource
-  // wrapper between dispatch matrix slots, because both
+  // Dispatch matrix slots can't share an object, because both
   // VkShaderModule and VkPipeline are raw handles destroyed via
   // SafeDestroyShaderModule / SafeDestroyPipeline - two slots
   // holding the same handle would double-call vkDestroy*. So the
@@ -212,9 +210,8 @@ private:
                               uint8_t transparency_mode, bool dithering, bool interlacing,
                               bool on_worker);
 
-  // Lazy non-batch PSO compile path. Mirrors the D3D12 backend's
-  // GetVRAMFillPipeline / GetVRAMCopyPipeline / GetDisplayPipeline
-  // / etc. helpers: each non-batch pipeline (VRAM fill / copy /
+  // Lazy non-batch PSO compile path (GetVRAMFillPipeline and the
+  // like): each non-batch pipeline (VRAM fill / copy /
   // write / update depth / readback, display, downsample) is
   // built on first use rather than unconditionally at GPU init.
   //
@@ -369,7 +366,7 @@ private:
   // against the worker.
   DimensionalArray<AtomicSlot<VkPipeline>, 2, 2, 5, 9, 4, 3, 2, 2, 7> m_batch_pipelines;
 
-  // Persistent vertex / fragment shader modules and shadergen for
+  // Persistent vertex / fragment shader modules for
   // the lazy and background-thread compile paths. These used to be
   // locals in CompilePipelines and were leaked on success; now they
   // live for the lifetime of this GPU backend so the lazy PSO

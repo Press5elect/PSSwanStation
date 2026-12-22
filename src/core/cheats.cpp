@@ -1144,45 +1144,37 @@ void CheatCode::Apply() const
                 break;
               }
               else
-              { // parse through to 00000000 FFFF and peek if next line is a F6 type associated with a ELSE
+              {
+                // On to what comes instead: an ELSE or an ELSE IF (F6 lines of their own), right here or behind the
+                // separator (00000000 FFFF) that ends this part.
                 activate_codes = false;
-                // skip to the next separator (00000000 FFFF), or end
                 constexpr uint64_t separator_value = UINT64_C(0x000000000000FFFF);
-                constexpr uint64_t else_value = UINT64_C(0x00000000E15E0000);
-                constexpr uint64_t elseif_value = UINT64_C(0x00000000E15E1F00);
-                while (index < count)
+                constexpr uint32_t else_value = UINT32_C(0xE15E0000);
+                constexpr uint32_t elseif_value = UINT32_C(0xE15E1F00);
+                const auto is_multi = [&](uint32_t at) {
+                  return at < count && instructions[at].code == InstructionCode::ExtMultiConditionals;
+                };
+                while (index < count && instructions[index].bits != separator_value &&
+                       !(is_multi(index) && (instructions[index].value32 == else_value ||
+                                             (instructions[index].value32 & 0xFFFFFF00u) == elseif_value)))
                 {
-                  const uint64_t bits = instructions[index++].bits;
-                  if (bits == separator_value)
-                  {
-                    const uint64_t bits_ahead = instructions[index].bits;
-                    if ((bits_ahead & 0xFFFFFF00u) == elseif_value)
-                    {
-                      break;
-                    }
-                    if ((bits_ahead & 0xFFFF0000u) == else_value)
-                    {
-                      // index++;
-                      activate_codes = true;
-                      break;
-                    }
-                    index--;
-                    break;
-                  }
-                  if ((bits & 0xFFFFFF00u) == elseif_value)
-                  {
-                    // index--;
-                    break;
-                  }
-                  if ((bits & 0xFFFFFFFFu) == else_value)
-                  {
-                    // index++;
-                    activate_codes = true;
-                    break;
-                  }
+                  index++;
                 }
-                if (activate_codes == true)
-                  break;
+
+                const uint32_t next = (index < count && instructions[index].bits == separator_value) ? index + 1 : index;
+                if (is_multi(next) && (instructions[next].value32 & 0xFFFFFF00u) == elseif_value)
+                {
+                  // Its conditions are the lines behind it: read by the next turn of the loop.
+                  index = next + 1;
+                  continue;
+                }
+                if (is_multi(next) && instructions[next].value32 == else_value)
+                {
+                  index = next + 1;
+                  activate_codes = true;
+                }
+                // Neither: at the separator, or at the end, and what follows is not part of this.
+                break;
               }
             }
             break;

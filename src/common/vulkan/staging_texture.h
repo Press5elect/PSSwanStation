@@ -26,6 +26,7 @@ public:
   ALWAYS_INLINE uint32_t GetMappedStride() const { return m_map_stride; }
   ALWAYS_INLINE uint32_t GetWidth() const { return m_width; }
   ALWAYS_INLINE uint32_t GetHeight() const { return m_height; }
+  ALWAYS_INLINE uint32_t GetTexelSize() const { return m_texel_size; }
 
   bool Create(StagingBuffer::Type type, VkFormat format, uint32_t width, uint32_t height);
   void Destroy(bool defer = true);

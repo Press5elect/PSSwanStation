@@ -648,7 +648,10 @@ bool CDImageEcm::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_i
   if (file_start < m_chunk_start || file_end > (m_chunk_start + m_chunk_buffer.size()))
   {
     if (!ReadChunks(file_start, RAW_SECTOR_SIZE))
+    {
+      m_chunk_buffer.clear(); // half filled: not what the next try is given
       return false;
+    }
   }
 
   const size_t chunk_offset = static_cast<size_t>(file_start - m_chunk_start);

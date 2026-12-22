@@ -2086,8 +2086,22 @@ void CDROM::StopMotor()
 void CDROM::DoSectorRead()
 {
   // TODO: Queue the next read here and swap the buffer.
-  // TODO: Error handling
-  if (!m_reader.WaitForReadToComplete()) { }
+  if (!m_reader.WaitForReadToComplete() && m_drive_state == DriveState::Reading)
+  {
+    // The image or the drive did not give it: once more, then it is the unreadable sector it would be on a disc, and
+    // the game hears of it. What is in the reader is an earlier sector, not to be given as this one.
+    m_reader.QueueReadSector(m_requested_lba);
+    if (!m_reader.WaitForReadToComplete())
+    {
+      Log_ErrorPrintf("Sector %u could not be read", m_requested_lba);
+      m_secondary_status.ClearActiveBits();
+      ClearDriveState();
+      ClearAsyncInterrupt();
+      SendAsyncErrorResponse(STAT_SEEK_ERROR, 0x04);
+      m_last_sector_header_valid = false;
+      return;
+    }
+  }
 
   m_current_lba = m_reader.GetLastReadSector();
   m_physical_lba = m_current_lba;

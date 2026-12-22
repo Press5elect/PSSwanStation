@@ -233,6 +233,7 @@ bool CDImageCHD::Open(const char* filename, Common::Error* error)
   for (;;)
   {
     char metadata_str[256];
+    metadata_str[sizeof(metadata_str) - 1] = '\0'; // a longer text is cut without its end
     char type_str[256];
     char subtype_str[256];
     char pgtype_str[256];
@@ -240,7 +241,7 @@ bool CDImageCHD::Open(const char* filename, Common::Error* error)
     uint32_t metadata_length;
 
     int track_num = 0, frames = 0, pregap_frames = 0, postgap_frames = 0;
-    err = chd_get_metadata(m_chd, CDROM_TRACK_METADATA2_TAG, num_tracks, metadata_str, sizeof(metadata_str),
+    err = chd_get_metadata(m_chd, CDROM_TRACK_METADATA2_TAG, num_tracks, metadata_str, sizeof(metadata_str) - 1,
                            &metadata_length, nullptr, nullptr);
     if (err == CHDERR_NONE)
     {
@@ -259,7 +260,7 @@ bool CDImageCHD::Open(const char* filename, Common::Error* error)
     else
     {
       // try old version
-      err = chd_get_metadata(m_chd, CDROM_TRACK_METADATA_TAG, num_tracks, metadata_str, sizeof(metadata_str),
+      err = chd_get_metadata(m_chd, CDROM_TRACK_METADATA_TAG, num_tracks, metadata_str, sizeof(metadata_str) - 1,
                              &metadata_length, nullptr, nullptr);
       if (err != CHDERR_NONE)
       {

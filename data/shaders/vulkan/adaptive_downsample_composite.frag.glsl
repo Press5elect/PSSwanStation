@@ -33,9 +33,8 @@ layout(location = 0) out vec4 o_col0;
 
 void main()
 {
-  // RCP_VRAM_SIZE = 1.0 / float2(VRAM_WIDTH, VRAM_HEIGHT) / RESOLUTION_SCALE
-  vec2 rcp_vram_size = vec2(1.0 / 1024.0, 1.0 / 512.0) / float(RESOLUTION_SCALE);
-  vec2 uv = gl_FragCoord.xy * rcp_vram_size;
+  // The picture's own size: a display can be higher (576 lines) than video memory is (512).
+  vec2 uv = gl_FragCoord.xy / vec2(textureSize(samp0, 0));
   float bias = texture(samp1, uv).r;
   float mip = float(RESOLUTION_SCALE - 1u) * bias;
   vec3 color = textureLod(samp0, uv, mip).rgb;

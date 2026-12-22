@@ -178,7 +178,7 @@ bool GPU_HW::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool u
 
 void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
                               bool* only_dim_changed, bool* downsample_changed,
-                              bool* shader_source_changed, bool* display_only_source_changed)
+                              bool* display_only_source_changed)
 {
   const uint32_t resolution_scale = CalculateResolutionScale();
   const uint32_t multisamples = std::min(m_max_multisamples, g_settings.gpu_multisamples);
@@ -243,75 +243,8 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   if (downsample_changed)
     *downsample_changed = (m_downsample_mode != downsample_mode);
 
-  // shader_source_changed: the narrower "HLSL / GLSL source string
-  // actually changed" signal. Set true only when a setting that the
-  // shader generator bakes into the emitted source has flipped.
-  // Excludes the three per-session settings routed through the batch
-  // UBO by 7b575a3 (resolution_scale, true_color, scaled_dithering) -
-  // toggling those is a single 4-byte cbuffer write on the next
-  // FlushRender and costs zero shader compilation on D3D11 / D3D12 /
-  // OpenGL. Those three backends gate their DestroyShaders /
-  // CompileShaders (D3D11) / DestroyPipelines / CompilePipelines
-  // (D3D12) / CompilePrograms (OpenGL) round trip on this signal so
-  // a cbuffer-only flip becomes a no-op for shader state. Vulkan
-  // dimensions its batch pipeline cache over (filter, true_color,
-  // scaled_dithering) via spec consts and gates on the broader
-  // shaders_changed above instead - those three settings flip
-  // shaders_changed without flipping shader_source_changed, and
-  // Vulkan's only_dim_changed branch handles them via the dim cache
-  // lazy-populate path.
-  //
-  // Even on D3D11 / D3D12 / OpenGL, where the three cbuffer-routed
-  // settings cost zero, only_dim_changed inside shader_source_changed
-  // still picks out the filter-only case (the three D3D / GL
-  // backends added their own filter dim cache as 00cf11f / 10c53b8 /
-  // f8b4a41) so a filter toggle preserves the previous filter's sub-
-  // cube of batch shaders / pipelines instead of throwing it away.
-  //
-  // chroma_smoothing stays in here because it does change the display
-  // FS source string on those backends (D3D12 passes it to
-  // GenerateDisplayFragmentShader at gpu_hw_d3d12.cpp:~1639, D3D11 at
-  // gpu_hw_d3d11.cpp:~1118, OpenGL at gpu_hw_opengl.cpp:~1145).
-  // shader_precompile_mode stays in here because flipping from
-  // Disabled to Enabled is the request to walk the whole matrix
-  // synchronously now - the work is in CompilePipelines, not in
-  // shader source, so the existing destroy-and-rebuild path is the
-  // right hook even though no source actually changed.
-  if (shader_source_changed)
-  {
-    *shader_source_changed =
-      (m_texture_filtering != g_settings.gpu_texture_filter) ||
-      (m_multisamples != multisamples) ||
-      (m_per_sample_shading != per_sample_shading) ||
-      (m_chroma_smoothing != g_settings.gpu_24bit_chroma_smoothing) ||
-      (m_pgxp_depth_buffer != g_settings.UsingPGXPDepthBuffer()) ||
-      (m_disable_color_perspective != disable_color_perspective) ||
-      (m_shader_precompile_mode != g_settings.gpu_shader_precompile_mode);
-  }
-
-  // display_only_source_changed: true when shader_source_changed
-  // fired SOLELY because chroma_smoothing flipped, and every other
-  // shader-source-affecting setting stayed put. chroma_smoothing
-  // is the one setting in the shader_source_changed set that
-  // never reaches the batch matrix or the VRAM ops PSOs - it's a
-  // DefineMacro in GenerateDisplayFragmentShader only, see
-  // gpu_hw_shadergen.cpp:1056. Splitting it out lets a backend
-  // service a chroma toggle by invalidating just the 6-slot
-  // display PSO cache and letting it lazy-fault on the next
-  // UpdateDisplay, instead of throwing away the 1164-PSO batch
-  // matrix and 12-or-so non-batch VRAM ops PSOs that don't care.
-  //
-  // The non-batch / batch split here is asymmetric on purpose:
-  // multisamples / per_sample_shading also affect non-batch PSOs
-  // (VRAM fill / copy / write / update depth - see the
-  // gpbuilder.SetMultisamples calls in gpu_hw_d3d12.cpp around
-  // line 1439-1627) so a 'non-batch source changed' signal
-  // wouldn't carve out a clean partial-rebuild path the way
-  // chroma_smoothing does. shader_precompile_mode is similarly
-  // excluded here - a precompile mode flip is a request to walk
-  // the matrix synchronously NOW, which the full
-  // DestroyPipelines + CompilePipelines path handles correctly
-  // and a display-only clear obviously does not.
+  // The chroma smoothing alone touches only the display's pipelines, not the
+  // batches' or video memory's.
   if (display_only_source_changed)
   {
     const bool chroma_diff = (m_chroma_smoothing != g_settings.gpu_24bit_chroma_smoothing);
@@ -344,9 +277,6 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   // ride the existing per-session UBO upload that already runs on
   // m_batch_ubo_dirty. Setting the flag here ensures the next
   // FlushRender picks up the new values before any draw uses them.
-  // Toggling these settings is effectively free at the shader cache
-  // level on D3D11 / D3D12 / OpenGL backends, and on Vulkan it
-  // reduces redundant spec const churn.
   m_batch_ubo_data.u_resolution_scale = m_resolution_scale;
   m_batch_ubo_data.u_true_color = m_true_color ? 1u : 0u;
   m_batch_ubo_data.u_scaled_dithering = m_scaled_dithering ? 1u : 0u;
@@ -365,12 +295,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
     // The VS reads u_pgxp_depth from the batch UBO to select between
     // a_pos.z and a_pos.w as the depth source. The dirty bit is
     // already set in the bulk push above (line 336), so this update
-    // rides the existing upload at the next FlushRender. The FS
-    // still recompiles on this flip because PGXP_DEPTH gates
-    // SV_Depth in the FS entry-point signature - shader_source_changed
-    // upstream of this block has already triggered the rebuild path,
-    // and the new shadergen state will pick up the fresh
-    // m_pgxp_depth value when it generates the new FS source.
+    // rides the existing upload at the next FlushRender.
     m_batch_ubo_data.u_pgxp_depth = m_pgxp_depth_buffer ? 1u : 0u;
   }
 
@@ -1654,9 +1579,8 @@ void GPU_HW::EnsureVertexBufferSpaceForCurrentCommand()
 
 void GPU_HW::ResetBatchVertexDepth()
 {
-  if (m_pgxp_depth_buffer)
-    return;
-
+  // With PGXP's depths in the depth buffer, UpdateDepthBufferFromMaskBit() leaves it as it is; the count starts again
+  // all the same, or every command from here on would lose what is still to be drawn.
   FlushRender();
   UpdateDepthBufferFromMaskBit();
 
@@ -1707,7 +1631,7 @@ void GPU_HW::FillBackendCommandParameters(GPUBackendCommand* cmd) const
   cmd->params.check_mask_before_draw = m_GPUSTAT.check_mask_before_draw;
   cmd->params.set_mask_while_drawing = m_GPUSTAT.set_mask_while_drawing;
   cmd->params.active_line_lsb = m_crtc_state.active_line_lsb;
-  cmd->params.interlaced_rendering = m_GPUSTAT.SkipDrawingToActiveField();
+  cmd->params.interlaced_rendering = IsInterlacedRenderingEnabled();
 }
 
 void GPU_HW::FillDrawCommand(GPUBackendDrawCommand* cmd, GPURenderCommand rc) const
@@ -2028,9 +1952,7 @@ void GPU_HW::FlushRender()
     // TRANSPARENCY_ONLY_TRANSPARENT macros that produced 2 DIFFERENT
     // FS variants. Post-routing the FS bytecode is invariant across
     // the flip; the cost is +1 ~64-byte cbuffer write per
-    // NeedsTwoPassRendering() FlushRender. Worth it: routing
-    // collapses the FS variant matrix by 4x on the D3D12 pre-bake
-    // side and matches the prior cbuffer-routing arc's shape.
+    // NeedsTwoPassRendering() FlushRender.
     m_batch_ubo_data.u_render_mode = static_cast<uint32_t>(BatchRenderMode::OnlyOpaque);
     UploadUniformBuffer(&m_batch_ubo_data, sizeof(m_batch_ubo_data));
     DrawBatchVertices(BatchRenderMode::OnlyOpaque, m_batch_base_vertex, vertex_count);

@@ -399,6 +399,8 @@ bool TextureReplacements::ParseTexpageName(const char* title, TexpageName* out)
     return false;
   if ((n.bits != 4 && n.bits != 8) || std::strlen(texture) != 16 || std::strlen(palette) != 16 ||
       n.source_width == 0 || n.source_height == 0 || n.rect_width == 0 || n.rect_height == 0 ||
+      // A page is 256 texels each way.
+      n.offset_x > 255 || n.offset_y > 255 || n.rect_width > 256 || n.rect_height > 256 ||
       n.palette_first > n.palette_last || n.palette_last >= (n.bits == 4 ? 16u : 256u))
     return false;
   n.texture_hash = std::strtoull(texture, nullptr, 16);

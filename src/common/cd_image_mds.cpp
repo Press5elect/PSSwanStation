@@ -150,7 +150,8 @@ bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
     std::memcpy(&track, &mds[track_offset], sizeof(track));
     track_offset += sizeof(TrackEntry);
 
-    if (PackedBCDToBinary(track.track_number) != track_number)
+    // The numbers and times are plain, not BCD (psx-spx, "CDROM Disk Images MDS/MDF").
+    if (track.track_number != track_number)
     {
       Log_ErrorPrintf("Unexpected track number 0x%02X in track %u", track.track_number, track_number);
       if (error)
@@ -172,7 +173,7 @@ bool CDImageMds::OpenAndParse(const char* filename, Common::Error* error)
       return false;
     }
 
-    uint32_t track_start_lba = Position::FromBCD(track.start_m, track.start_s, track.start_f).ToLBA();
+    uint32_t track_start_lba = Position{track.start_m, track.start_s, track.start_f}.ToLBA();
     uint32_t track_file_offset = track.track_offset_in_mdf;
 
     uint32_t track_pregap;

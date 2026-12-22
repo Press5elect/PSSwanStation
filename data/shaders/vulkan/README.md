@@ -19,8 +19,9 @@ Pre-baking the SPIR-V removes:
 * the per-launch shader compilation stall, and
 * a class of "stale cache after glslang version bump" runtime failures.
 
-The OpenGL / OpenGL ES / D3D11 / D3D12 backends still use the runtime
-`ShaderGen` path; only the Vulkan backend reads from the embedded SPIR-V.
+The generator itself (`shadergen.cpp`, `gpu_hw_shadergen.cpp`) is gone since
+PSSwanStation's build 33: these files are the shaders' only source. Comments
+in them that name its functions say where a shader came from.
 
 ## Build-time constraint
 

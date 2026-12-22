@@ -389,6 +389,7 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
       cs.counter = 0;
       cs.held_ticks = cs.use_external_clock ? 0 : 1;
       cs.irq_done = false;
+      cs.mode.interrupt_request_n = true; // set by every write of the mode (psx-spx, "Timers")
 
       UpdateCountingEnabled(cs);
       CheckWrittenCounter(timer_index);
@@ -413,7 +414,13 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
 
 void Timers::UpdateCountingEnabled(CounterState& cs)
 {
-  if (cs.mode.sync_enable)
+  if (cs.mode.sync_enable && &cs == &m_states[2])
+  {
+    // Timer 2 has no blanking to wait for: modes 0 and 3 stop it, 1 and 2 let it run.
+    cs.counting_enabled =
+      (cs.mode.sync_mode == SyncMode::ResetOnGate || cs.mode.sync_mode == SyncMode::ResetAndRunOnGate);
+  }
+  else if (cs.mode.sync_enable)
   {
     switch (cs.mode.sync_mode)
     {

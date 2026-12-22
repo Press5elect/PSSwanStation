@@ -16,7 +16,7 @@ MemoryCard::MemoryCard()
 
   m_save_event = TimingEvents::CreateTimingEvent(
     "Memory Card Host Flush", GetSaveDelayInTicks(), GetSaveDelayInTicks(),
-    [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<MemoryCard*>(param)->SaveIfChanged(true); },
+    [](void* param, TickCount ticks, TickCount ticks_late) { static_cast<MemoryCard*>(param)->SaveWhenWritten(); },
     this, false);
 }
 
@@ -58,7 +58,16 @@ static constexpr uint8_t WRITE_BAD_CHECKSUM = 0x4E;
 bool MemoryCard::DoState(StateWrapper& sw)
 {
   if (sw.IsReading())
-    SaveIfChanged(true);
+  {
+    // In the middle of a save the card is half the old one and half the new: the file keeps the whole one it has.
+    if (m_changed && IsBeingWritten())
+    {
+      m_save_event->Deactivate();
+      Log_InfoPrintf("A state is loaded while the memory card is being written: the file stays as it was");
+    }
+    else
+      SaveIfChanged(true);
+  }
 
   sw.Do(&m_state);
   sw.Do(&m_FLAG.bits);
@@ -193,6 +202,7 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
       {
         m_state = State::WriteChecksum;
         m_sector_offset = 0;
+        m_last_write_tick = TimingEvents::GetGlobalTickCounter();
         if (m_changed)
           QueueFileSave();
       }
@@ -284,6 +294,7 @@ std::unique_ptr<MemoryCard> MemoryCard::Open(std::string_view filename)
     // PSSwanStation: a file that is there but is no memory card of 128 KB, or that cannot be read, is put
     // beside its place, not written over with the empty card made here. If that fails, this card has no file.
     const std::string path = mc->m_filename;
+    mc->m_file_was_absent = !path_is_valid(path.c_str());
     if (path_get_size(path.c_str()) > 0)
     {
       std::string aside = path + ".unreadable";
@@ -337,6 +348,20 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
     return false;
   }
 
+  // A file that was not there when the game began is there now: the drive it is on was plugged in since. It is the
+  // player's card, and this one began empty: the two are kept apart.
+  if (m_file_was_absent && path_is_valid(m_filename.c_str()))
+  {
+    std::string beside = m_filename + ".new";
+    for (uint32_t i = 2; i < 100 && path_is_valid(beside.c_str()); i++)
+      beside = m_filename + ".new-" + std::to_string(i);
+    Log_ErrorPrintf("Memory card '%s' was not there when the game began: not written over", m_filename.c_str());
+    g_host_interface->AddFormattedOSDMessage(
+      20.0f, "This game's memory card appeared after the game had started. It is left as it is; what is saved now goes to '%s'.",
+      beside.c_str());
+    m_filename = std::move(beside);
+  }
+
   // Still to be saved when this fails: tried again at the next write, and when the card is taken out.
   if (!MemoryCardImage::SaveToFile(m_data, m_filename.c_str()))
   {
@@ -345,8 +370,24 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
   }
 
   m_changed = false;
+  m_file_was_absent = false;
 
   return true;
+}
+
+bool MemoryCard::IsBeingWritten() const
+{
+  // A save writes a sector every frame or two; half a second without one is its end.
+  return (TimingEvents::GetGlobalTickCounter() - m_last_write_tick) < static_cast<uint32_t>(System::g_ticks_per_second / 2);
+}
+
+void MemoryCard::SaveWhenWritten()
+{
+  // A long save is still going on: the file is written when it is done, not with half of it.
+  if (m_changed && IsBeingWritten())
+    m_save_event->Schedule(System::g_ticks_per_second / 2);
+  else
+    SaveIfChanged(true);
 }
 
 void MemoryCard::QueueFileSave()

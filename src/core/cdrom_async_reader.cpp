@@ -150,8 +150,8 @@ void CDROMAsyncReader::QueueReadSector(CDImage::LBA lba)
     if (count > 0)
     {
       // don't re-read the same sector if it was the last one we read
-      // the CDC code does this when seeking->reading
-      if (m_buffers[m_buffer_front].lba == lba)
+      // the CDC code does this when seeking->reading (one that failed is read again)
+      if (m_buffers[m_buffer_front].lba == lba && m_buffers[m_buffer_front].result)
         return;
 
       // did we readahead to the correct sector?

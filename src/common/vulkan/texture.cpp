@@ -363,7 +363,9 @@ void Texture::UpdateFromBuffer(VkCommandBuffer cmdbuf, uint32_t level, uint32_t 
 
   vkCmdCopyBufferToImage(cmdbuf, buffer, m_image, m_layout, 1, &bic);
 
-  TransitionToLayout(cmdbuf, old_layout);
+  // A new image has no layout to go back to, and going to "undefined" would let the driver drop what was just copied.
+  if (old_layout != VK_IMAGE_LAYOUT_UNDEFINED)
+    TransitionToLayout(cmdbuf, old_layout);
 }
 
 } // namespace Vulkan

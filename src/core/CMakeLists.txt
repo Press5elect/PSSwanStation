@@ -36,8 +36,6 @@ add_library(core
     gpu_hw_texpage_finder.cpp
     gpu_hw_texture_pages.cpp
     gpu_hw.h
-    gpu_hw_shadergen.cpp
-    gpu_hw_shadergen.h
     gpu_hw_vulkan.cpp
     gpu_hw_vulkan.h
     gpu_sw.cpp
@@ -88,8 +86,6 @@ add_library(core
     settings.cpp
     settings.h
     shader_cache_version.h
-    shadergen.cpp
-    shadergen.h
     sio.cpp
     sio.h
     spu.cpp

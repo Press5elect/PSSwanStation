@@ -429,7 +429,7 @@ bool GPU::HandleRenderPolyLineCommand()
 #endif
   // always read the first two vertices, we test for the terminator after that
   const GPURenderCommand rc{FifoPeek(0)};
-  const uint32_t min_words = rc.shading_enable ? 3 : 4;
+  const uint32_t min_words = 3; // flat: the command and two vertices; shaded: and a vertex and the next one's colour
   CHECK_COMMAND_SIZE(min_words);
 
   if (IsInterlacedRenderingEnabled() && IsCRTCScanlinePending())

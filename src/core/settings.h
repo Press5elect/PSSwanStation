@@ -202,7 +202,6 @@ struct Settings
   static std::optional<MultitapMode> ParseMultitapModeName(const char* str);
   static const char* GetMultitapModeName(MultitapMode mode);
 
-  // Default to D3D11 on Windows as it's more performant and at this point, less buggy.
   static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareVulkan;
   static constexpr GPUTextureFilter DEFAULT_GPU_TEXTURE_FILTER = GPUTextureFilter::Nearest;
   static constexpr GPUDownsampleMode DEFAULT_GPU_DOWNSAMPLE_MODE = GPUDownsampleMode::Disabled;

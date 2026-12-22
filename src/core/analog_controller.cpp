@@ -53,8 +53,8 @@ bool AnalogController::DoState(StateWrapper& sw, bool apply_input_state)
   sw.DoEx(&button_state, 44, static_cast<uint16_t>(0xFFFF));
   if (apply_input_state)
     m_button_state = button_state;
-  else
-    m_analog_mode = old_analog_mode;
+  else if (sw.IsReading() && (sw.IsMemoryState() || m_force_analog))
+    m_analog_mode = old_analog_mode; // the player's; in a saved state it is what the game had set, and does not set again
 
   sw.Do(&m_command);
   sw.DoEx(&m_command_step, 57, 0);

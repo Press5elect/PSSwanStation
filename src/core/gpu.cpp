@@ -102,6 +102,7 @@ void GPU::SoftReset()
   m_GPUSTAT.display_area_color_depth_24 = false;
   m_GPUSTAT.vertical_interlace = false;
   m_GPUSTAT.display_disable = true;
+  m_GPUSTAT.interrupt_request = false; // a reset acknowledges it too (psx-spx, GP1(00h))
   m_GPUSTAT.dma_direction = DMADirection::Off;
   m_drawing_area.Set(0, 0, 0, 0);
   m_drawing_area_changed = true;
@@ -659,10 +660,14 @@ void GPU::UpdateCRTCDisplayParameters()
 
       case DisplayCropMode::Borders:
       default:
-        cs.horizontal_visible_start = (horizontal_display_start + g_settings.display_active_start_offset);
-        cs.horizontal_visible_end = (horizontal_display_end + g_settings.display_active_end_offset);
-        cs.vertical_visible_start = (vertical_display_start + g_settings.display_line_start_offset);
-        cs.vertical_visible_end = (vertical_display_end + g_settings.display_line_end_offset);
+        cs.horizontal_visible_start =
+          static_cast<uint16_t>(std::max<int>(0, horizontal_display_start + g_settings.display_active_start_offset));
+        cs.horizontal_visible_end =
+          static_cast<uint16_t>(std::max<int>(0, horizontal_display_end + g_settings.display_active_end_offset));
+        cs.vertical_visible_start =
+          static_cast<uint16_t>(std::max<int>(0, vertical_display_start + g_settings.display_line_start_offset));
+        cs.vertical_visible_end =
+          static_cast<uint16_t>(std::max<int>(0, vertical_display_end + g_settings.display_line_end_offset));
         break;
     }
     cs.horizontal_visible_start =
@@ -696,10 +701,14 @@ void GPU::UpdateCRTCDisplayParameters()
 
       case DisplayCropMode::Borders:
       default:
-        cs.horizontal_visible_start = (horizontal_display_start + g_settings.display_active_start_offset);
-        cs.horizontal_visible_end = (horizontal_display_end + g_settings.display_active_end_offset);
-        cs.vertical_visible_start = (vertical_display_start + g_settings.display_line_start_offset);
-        cs.vertical_visible_end = (vertical_display_end + g_settings.display_line_end_offset);
+        cs.horizontal_visible_start =
+          static_cast<uint16_t>(std::max<int>(0, horizontal_display_start + g_settings.display_active_start_offset));
+        cs.horizontal_visible_end =
+          static_cast<uint16_t>(std::max<int>(0, horizontal_display_end + g_settings.display_active_end_offset));
+        cs.vertical_visible_start =
+          static_cast<uint16_t>(std::max<int>(0, vertical_display_start + g_settings.display_line_start_offset));
+        cs.vertical_visible_end =
+          static_cast<uint16_t>(std::max<int>(0, vertical_display_end + g_settings.display_line_end_offset));
         break;
     }
     cs.horizontal_visible_start =

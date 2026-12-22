@@ -161,7 +161,8 @@ bool LibretroVulkanHostDisplay::BeginSetDisplayPixels(HostDisplayPixelFormat for
       return false;
   }
 
-  if ((m_upload_staging_texture.GetWidth() < width || m_upload_staging_texture.GetHeight() < height) &&
+  if ((m_upload_staging_texture.GetWidth() < width || m_upload_staging_texture.GetHeight() < height ||
+       m_upload_staging_texture.GetTexelSize() != Vulkan::Util::GetTexelSize(vk_format)) &&
       !m_upload_staging_texture.Create(Vulkan::StagingBuffer::Type::Upload, vk_format, width, height))
     return false;
 
@@ -869,10 +870,12 @@ void GPU_HW_Vulkan::UpdateSettings()
   // becomes a no-op for paths that pre-stop here.)
   StopShaderCompileThread();
 
+  const bool was_pgxp_depth_buffer = m_pgxp_depth_buffer;
   bool framebuffer_changed, shaders_changed, only_dim_changed, downsample_changed, display_only_source_changed;
   UpdateHWSettings(&framebuffer_changed, &shaders_changed, &only_dim_changed, &downsample_changed,
-                   /*shader_source_changed=*/nullptr, &display_only_source_changed);
+                   &display_only_source_changed);
   const bool was_shader_blending = m_shader_blending;
+  const bool pgxp_depth_changed = (was_pgxp_depth_buffer != m_pgxp_depth_buffer);
   UpdateShaderBlending();
   // Video memory is a storage image only while the shader blends.
   if (m_shader_blending && !m_vram_storage)
@@ -889,8 +892,26 @@ void GPU_HW_Vulkan::UpdateSettings()
   m_host_display->ClearDisplayTexture();
   g_vulkan_context->ExecuteCommandBuffer(true);
 
-  if (framebuffer_changed)
-    CreateFramebuffer();
+  if (framebuffer_changed && !CreateFramebuffer())
+  {
+    // The images of the last size are gone already: at the console's own size, which always fits, not on none at all.
+    Log_ErrorPrintf("No memory for video memory at %ux with %ux MSAA: at 1x instead", m_resolution_scale,
+                    m_multisamples);
+    g_host_interface->AddFormattedOSDMessage(
+      10.0f, "The GPU's memory cannot hold %ux resolution with %ux MSAA. The game is drawn at 1x.", m_resolution_scale,
+      m_multisamples);
+    m_resolution_scale = 1;
+    m_multisamples = 1;
+    m_per_sample_shading = false;
+    m_downsample_mode = GPUDownsampleMode::Disabled;
+    UpdateShaderBlending();
+    if (!CreateFramebuffer())
+      Log_ErrorPrintf("Failed to create framebuffer");
+    shaders_changed = true;
+    only_dim_changed = false;
+    display_only_source_changed = false;
+    downsample_changed = true;
+  }
 
   // Downsample-only resource rebuild. Triggered when downsample mode
   // changed but framebuffer_changed did NOT (i.e. Disabled <-> Box,
@@ -920,9 +941,13 @@ void GPU_HW_Vulkan::UpdateSettings()
     if (m_downsample_mode != GPUDownsampleMode::Disabled)
     {
       const uint32_t texture_width = VRAM_WIDTH * m_resolution_scale;
-      const uint32_t texture_height = VRAM_HEIGHT * m_resolution_scale;
       const VkFormat texture_format = VK_FORMAT_R8G8B8A8_UNORM;
-      CreateDownsampleResources(texture_width, texture_height, texture_format);
+      if (!CreateDownsampleResources(texture_width, GPU_MAX_DISPLAY_HEIGHT * m_resolution_scale, texture_format))
+      {
+        Log_ErrorPrintf("Failed to create the downsampling images, drawing without them");
+        DestroyDownsampleResources();
+        m_downsample_mode = GPUDownsampleMode::Disabled;
+      }
     }
   }
   else if (downsample_changed)
@@ -955,9 +980,7 @@ void GPU_HW_Vulkan::UpdateSettings()
       // ~1.2k valid pipelines just to invalidate 6. Destroy only
       // the 6-slot display pipeline cache; GetDisplayPipeline
       // lazy-faults a fresh pipeline with the new SMOOTH_CHROMA
-      // spec const on the next UpdateDisplay. Mirrors the D3D12 /
-      // D3D11 / OpenGL partial-clear from 57ac62e / 93e5db5 /
-      // 722e98a.
+      // spec const on the next UpdateDisplay.
       m_display_pipelines.enumerate(Vulkan::Util::SafeDestroyPipeline);
 
       // Relaunch the background batch warm-up worker that
@@ -1040,15 +1063,22 @@ void GPU_HW_Vulkan::UpdateSettings()
   {
     RestoreGraphicsAPIState();
     UpdateVRAM(0, 0, VRAM_WIDTH, VRAM_HEIGHT, m_vram_ptr, false, false);
-    UpdateDepthBufferFromMaskBit();
+    if (m_pgxp_depth_buffer)
+      ClearDepthBuffer(); // a new image holds anything
+    else
+      UpdateDepthBufferFromMaskBit();
     UpdateDisplay();
     ResetGraphicsAPIState();
   }
-  else if (was_shader_blending && !m_shader_blending)
+  else if ((was_shader_blending && !m_shader_blending) || pgxp_depth_changed)
   {
-    // Back to the blending hardware: its mask test reads the depth copy.
+    // Back to the blending hardware: its mask test reads the depth copy. And where PGXP's depths take the mask bits'
+    // place in the depth buffer, or the mask bits theirs, what is in it means nothing any more.
     RestoreGraphicsAPIState();
-    UpdateDepthBufferFromMaskBit();
+    if (m_pgxp_depth_buffer)
+      ClearDepthBuffer();
+    else
+      UpdateDepthBufferFromMaskBit();
     ResetGraphicsAPIState();
   }
   m_depth_needs_update = false;
@@ -1647,7 +1677,7 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
 
   if (m_downsample_mode != GPUDownsampleMode::Disabled)
   {
-    if (!CreateDownsampleResources(texture_width, texture_height, texture_format))
+    if (!CreateDownsampleResources(texture_width, GPU_MAX_DISPLAY_HEIGHT * m_resolution_scale, texture_format))
       return false;
   }
 
@@ -1670,7 +1700,7 @@ bool GPU_HW_Vulkan::CreateDownsampleResources(uint32_t texture_width, uint32_t t
                                      VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                        VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-        !m_downsample_weight_texture.Create(VRAM_WIDTH, VRAM_HEIGHT, 1, 1, VK_FORMAT_R8_UNORM, VK_SAMPLE_COUNT_1_BIT,
+        !m_downsample_weight_texture.Create(VRAM_WIDTH, GPU_MAX_DISPLAY_HEIGHT, 1, 1, VK_FORMAT_R8_UNORM, VK_SAMPLE_COUNT_1_BIT,
                                             VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                                             VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT))
     {
@@ -1743,7 +1773,7 @@ bool GPU_HW_Vulkan::CreateDownsampleResources(uint32_t texture_width, uint32_t t
   }
   else if (m_downsample_mode == GPUDownsampleMode::Box)
   {
-    if (!m_downsample_texture.Create(VRAM_WIDTH, VRAM_HEIGHT, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT,
+    if (!m_downsample_texture.Create(VRAM_WIDTH, GPU_MAX_DISPLAY_HEIGHT, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT,
                                      VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                                      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                                        VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
@@ -2134,7 +2164,7 @@ bool GPU_HW_Vulkan::CompilePipelines()
   if (precompile_mode == GPUShaderPrecompileMode::Lazy)
   {
     // Pre-fill the non-batch pipelines on the main thread BEFORE
-    // launching the worker, as the D3D12 backend does, so the
+    // launching the worker, so the
     // runloop's first FillVRAM / UpdateDisplay / etc. doesn't fault
     // them in mid-frame.
     //
@@ -2648,8 +2678,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
   // (u_render_mode at offset 60) - the C++ side re-uploads the UBO
   // between two-pass DrawIndexed calls so each draw sees its
   // matching enum value. The FS bytecode is invariant across the
-  // flip, collapsing 4x of pipeline cache entries on Vulkan and 4x
-  // of DXBC variants on the D3D12 pre-bake side. PSO blend state
+  // flip, collapsing 4x of pipeline cache entries. PSO blend state
   // still varies by BatchRenderMode at the GraphicsPipelineBuilder
   // level (per-render_mode matrix dim stays). Mirrors the prior
   // cbuffer-routing arc (DITHERING / INTERLACING / UV_LIMITS /
@@ -3312,10 +3341,7 @@ void GPU_HW_Vulkan::DestroyPipelines()
 
   DestroyDownsamplePipelines();
 
-  // Cached shared vertex shaders for the non-batch helpers. Reset
-  // here so the next CompilePipelines pass picks up any shadergen
-  // changes (e.g. resolution_scale, true_color, etc. affect generated
-  // GLSL). Vulkan::Util doesn't expose a SafeDestroyShaderModule
+  // Cached shared vertex shaders for the non-batch helpers. Vulkan::Util doesn't expose a SafeDestroyShaderModule
   // helper, so do it manually.
   if (m_fullscreen_quad_vertex_shader != VK_NULL_HANDLE)
   {
@@ -3355,8 +3381,7 @@ void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
   }
   BeginVRAMRenderPass();
 
-  // Fetch the batch PSO via the lazy helper. Behaviour matches the
-  // D3D11 / D3D12 backends: Enabled mode pre-fills every slot at
+  // Fetch the batch PSO via the lazy helper: Enabled mode pre-fills every slot at
   // CompilePipelines time so this is a fast mutex-protected pointer
   // load, Lazy mode either grabs the worker's result or compiles on
   // the main thread on race, Disabled compiles on every first use.
@@ -3506,7 +3531,10 @@ void GPU_HW_Vulkan::ReadVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t he
   }
 
   // Get bounds with wrap-around handled.
-  const Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
+  Common::Rectangle<uint32_t> copy_rect = GetVRAMTransferBounds(x, y, width, height);
+  // Two pixels at a time: an odd one takes its neighbour along, the one before it, which is always on the same line.
+  if ((copy_rect.GetWidth() & 1u) != 0 && copy_rect.left > 0)
+    copy_rect.left--;
   const uint32_t encoded_width = (copy_rect.GetWidth() + 1) / 2;
   const uint32_t encoded_height = copy_rect.GetHeight();
 
@@ -3843,6 +3871,10 @@ bool GPU_HW_Vulkan::CreateTextureReplacementStreamBuffer()
 bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width,
                                                uint32_t height)
 {
+  // A blit goes to an image of one sample a pixel, and stays inside it: the upload itself is drawn instead.
+  if (m_multisamples > 1 || dst_x + width > m_vram_texture.GetWidth() || dst_y + height > m_vram_texture.GetHeight())
+    return false;
+
   if (!CreateTextureReplacementStreamBuffer())
     return false;
 
@@ -3851,7 +3883,7 @@ bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
   {
     if (!m_vram_write_replacement_texture.Create(tex->GetWidth(), tex->GetHeight(), 1, 1, VK_FORMAT_R8G8B8A8_UNORM,
                                                  VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-                                                 VK_IMAGE_USAGE_TRANSFER_DST_BIT))
+                                                 VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT))
       return false;
   }
 

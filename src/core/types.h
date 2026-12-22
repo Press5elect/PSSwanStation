@@ -80,8 +80,7 @@ enum class GPUDownsampleMode : uint8_t
 };
 
 // Controls when batch fragment shaders / PSOs are built. There are
-// 144 batch fragment shader permutations on D3D11 / OpenGL and up to
-// 2160 PSO permutations on Vulkan, but most games only ever dispatch a
+// up to 2160 PSO permutations, but most games only ever dispatch a
 // small subset of them at runtime. The historical behaviour was to
 // compile the entire matrix at GPU init - which is what 'Enabled' does
 // - and that's where the multi-second 'libretro looks hung' stall on

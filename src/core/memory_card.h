@@ -78,6 +78,8 @@ private:
   bool LoadFromFile();
   bool SaveIfChanged(bool display_osd_message);
   void QueueFileSave();
+  bool IsBeingWritten() const;
+  void SaveWhenWritten();
 
   std::unique_ptr<TimingEvent> m_save_event;
 
@@ -88,6 +90,8 @@ private:
   uint8_t m_checksum = 0;
   uint8_t m_last_byte = 0;
   bool m_changed = false;
+  bool m_file_was_absent = false; // when the card was opened, and nothing was saved to it since
+  uint32_t m_last_write_tick = 0;
 
   MemoryCardImage::DataArray m_data{};
 
