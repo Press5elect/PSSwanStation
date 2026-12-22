@@ -49,13 +49,13 @@ private:
   static constexpr uint32_t NUM_SAMPLES_FROM_LAST_ADPCM_BLOCK = 3;
   static constexpr uint32_t SAMPLE_RATE = 44100;
   static constexpr uint32_t SYSCLK_TICKS_PER_SPU_TICK = System::MASTER_CLOCK / SAMPLE_RATE; // 0x300
-  static constexpr int16_t ENVELOPE_MIN_VOLUME = 0;
+  static constexpr int16_t ENVELOPE_MIN_VOLUME = -0x8000;
   static constexpr int16_t ENVELOPE_MAX_VOLUME = 0x7FFF;
   static constexpr uint32_t CAPTURE_BUFFER_SIZE_PER_CHANNEL = 0x400;
-  static constexpr uint32_t MINIMUM_TICKS_BETWEEN_KEY_ON_OFF = 2;
+  static constexpr uint8_t KEY_ON_DELAY = 4; // silent samples between key on and the first one played
   static constexpr uint32_t NUM_REVERB_REGS = 32;
   static constexpr uint32_t FIFO_SIZE_IN_HALFWORDS = 32;
-  static constexpr TickCount TRANSFER_TICKS_PER_HALFWORD = 16;
+  static constexpr TickCount TRANSFER_TICKS_PER_HALFWORD = 32; // one slot per voice and sample: 24 in 768 ticks
 
   enum class RAMTransferMode : uint8_t
   {
@@ -205,9 +205,19 @@ private:
     uint8_t rate;
     bool decreasing;
     bool exponential;
+    uint8_t flags; // was padding, always zero, in save states from before it
 
-    void Reset(uint8_t rate_, bool decreasing_, bool exponential_);
+    enum : uint8_t
+    {
+      INVERTED = 1, // towards the negative volume instead of the positive one
+      FROZEN = 2    // a rate of all ones never steps
+    };
+
+    // rate_mask has the bits of rate that come from the register.
+    void Reset(int16_t current_level, uint8_t rate_, uint8_t rate_mask, bool decreasing_, bool exponential_,
+               bool inverted);
     int16_t Tick(int16_t current_level);
+    int32_t GetPeriod(int16_t current_level) const;
     bool IsValid() const;
   };
 
@@ -237,7 +247,7 @@ private:
     VoiceRegisters regs;
     VoiceCounter counter;
     ADPCMFlags current_block_flags;
-    bool is_first_block;
+    uint8_t key_on_delay;
     std::array<int16_t, NUM_SAMPLES_FROM_LAST_ADPCM_BLOCK + NUM_SAMPLES_PER_ADPCM_BLOCK> current_block_samples;
     std::array<int16_t, 2> adpcm_last_samples;
     int32_t last_volume;
@@ -336,6 +346,8 @@ private:
 
   void ReadADPCMBlock(uint16_t address, ADPCMBlock* block);
   std::tuple<int32_t, int32_t> SampleVoice(uint32_t voice_index);
+  void EndVoiceBlock(uint32_t voice_index);
+  void RunSilentVoice(uint32_t voice_index, uint32_t frames);
 
   void UpdateNoise();
 

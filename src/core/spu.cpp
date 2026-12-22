@@ -94,10 +94,10 @@ void SPU::Reset()
     std::fill_n(v.regs.index, NUM_VOICE_REGISTERS, uint16_t(0));
     v.counter.bits = 0;
     v.current_block_flags.bits = 0;
-    v.is_first_block = 0;
+    v.key_on_delay = 0;
     v.current_block_samples.fill(int16_t(0));
     v.adpcm_last_samples.fill(int32_t(0));
-    v.adsr_envelope.Reset(0, false, false);
+    v.adsr_envelope.Reset(0, 0, 0x7F, false, false, false);
     v.adsr_phase = ADSRPhase::Off;
     v.adsr_target = 0;
     v.has_samples = false;
@@ -154,7 +154,7 @@ bool SPU::DoState(StateWrapper& sw)
     sw.DoArray(v.regs.index, NUM_VOICE_REGISTERS);
     sw.Do(&v.counter.bits);
     sw.Do(&v.current_block_flags.bits);
-    sw.DoEx(&v.is_first_block, 47, false);
+    sw.DoEx(&v.key_on_delay, 47, static_cast<uint8_t>(0)); // was a flag, set until the first block had played
     sw.DoArray(&v.current_block_samples[NUM_SAMPLES_FROM_LAST_ADPCM_BLOCK], NUM_SAMPLES_PER_ADPCM_BLOCK);
     sw.DoArray(&v.current_block_samples[0], NUM_SAMPLES_FROM_LAST_ADPCM_BLOCK);
     sw.Do(&v.adpcm_last_samples);
@@ -184,8 +184,11 @@ bool SPU::DoState(StateWrapper& sw)
     {
       return false;
     }
-    for (const Voice& v : m_voices)
+    for (Voice& v : m_voices)
     {
+      if (v.has_samples || v.key_on_delay > KEY_ON_DELAY)
+        v.key_on_delay = 0;
+
       if (v.counter.sample_index >= NUM_SAMPLES_PER_ADPCM_BLOCK || !v.left_volume.IsValid() ||
           !v.right_volume.IsValid() || !v.adsr_envelope.IsValid())
       {
@@ -247,9 +250,11 @@ uint16_t SPU::ReadRegister(uint32_t offset)
       return static_cast<uint16_t>(m_reverb_on_register >> 16);
 
     case 0x1F801D9C - SPU_BASE:
+      GeneratePendingSamples();
       return static_cast<uint16_t>(m_endx_register);
 
     case 0x1F801D9E - SPU_BASE:
+      GeneratePendingSamples();
       return static_cast<uint16_t>(m_endx_register >> 16);
 
     case 0x1F801DA2 - SPU_BASE:
@@ -307,8 +312,8 @@ uint16_t SPU::ReadRegister(uint32_t offset)
         const uint32_t voice_index = (offset - (0x1F801E00 - SPU_BASE)) / 4;
         GeneratePendingSamples();
         if (offset & 0x02)
-          return m_voices[voice_index].left_volume.current_level;
-        return m_voices[voice_index].right_volume.current_level;
+          return m_voices[voice_index].right_volume.current_level;
+        return m_voices[voice_index].left_volume.current_level;
       }
 
       return UINT16_C(0xFFFF);
@@ -482,7 +487,7 @@ void SPU::WriteRegister(uint32_t offset, uint16_t value)
             // I would guess on the console it would gradually write the FIFO out. Hopefully nothing relies on this
             // level of timing granularity if we force it all out here.
             TickCount ticks = std::numeric_limits<TickCount>::max();
-	    if (ticks > 0)
+            while (!m_transfer_fifo.IsEmpty())
               ExecuteFIFOWriteToRAM(ticks);
           }
           else
@@ -593,9 +598,9 @@ uint16_t SPU::ReadVoiceRegister(uint32_t offset)
   const uint32_t reg_index = (offset % 0x10) / 2; //(offset & 0x0F) / 2;
   const uint32_t voice_index = (offset / 0x10);   //((offset >> 4) & 0x1F);
 
-  // ADSR volume needs to be updated when reading. A voice might be off as well, but key on is pending.
+  // The volume moves while a voice is on, or about to be; the repeat address also while it is off.
   const Voice& voice = m_voices[voice_index];
-  if (reg_index >= 6 && (voice.IsOn() || m_key_on_register & (1u << voice_index)))
+  if (reg_index == 7 || (reg_index == 6 && (voice.IsOn() || m_key_on_register & (1u << voice_index))))
     GeneratePendingSamples();
 
   return voice.regs.index[reg_index];
@@ -607,9 +612,9 @@ void SPU::WriteVoiceRegister(uint32_t offset, uint16_t value)
   const uint32_t reg_index = (offset % 0x10);
   const uint32_t voice_index = (offset / 0x10);
 
+  // Voices that are off go on through their samples too.
   Voice& voice = m_voices[voice_index];
-  if (voice.IsOn() || m_key_on_register & (1u << voice_index))
-    GeneratePendingSamples();
+  GeneratePendingSamples();
 
   switch (reg_index)
   {
@@ -663,15 +668,15 @@ void SPU::WriteVoiceRegister(uint32_t offset, uint16_t value)
 
     case 0x0E: // repeat address
     {
-      // There is a short window of time here between the voice being keyed on and the first block finishing decoding
-      // where setting the repeat address will *NOT* ignore the block/loop start flag. Games sensitive to this are:
+      // From here on the sample's loop start flags leave the address alone, until the next key on. A voice that has
+      // just been started forgets this again while it still fetches its first header, see SampleVoice().
+      // Games sensitive to this are:
       //  - The Misadventures of Tron Bonne
       //  - Re-Loaded - The Hardcore Sequel
       //  - Valkyrie Profile
 
-      const bool ignore_loop_address = voice.IsOn() && !voice.is_first_block;
       voice.regs.adpcm_repeat_address = value;
-      voice.ignore_loop_address |= ignore_loop_address;
+      voice.ignore_loop_address = true;
     }
     break;
 
@@ -799,7 +804,14 @@ void SPU::ExecuteTransfer(TickCount ticks)
 void SPU::ManualTransferWrite(uint16_t value)
 {
   if (m_transfer_fifo.IsFull())
-    return;
+  {
+    if (m_SPUCNT.ram_transfer_mode != RAMTransferMode::ManualWrite)
+      return;
+
+    // Written faster than it is taken out: make room rather than lose the value.
+    TickCount ticks = TRANSFER_TICKS_PER_HALFWORD;
+    ExecuteFIFOWriteToRAM(ticks);
+  }
 
   m_transfer_fifo.Push(value);
   UpdateTransferEvent();
@@ -917,7 +929,7 @@ void SPU::DMARead(uint32_t* words, uint32_t word_count)
   uint32_t halfword_count = word_count * 2;
 
   const uint32_t size = m_transfer_fifo.GetSize();
-  if (word_count > size)
+  if (halfword_count > size)
   {
     uint16_t fill_value = 0;
     if (size > 0)
@@ -972,7 +984,7 @@ void SPU::GeneratePendingSamples()
 void SPU::Voice::KeyOn()
 {
   current_address = regs.adpcm_start_address & ~uint16_t(1);
-  counter.bits = 0;
+  counter.bits = 3u << 12; // interpolation starts with four samples of the block
   regs.adsr_volume = 0;
   adpcm_last_samples.fill(0);
 
@@ -981,7 +993,7 @@ void SPU::Voice::KeyOn()
               static_cast<int16_t>(0));
 
   has_samples = false;
-  is_first_block = true;
+  key_on_delay = KEY_ON_DELAY;
   ignore_loop_address = false;
   adsr_phase = ADSRPhase::Attack;
   UpdateADSREnvelope();
@@ -998,6 +1010,7 @@ void SPU::Voice::KeyOff()
 
 void SPU::Voice::ForceOff()
 {
+  key_on_delay = 0;
   if (adsr_phase == ADSRPhase::Off)
     return;
 
@@ -1030,55 +1043,29 @@ SPU::ADSRPhase SPU::GetNextADSRPhase(ADSRPhase phase)
   return ADSRPhase::Off;
 }
 
-struct ADSRTableEntry
-{
-  int32_t ticks;
-  int32_t step;
-};
-constexpr uint32_t NUM_ADSR_TABLE_ENTRIES = 128,
-              NUM_ADSR_DIRECTIONS = 2; // increasing, decreasing
-using ADSRTableEntries = std::array<std::array<ADSRTableEntry, NUM_ADSR_TABLE_ENTRIES>, NUM_ADSR_DIRECTIONS>;
-
-static constexpr ADSRTableEntries ComputeADSRTableEntries()
-{
-  ADSRTableEntries entries = {};
-  for (uint32_t decreasing = 0; decreasing < 2; decreasing++)
-  {
-    for (uint32_t rate = 0; rate < NUM_ADSR_TABLE_ENTRIES; rate++)
-    {
-      if (rate < 48)
-      {
-        entries[decreasing][rate].ticks = 1;
-        if (decreasing != 0)
-          entries[decreasing][rate].step =
-            static_cast<int32_t>(static_cast<uint32_t>(-8 + static_cast<int32_t>(rate & 3)) << (11 - (rate >> 2)));
-        else
-          entries[decreasing][rate].step = (7 - static_cast<int32_t>(rate & 3)) << (11 - (rate >> 2));
-      }
-      else
-      {
-        entries[decreasing][rate].ticks = 1 << (static_cast<int32_t>(rate >> 2) - 11);
-        if (decreasing != 0)
-          entries[decreasing][rate].step = (-8 + static_cast<int32_t>(rate & 3));
-        else
-          entries[decreasing][rate].step = (7 - static_cast<int32_t>(rate & 3));
-      }
-    }
-  }
-
-  return entries;
-}
-
-static constexpr ADSRTableEntries s_adsr_table = ComputeADSRTableEntries();
-
-void SPU::VolumeEnvelope::Reset(uint8_t rate_, bool decreasing_, bool exponential_)
+void SPU::VolumeEnvelope::Reset(int16_t current_level, uint8_t rate_, uint8_t rate_mask, bool decreasing_,
+                                bool exponential_, bool inverted)
 {
   rate = rate_;
   decreasing = decreasing_;
   exponential = exponential_;
+  flags = (inverted ? INVERTED : 0) | ((rate_ == rate_mask) ? FROZEN : 0);
+  counter = GetPeriod(current_level);
+}
 
-  const ADSRTableEntry& table_entry = s_adsr_table[static_cast<uint8_t>(decreasing)][rate];
-  counter = table_entry.ticks;
+int32_t SPU::VolumeEnvelope::GetPeriod(int16_t current_level) const
+{
+  // Samples from one step to the next. The console adds 8000h, halved for every shift above 11, to a counter and
+  // steps when that reaches 8000h; the amount never gets below one, so no rate is slower than 32768 samples.
+  const uint32_t shift = rate >> 2;
+  uint32_t log2_period = (shift > 11) ? (shift - 11) : 0;
+
+  // What is called an exponential increase only slows down by four once it is loud. The fastest rates get a smaller
+  // step for that, see Tick(), the others a longer wait, and shift 10 half of each.
+  if (exponential && !decreasing && current_level >= 0x6000 && shift >= 10)
+    log2_period += (shift == 10) ? 1 : 2;
+
+  return int32_t(1) << std::min<uint32_t>(log2_period, 15);
 }
 
 /* Raw bytes from a save state: a bool must be 0 or 1, the rate must index the table. */
@@ -1091,7 +1078,7 @@ static bool IsValidBool(const bool& value)
 
 bool SPU::VolumeEnvelope::IsValid() const
 {
-  return rate < NUM_ADSR_TABLE_ENTRIES && IsValidBool(decreasing) && IsValidBool(exponential);
+  return rate < 0x80 && IsValidBool(decreasing) && IsValidBool(exponential);
 }
 
 bool SPU::VolumeSweep::IsValid() const
@@ -1101,37 +1088,37 @@ bool SPU::VolumeSweep::IsValid() const
 
 int16_t SPU::VolumeEnvelope::Tick(int16_t current_level)
 {
-  counter--;
-  if (counter > 0)
+  if ((flags & FROZEN) || --counter > 0)
     return current_level;
 
-  const ADSRTableEntry& table_entry = s_adsr_table[static_cast<uint8_t>(decreasing)][rate];
-  int32_t this_step = table_entry.step;
-  counter = table_entry.ticks;
+  // An exponential decrease follows the sign of the level by itself.
+  const bool inverted = (flags & INVERTED) != 0;
+  const bool scaled = exponential && decreasing;
+  const uint32_t shift = rate >> 2;
+  int32_t step = 7 - static_cast<int32_t>(rate & 3);
+  if (scaled || decreasing != inverted)
+    step = ~step;
+  if (shift < 11)
+    step *= 1 << (11 - shift);
+  if (scaled)
+    step = (step * current_level) >> 15;
+  else if (exponential && current_level >= 0x6000 && shift <= 10)
+    step >>= (shift == 10) ? 1 : 2;
 
-  if (exponential)
+  int32_t minimum = ENVELOPE_MIN_VOLUME;
+  int32_t maximum = ENVELOPE_MAX_VOLUME;
+  if (decreasing)
   {
-    if (decreasing)
-      this_step = (this_step * current_level) >> 15;
+    // Down is towards zero, from the side the phase bit names; from the other side it is there at once.
+    if (inverted && !(scaled && current_level > 0))
+      maximum = 0;
     else
-    {
-      if (current_level >= 0x6000)
-      {
-        if (rate < 40)
-          this_step >>= 2;
-        else if (rate >= 44)
-          counter >>= 2;
-        else
-        {
-          this_step >>= 1;
-          counter >>= 1;
-        }
-      }
-    }
+      minimum = 0;
   }
 
-  return static_cast<int16_t>(
-    std::clamp<int32_t>(static_cast<int32_t>(current_level) + this_step, ENVELOPE_MIN_VOLUME, ENVELOPE_MAX_VOLUME));
+  const int16_t new_level = static_cast<int16_t>(std::clamp<int32_t>(current_level + step, minimum, maximum));
+  counter = GetPeriod(new_level);
+  return new_level;
 }
 
 void SPU::VolumeSweep::Reset(VolumeRegister reg)
@@ -1143,8 +1130,9 @@ void SPU::VolumeSweep::Reset(VolumeRegister reg)
     return;
   }
 
-  envelope.Reset(reg.sweep_rate, reg.sweep_direction_decrease, reg.sweep_exponential);
-  envelope_active = true;
+  envelope.Reset(current_level, reg.sweep_rate, 0x7F, reg.sweep_direction_decrease, reg.sweep_exponential,
+                 reg.sweep_phase_negative);
+  envelope_active = !(envelope.flags & VolumeEnvelope::FROZEN);
 }
 
 void SPU::VolumeSweep::Tick()
@@ -1153,8 +1141,11 @@ void SPU::VolumeSweep::Tick()
     return;
 
   current_level = envelope.Tick(current_level);
-  envelope_active =
-    (envelope.decreasing ? (current_level > ENVELOPE_MIN_VOLUME) : (current_level < ENVELOPE_MAX_VOLUME));
+
+  const int16_t end = envelope.decreasing                          ? int16_t(0) :
+                      (envelope.flags & VolumeEnvelope::INVERTED) ? ENVELOPE_MIN_VOLUME :
+                                                                    ENVELOPE_MAX_VOLUME;
+  envelope_active = (current_level != end);
 }
 
 void SPU::Voice::UpdateADSREnvelope()
@@ -1163,28 +1154,30 @@ void SPU::Voice::UpdateADSREnvelope()
   {
     case ADSRPhase::Off:
       adsr_target = 0;
-      adsr_envelope.Reset(0, false, false);
+      adsr_envelope.Reset(0, 0, 0x7F, false, false, false);
       return;
 
     case ADSRPhase::Attack:
       adsr_target = 32767; // 0 -> max
-      adsr_envelope.Reset(regs.adsr.attack_rate, false, regs.adsr.attack_exponential);
+      adsr_envelope.Reset(regs.adsr_volume, regs.adsr.attack_rate, 0x7F, false, regs.adsr.attack_exponential, false);
       break;
 
     case ADSRPhase::Decay:
       adsr_target = static_cast<int16_t>(std::min<int32_t>((uint32_t(regs.adsr.sustain_level.GetValue()) + 1) * 0x800,
                                                    ENVELOPE_MAX_VOLUME)); // max -> sustain level
-      adsr_envelope.Reset(regs.adsr.decay_rate_shr2 << 2, true, true);
+      adsr_envelope.Reset(regs.adsr_volume, regs.adsr.decay_rate_shr2 << 2, 0x1F << 2, true, true, false);
       break;
 
     case ADSRPhase::Sustain:
       adsr_target = 0;
-      adsr_envelope.Reset(regs.adsr.sustain_rate, regs.adsr.sustain_direction_decrease, regs.adsr.sustain_exponential);
+      adsr_envelope.Reset(regs.adsr_volume, regs.adsr.sustain_rate, 0x7F, regs.adsr.sustain_direction_decrease,
+                          regs.adsr.sustain_exponential, false);
       break;
 
     case ADSRPhase::Release:
       adsr_target = 0;
-      adsr_envelope.Reset(regs.adsr.release_rate_shr2 << 2, true, regs.adsr.release_exponential);
+      adsr_envelope.Reset(regs.adsr_volume, regs.adsr.release_rate_shr2 << 2, 0x1F << 2, true,
+                          regs.adsr.release_exponential, false);
       break;
 
     default:
@@ -1198,8 +1191,10 @@ void SPU::Voice::TickADSR()
 
   if (adsr_phase != ADSRPhase::Sustain)
   {
-    const bool reached_target =
-      adsr_envelope.decreasing ? (regs.adsr_volume <= adsr_target) : (regs.adsr_volume >= adsr_target);
+    // The decay goes below the sustain level: at the highest one it still takes its first step.
+    const bool reached_target = (adsr_phase == ADSRPhase::Decay) ? (regs.adsr_volume < adsr_target) :
+                                adsr_envelope.decreasing         ? (regs.adsr_volume <= adsr_target) :
+                                                                   (regs.adsr_volume >= adsr_target);
     if (reached_target)
     {
       adsr_phase = GetNextADSRPhase(adsr_phase);
@@ -1357,14 +1352,27 @@ void SPU::ReadADPCMBlock(uint16_t address, ADPCMBlock* block)
 ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(uint32_t voice_index)
 {
   Voice& voice = m_voices[voice_index];
-  if (!voice.IsOn() && !m_SPUCNT.irq9_enable)
-  {
-    voice.last_volume = 0;
-    return {};
-  }
-
   if (!voice.has_samples)
   {
+    if (voice.key_on_delay > 0)
+    {
+      // A voice that was started reads the header of its first block on each of three samples and begins to play two
+      // samples later. Until the last of the three, the loop start flag wins over a repeat address the game writes.
+      if (voice.key_on_delay == KEY_ON_DELAY)
+        m_endx_register &= ~(uint32_t(1) << voice_index);
+      if (voice.key_on_delay > KEY_ON_DELAY - 3)
+      {
+        const ADPCMFlags flags{m_ram[(static_cast<uint32_t>(voice.current_address) * 8 + 1) & RAM_MASK]};
+        voice.ignore_loop_address = false;
+        if (flags.loop_start)
+          voice.regs.adpcm_repeat_address = voice.current_address;
+      }
+
+      voice.key_on_delay--;
+      voice.last_volume = 0;
+      return {};
+    }
+
     ADPCMBlock block;
     ReadADPCMBlock(voice.current_address, &block);
     voice.DecodeBlock(block);
@@ -1376,7 +1384,7 @@ ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(uint32_t voi
 
   // skip interpolation when the volume is muted anyway
   int32_t volume;
-  if (voice.regs.adsr_volume != 0)
+  if (voice.regs.adsr_volume != 0 && (voice.IsOn() || m_SPUCNT.irq9_enable))
   {
     // interpolate/sample and apply ADSR volume
     int32_t sample;
@@ -1410,23 +1418,7 @@ ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(uint32_t voi
   voice.counter.bits += step;
 
   if (voice.counter.sample_index >= NUM_SAMPLES_PER_ADPCM_BLOCK)
-  {
-    // next block
-    voice.counter.sample_index -= NUM_SAMPLES_PER_ADPCM_BLOCK;
-    voice.has_samples = false;
-    voice.is_first_block = false;
-    voice.current_address += 2;
-
-    // handle flags
-    if (voice.current_block_flags.loop_end)
-    {
-      m_endx_register |= (uint32_t(1) << voice_index);
-      voice.current_address = voice.regs.adpcm_repeat_address & ~uint16_t(1);
-
-      if (!voice.current_block_flags.loop_repeat)
-        voice.ForceOff();
-    }
-  }
+    EndVoiceBlock(voice_index);
 
   // apply per-channel volume
   const int32_t left = ApplyVolume(volume, voice.left_volume.current_level);
@@ -1436,32 +1428,87 @@ ALWAYS_INLINE_RELEASE std::tuple<int32_t, int32_t> SPU::SampleVoice(uint32_t voi
   return std::make_tuple(left, right);
 }
 
-void SPU::UpdateNoise()
+void SPU::EndVoiceBlock(uint32_t voice_index)
 {
-  // Dr Hell's noise waveform, implementation borrowed from pcsx-r.
-  // constexpr to avoid the C++11 thread-safe-static-init guard the
-  // compiler would otherwise emit; this function runs once per SPU
-  // tick (44100 Hz) while audio is enabled.
-  static constexpr uint8_t noise_wave_add[64] = {
-    1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0,
-     0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1};
-  static constexpr uint8_t noise_freq_add[5]  = {0, 84, 140, 180, 210};
+  Voice& voice = m_voices[voice_index];
 
-  const uint32_t noise_clock        = m_SPUCNT.noise_clock;
-  const uint32_t level              = (0x8000u >> (noise_clock >> 2)) << 16;
+  // next block
+  voice.counter.sample_index -= NUM_SAMPLES_PER_ADPCM_BLOCK;
+  voice.has_samples = false;
+  voice.current_address += 2;
 
-  m_noise_count += 0x10000u + noise_freq_add[noise_clock & 3u];
-  if ((m_noise_count & 0xFFFFu) >= noise_freq_add[4])
+  // handle flags
+  if (voice.current_block_flags.loop_end)
   {
-    m_noise_count += 0x10000;
-    m_noise_count -= noise_freq_add[noise_clock & 3u];
+    m_endx_register |= (uint32_t(1) << voice_index);
+    voice.current_address = voice.regs.adpcm_repeat_address & ~uint16_t(1);
+
+    if (!voice.current_block_flags.loop_repeat)
+      voice.ForceOff();
+  }
+}
+
+void SPU::RunSilentVoice(uint32_t voice_index, uint32_t frames)
+{
+  // The console never stops reading a voice's sample. One that is off still reports its end in ENDX, which games wait
+  // for, and still takes the repeat address from it. Nothing is heard, so it goes from block to block.
+  Voice& voice = m_voices[voice_index];
+  for (uint32_t i = 0; i < frames && (voice.left_volume.envelope_active || voice.right_volume.envelope_active); i++)
+  {
+    voice.left_volume.Tick();
+    voice.right_volume.Tick();
   }
 
-  if (m_noise_count < level)
-    return;
+  static constexpr uint32_t BLOCK_END = NUM_SAMPLES_PER_ADPCM_BLOCK << 12;
+  const uint32_t step = std::min<uint32_t>(voice.regs.adpcm_sample_rate, 0x3FFF);
+  while (frames > 0)
+  {
+    if (!voice.has_samples)
+    {
+      voice.current_block_flags.bits = m_ram[(static_cast<uint32_t>(voice.current_address) * 8 + 1) & RAM_MASK];
+      voice.has_samples = true;
+      if (voice.current_block_flags.loop_start && !voice.ignore_loop_address)
+        voice.regs.adpcm_repeat_address = voice.current_address;
+    }
 
-  m_noise_count %= level;
-  m_noise_level = (m_noise_level << 1) | noise_wave_add[(m_noise_level >> 10) & 63u];
+    if (step == 0)
+      return;
+
+    const uint32_t frames_to_end = (BLOCK_END - voice.counter.bits + step - 1) / step;
+    if (frames < frames_to_end)
+    {
+      voice.counter.bits += frames * step;
+      return;
+    }
+
+    voice.counter.bits += frames_to_end * step;
+    frames -= frames_to_end;
+    EndVoiceBlock(voice_index);
+  }
+}
+
+void SPU::UpdateNoise()
+{
+  // The noise shifts at the start of every quarter of a period of 20000h samples, halved for every shift. A step above
+  // zero adds shifts half way through quarters: the first, then the third, then the second (PCSX-Redux's
+  // measurements on SCPH-1000 and SCPH-1001). There is at most one a sample, which is what the highest shift gets.
+  const uint32_t shift = m_SPUCNT.noise_clock >> 2;
+  const uint32_t step = m_SPUCNT.noise_clock & 3u;
+  const uint32_t quarter_length = 0x8000u >> shift;
+  const uint32_t position = m_noise_count++;
+  const uint32_t in_quarter = position & (quarter_length - 1);
+  if (in_quarter != 0)
+  {
+    if (in_quarter != (quarter_length >> 1))
+      return;
+
+    static constexpr std::array<uint8_t, 4> step_for_quarter = {{1, 3, 2, 4}};
+    if (step < step_for_quarter[(position / quarter_length) & 3u])
+      return;
+  }
+
+  const uint32_t level = m_noise_level;
+  m_noise_level = (level << 1) | (~((level >> 15) ^ (level >> 12) ^ (level >> 11) ^ (level >> 10)) & 1u);
 }
 
 /************************************************************************/
@@ -1664,6 +1711,12 @@ void SPU::Execute(TickCount ticks)
 
     int16_t* output_frame = output_frame_start;
     const uint32_t frames_in_this_batch = std::min(remaining_frames, output_frame_space);
+
+    // Voices that are off are brought up to date before they start again and at the end of the batch. Not with the
+    // interrupt on, which their reads raise, nor when the voice before sets their pitch. Registers don't change here.
+    const uint32_t always_run = m_SPUCNT.irq9_enable ? ~0u : (m_pitch_modulation_enable_register & ~1u);
+    uint32_t running = ~0u;
+    std::array<uint32_t, NUM_VOICES> silent_since;
     for (uint32_t i = 0; i < frames_in_this_batch; i++)
     {
       int32_t left_sum = 0;
@@ -1671,26 +1724,39 @@ void SPU::Execute(TickCount ticks)
       int32_t reverb_in_left = 0;
       int32_t reverb_in_right = 0;
 
-      uint32_t reverb_on_register = m_reverb_on_register;
+      const uint32_t reverb_on_register = m_reverb_on_register;
 
       for (uint32_t voice = 0; voice < NUM_VOICES; voice++)
       {
+        const uint32_t bit = 1u << voice;
+        if (!(running & bit))
+          continue;
+
+        if (!m_voices[voice].IsOn() && !(always_run & bit))
+        {
+          m_voices[voice].last_volume = 0;
+          running &= ~bit;
+          silent_since[voice] = i;
+          continue;
+        }
+
         const auto [left, right] = SampleVoice(voice);
         left_sum += left;
         right_sum += right;
 
-        if (reverb_on_register & 1u)
+        if (reverb_on_register & bit)
         {
           reverb_in_left += left;
           reverb_in_right += right;
         }
-        reverb_on_register >>= 1;
       }
 
       if (!m_SPUCNT.mute_n)
       {
         left_sum = 0;
         right_sum = 0;
+        reverb_in_left = 0;
+        reverb_in_right = 0;
       }
 
       // Update noise once per frame.
@@ -1735,8 +1801,8 @@ void SPU::Execute(TickCount ticks)
       WriteToCaptureBuffer(3, static_cast<int16_t>(Clamp16(m_voices[3].last_volume)));
       IncrementCaptureBufferPosition();
 
-      // Key off/on voices after the first frame.
-      if (i == 0 && (m_key_off_register != 0 || m_key_on_register != 0))
+      // Voices are started and stopped on every other sample.
+      if ((m_capture_buffer_position & 2u) == 0 && (m_key_off_register != 0 || m_key_on_register != 0))
       {
         uint32_t key_off_register = m_key_off_register;
         m_key_off_register = 0;
@@ -1752,12 +1818,22 @@ void SPU::Execute(TickCount ticks)
 
           if (key_on_register & 1u)
           {
-            m_endx_register &= ~(1u << voice);
+            if (!(running & (1u << voice)))
+            {
+              RunSilentVoice(voice, i + 1 - silent_since[voice]);
+              running |= 1u << voice;
+            }
             m_voices[voice].KeyOn();
           }
           key_on_register >>= 1;
         }
       }
+    }
+
+    for (uint32_t voice = 0; voice < NUM_VOICES; voice++)
+    {
+      if (!(running & (1u << voice)))
+        RunSilentVoice(voice, frames_in_this_batch - silent_since[voice]);
     }
 
     if (!discard)

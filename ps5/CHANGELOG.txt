@@ -100,6 +100,21 @@ Build 32 (not yet released)
     clut-cache).
   - A fill over the edge of video memory was not seen by textures read from
     its other side (Vulkan renderer).
+  - The sound chip, from what is known of the console (psx-spx, and what
+    PCSX-Redux measured on it). Notes that fade in with the "exponential"
+    attack took half the time from the loud part on; they slow down there
+    now. Noise (wind, explosions, drums) had one pitch for three of its
+    four settings. Volume slides to or from an inverted (surround) volume
+    jumped to silence. The mute kept sending voices to the reverb.
+  - Games that wait for a sound to end were told late, up to a whole piece
+    of the sound output (about 500 samples measured on the PC) after it
+    did, and not at all when its voice had faded out before.
+  - The left and right volumes of a voice read back were each other's, the
+    end of a sound transfer stopped by the game was lost, and a sound
+    memory read in large blocks gave other data than on the console.
+    Transfers to and from sound memory take the time they take on the
+    console (they took half of it), and a voice starts four samples after
+    it is told to.
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).

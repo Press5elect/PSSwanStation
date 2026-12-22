@@ -7,6 +7,15 @@ change; when a test build confirms something, move it from the first list to the
 
 From build 32 (not yet in a test build), checked on the PC only:
 
+- The sound chip (CHANGELOG): `ps5/tests/spu/run.sh`, a program that plays on it and reads back its
+  registers and memory, against numbers worked out from psx-spx and from the measurements noted in
+  PCSX-Redux's source (GPL; SCPH-1000, 1001, 9002): 21 of 31 checks were wrong before, none now. There is no
+  recording of a console here, so the test is as good as those two. Voices that are off follow
+  their samples, in steps of a block; a game run costs the same time as before. Known: a voice whose
+  sample ends while it plays noise is muted, as PCSX-Redux does and Mednafen does not; the reverb
+  does not raise the sound interrupt (psx-spx: it does), and works out left and right at once
+  instead of on alternate samples; four-point interpolation may be one step low (PCSX-Redux keeps a
+  bit more). To hear on the console: any game's music and effects, streamed speech, and loads.
 - Copies onto themselves, the mask bit in copies and uploads, flipped sprites, fills over the edge
   (CHANGELOG): `ps5/tests/gpu/console.sh`, against the console's video memory published with
   JaCzekanski's ps1-tests (MIT, a checkout of it is needed) and, on random runs, the Vulkan
