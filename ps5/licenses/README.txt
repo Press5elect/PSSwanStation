@@ -57,7 +57,7 @@ libsmb2                      LGPL-2.1         LGPL-2.1.txt             github.co
 libnfs                       LGPL-2.1;        LGPL-2.1.txt,            github.com/sahlberg/libnfs
                              protocol files   BSD-2-Clause.txt
                              BSD-2-Clause
-FFmpeg 9.0.3 (ES-DE themes' LGPL-2.1         LGPL-2.1.txt             github.com/FFmpeg/FFmpeg at n9.0.3: libavformat
+FFmpeg 9.1 (ES-DE themes'   LGPL-2.1         LGPL-2.1.txt             github.com/FFmpeg/FFmpeg at n9.1: libavformat
 videos, the Sinden                                                     (the MP4 demuxer), libavcodec (the H.264, AAC
 Lightgun's camera):                                                    and MP3 decoders and their parsers, and the
 libavformat, libavcodec,                                               MJPEG decoder) and libavutil, unmodified,

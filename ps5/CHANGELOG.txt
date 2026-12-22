@@ -33,6 +33,20 @@ Build 33
   - Settings, Library, Sources, Data Folder opens the folder browser. It was
     only text before; it chooses the same folder as Data Location's "A
     folder of my choice" (issue 10). Both now say that games are not copied.
+  - The graphics driver (RADV) takes Mesa main of 2026-12-22 and PS5_Mesa's
+    newest fixes (by Mihawk) for this GPU's geometry stages. Copies of
+    pictures stay as they were: Mesa now sends them to compute shaders by
+    measurements made on other GPUs. On the PC the old and the new driver
+    were given the same scenes and handed the GPU the same commands, but
+    for two settings that Mesa itself changed. Not yet run on a console.
+  - The payload SDK at its newest: a unit of memory is filled before any
+    other thread can see it.
+  - Newer libraries: FFmpeg 9.1 (ES-DE themes' videos, the Sinden
+    Lightgun's camera), libsmb2 and libnfs (network shares) at their masters
+    of 2026-12-22, and the game and cheat database of 2026-12-21. A shared
+    folder's sign-in now takes its random numbers from the console's own
+    source. On the PC, SMB with and without encryption and NFS read and
+    write correctly against real servers. Not yet tried on a console.
   Note
   - Save states of earlier builds load. Those made with this build do not
     load in earlier ones.

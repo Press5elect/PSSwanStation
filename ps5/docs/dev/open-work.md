@@ -215,7 +215,7 @@ From build 27 test 2:
   drives, the disc drive, USB controllers, the Sinden, files outside the title folder), and the
   updater replaces `sandbox-elevator.elf` (it did not before: an in-app update to build 27 kept the
   old helper).
-- The payload SDK's v0.45 binaries (3345cde): the title starting at all is the first check.
+- The payload SDK at 88d6e41 (build 33): the title starting at all is the first check.
 - PS5_Mesa main 0f86253 (the pipeline-cache fix) under the title.
 - HDR output: `display: HDR output on (0; ...)` or the reason it is not; the TV going into HDR
   only when HDR is on; Adjust HDR brightness; screenshots while it is on.
@@ -320,9 +320,17 @@ After build 28 (not in a test build yet):
   browser offering it; a BIOS or cover folder chosen there used. And a folder chosen outside the title's folder
   with every USB setting off: `sandbox: folders.cfg names a folder outside the title's folder`, then the
   elevator's line.
-- RADV `c9a92597421d` (build 30: PS5_Mesa main of 2026-11-17, Crux2's 0021-0024, and OGBox's 0025 and 0026,
-  Mesa main of 2026-11-20 with 20 later fixes): compiled, not run here. On the console: games start and play
-  as on build 29; the boot log's `wsi/videoout: opened in ... ms` and the configure's time. Crux2 turns `RADV_PS5_STREAM_ZERO` and `RADV_PS5_TOP_DOWN` on by default
+- libsmb2 `e2ee5c9`, libnfs `b66a925` (build 33): libsmb2 asks for random numbers for the sign-in and the
+  encryption, which are `ps5_arc4random_buf`, the source the title's TLS uses. On the console: an SMB share with
+  an account opened and played from, a guest share, an NFS share.
+- RADV `3b4757e8c1e9` (build 33: Mesa main of 2026-12-22, PS5_Mesa main's two later commits): compiled for the
+  console, not run there. On the PC, with the console's GPU identity over a DRM shim that draws nothing, six
+  option sets ran on the old and the new driver with assertions and ACO's validators on: no failure, the same
+  packets and register values but for shader addresses, `GE_CNTL` and `COMPUTE_RESOURCE_LIMITS`' CU_GROUP_COUNT
+  (both main's own changes). On the console: games start and play as on build 32, no GPU fault in the log, frame
+  times no worse, the boot log's `wsi/videoout: opened in ... ms`. `radv_image_meta_path` in the environment
+  chooses main's compute copies for a comparison.
+  Crux2 turns `RADV_PS5_STREAM_ZERO` and `RADV_PS5_TOP_DOWN` on by default
   (its `StreamZero`, `GraphicsMemoryFromTop`); the title sets neither until a measurement here shows a gain.
 - LibCrypt games without an .sbi (`libcrypt_sbi.cpp`): checked on the PC with a test disc carrying a
   protected serial (it starts, 16 sectors made); every made .sbi matches redump.org's sectors. Not
@@ -542,10 +550,6 @@ Offered to the owner and not asked for, or found in OGBox and not ported:
   title has rcheevos (its condition reader) and fast forward; none of its code, rules or format
   copied without a licence that allows it.
 
-- libsmb2 `3284118` (82 commits after our `161b89e`; found 2026-12-13) refuses
-  SMB authentication without a system random source, and none of its sources is chosen by
-  `ps5/smb/config.h`: taking it needs a source of ours (`smb2_set_random_provider()` or the
-  console's random service) and a console test of a share.
 - GPU timing of the presenter's passes in the boot log (OGBox 2ae7417, 20600bb).
 - Dual Analog joystick mode; core pinning; Mesa's single-file/database shader cache (needs timing
   on the console).

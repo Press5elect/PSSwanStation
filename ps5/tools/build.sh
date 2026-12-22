@@ -20,7 +20,7 @@
 #   GLSLANG_DIR       glslang 16.7.0 (default: ../deps-src/glslang)
 #   MBEDTLS_DIR       mbedTLS 3.6.8 (default: ../deps-src/mbedtls-3.6.8), the
 #                     TLS of the title's own HTTPS client
-#   FFMPEG_DIR        FFmpeg n9.0.3 (default: ../deps-src/ffmpeg-n9.0.3), whose
+#   FFMPEG_DIR        FFmpeg n9.1 (default: ../deps-src/ffmpeg-n9.1), whose
 #                     decoders play ES-DE themes' videos (tools/build-ffmpeg.sh)
 # and, optionally:
 #   CHTDB_DIR         a folder holding cheats.zip and patches.zip from the
@@ -237,7 +237,7 @@ cp -- "$ps5/licenses/"* "$app/licenses/"
 python3 "$ps5/tools/stage-notices.py" "$app" "$src" "$vk" "$PS5_PAYLOAD_SDK" "$hui" "$libsmb2" "$rcheevos" "-" \
     "${LIBRETRO_DATABASE_DIR:-$src/../deps-src/libretro-database}" "${LIBNFS_DIR:-$src/../deps-src/libnfs}" "$slang" \
     "${GLSLANG_DIR:-$src/../deps-src/glslang}" "${MBEDTLS_DIR:-$src/../deps-src/mbedtls-3.6.8}" \
-    "${FFMPEG_DIR:-$src/../deps-src/ffmpeg-n9.0.3}"
+    "${FFMPEG_DIR:-$src/../deps-src/ffmpeg-n9.1}"
 # Everything is readable and writable over FTP; the program's own files as the
 # console wants a title's (and as the updater leaves them).
 find "$app" -type d -exec chmod 0777 {} +

@@ -31,6 +31,10 @@
 #define HAVE_SYS_UNISTD_H 1
 #define HAVE_ERRNO_H 1
 #define HAVE_SYS_ERRNO_H 1
+/* Its random numbers (the client's challenge, salts and encryption's nonces) are
+ * the console's, as the title's TLS has them: CMakeLists.txt gives the name
+ * arc4random_buf to the platform layer's ps5_arc4random_buf. */
+#define HAVE_ARC4RANDOM_BUF 1
 #define STDC_HEADERS 1
 #define PACKAGE "libsmb2"
 #define PACKAGE_NAME "libsmb2"

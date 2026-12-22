@@ -103,7 +103,7 @@ if(SWANSTATION_PS5)
 	target_compile_definitions(smb2 PRIVATE HAVE_CONFIG_H "_U_=__attribute__((unused))" SOL_TCP=6
 		getlogin_r=ps5_smb_getlogin_r gethostname=ps5_smb_gethostname readv=ps5_smb_readv writev=ps5_smb_writev
 		getaddrinfo=ps5_smb_getaddrinfo freeaddrinfo=ps5_smb_freeaddrinfo
-		fcntl=ps5_smb_fcntl connect=ps5_smb_connect)
+		fcntl=ps5_smb_fcntl connect=ps5_smb_connect arc4random_buf=ps5_arc4random_buf)
 else()
 	add_library(smb2 STATIC ${LIBSMB2_SOURCES})
 	target_include_directories(smb2 BEFORE PRIVATE smb/host)
@@ -395,6 +395,16 @@ if(SWANSTATION_PS5)
 	# links them with RADV and the console's runtime, then converts and signs.
 	set(CMAKE_CXX_LINK_EXECUTABLE
 		"bash ${CMAKE_CURRENT_SOURCE_DIR}/tools/link.sh <TARGET> <OBJECTS> -- <LINK_LIBRARIES>")
+	# What link.sh takes in by itself: without these a new driver or SDK alone
+	# left the title linked with the old one.
+	set(PS5_LINK_VK "$ENV{PS5_VULKAN_DIR}")
+	set_property(TARGET swanstation APPEND PROPERTY LINK_DEPENDS
+		"${PS5_LINK_VK}/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
+		"${PS5_LINK_VK}/.deps/native/ps5-payload-sdk/bin/prospero-lld"
+		"${PS5_LINK_VK}/tools/radv-link.sh"
+		"${CMAKE_CURRENT_SOURCE_DIR}/tools/link.sh"
+		"${CMAKE_CURRENT_SOURCE_DIR}/runtime/ps5_crt.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/runtime/app_cpp_runtime.cpp")
 else()
 	target_compile_definitions(swanstation PRIVATE SWANSTATION_HOST=1)
 	target_link_libraries(swanstation PRIVATE dl pthread)

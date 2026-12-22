@@ -14,21 +14,21 @@ PS5_VKHomebrewUI/    mihawk-99/PS5_VKHomebrewUI + ps5/patches/PS5_VKHomebrewUI
 deps-src/            the libraries below
 ```
 
-## The pins (build 30)
+## The pins (build 33)
 
 | Part | Revision | From |
 | --- | --- | --- |
-| PS5_Mesa | `75238ae4db32` + 20 patches = `c9a92597421d` | PS5_Mesa main of 2026-11-17, Crux2's RADV patches (to its 0024), OGBox's HDR10 framebuffers, Mesa main of 2026-11-20 and 20 later upstream fixes (OGBox's 0025), the video-out open timed (OGBox's 0026) |
-| PS5_Vulkan | `7f492b4c6f67` + 7 patches = `1e273629cd09` | Its Mesa pin is the revision above; the payload SDK at `3345cde` (upstream's v0.45) |
+| PS5_Mesa | `75238ae4db32` + 23 patches = `3b4757e8c1e9` | PS5_Mesa main of 2026-12-22, Crux2's RADV patches (to its 0024), OGBox's HDR10 framebuffers, Mesa main of 2026-11-20 and 20 later upstream fixes (OGBox's 0025), the video-out open timed (OGBox's 0026), Mesa main `7f2a03c1b5e` (2026-12-22; the folders RADV is built from) |
+| PS5_Vulkan | `7f492b4c6f67` + 8 patches = `391e7fd5c1fc` | Its Mesa pin is the revision above; the payload SDK at `88d6e41` (PS5_PayloadSDK main) |
 | PS5_VKHomebrewUI | `2188642afbcc` + 1 patch = `b05fe83e74f4` | `ps5/tools/build.sh` checks this revision |
-| libsmb2 | `161b89e` | sahlberg/libsmb2 master |
-| libnfs | `3043455` | sahlberg/libnfs master (2026-12-10) |
+| libsmb2 | `e2ee5c9` | sahlberg/libsmb2 master (2026-12-23) |
+| libnfs | `b66a925` | sahlberg/libnfs master (2026-12-22) |
 | rcheevos | `v12.5.0` | RetroAchievements/rcheevos |
 | glslang | `16.7.0` | KhronosGroup/glslang (the in-title compiler for shader presets) |
 | mbedTLS | `v3.6.8`, folder `mbedtls-3.6.8`, with submodules | Mbed-TLS/mbedtls (3.6 LTS; 4.x changes the API) |
-| FFmpeg | `n9.0.3`, folder `ffmpeg-n9.0.3` | github.com/FFmpeg/FFmpeg |
-| slang-shaders | master | libretro/slang-shaders (crt-guest-advanced) |
-| libretro-database | master, sparse: `metadat/developer metadat/redump "cht/Sony - PlayStation"` (cone mode keeps `metadat/`'s own files, where the PS1 details list is since 2026-11-07) | libretro/libretro-database |
+| FFmpeg | `n9.1`, folder `ffmpeg-n9.1` | github.com/FFmpeg/FFmpeg |
+| slang-shaders | `3f4b8a3`, master | libretro/slang-shaders (crt-guest-advanced) |
+| libretro-database | `f673228`, master, sparse: `metadat/developer metadat/redump "cht/Sony - PlayStation"` (cone mode keeps `metadat/`'s own files, where the PS1 details list is since 2026-11-07) | libretro/libretro-database |
 
 When a pin moves, change this table, `ps5/patches/README.md` and the CHANGELOG in the same commit.
 

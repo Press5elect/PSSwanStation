@@ -1,0 +1,241 @@
+From 1b39bf4ebd19faee5eea38d36491caf600d01b96 Mon Sep 17 00:00:00 2001
+From: Mihawk <163614687+mihawk-99@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 20:08:01 -0500
+Subject: [PATCH 22/23] radv/ps5: use VRAM gs_compute_heap for direct GS
+ scratch and fix passthrough GS detection
+
+(cherry picked from commit 25771336e69cad54f8d8a6dacdfa198fd00cf9a9)
+---
+ src/amd/vulkan/radv_cmd_buffer.c        | 65 ++++++++++++++++++++++---
+ src/amd/vulkan/radv_cmd_buffer.h        |  5 ++
+ src/amd/vulkan/radv_gs_compute.c        | 58 ++++++++++++++++++----
+ src/amd/vulkan/radv_pipeline_graphics.c |  6 +--
+ 4 files changed, 113 insertions(+), 21 deletions(-)
+
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index 670983613f8..42ba5d58365 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -10672,6 +10672,8 @@ radv_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferCou
+    /* Secondary CBs share device->gs_compute_heap and reset its poly_heap header;
+     * force primary to re-initialize the header if it uses gs_compute afterwards. */
+    primary->state.gs_compute_heap_ready = false;
++   primary->state.gs_compute_heap_gpu_used = false;
++   primary->state.gs_compute_heap_cursor = 0;
+ 
+    for (uint32_t i = 0; i < commandBufferCount; i++) {
+       VK_FROM_HANDLE(radv_cmd_buffer, secondary, pCmdBuffers[i]);
+@@ -15233,6 +15235,8 @@ radv_gs_compute_heap(struct radv_cmd_buffer *cmd_buffer)
+                          (const uint32_t *)&header, false);
+       cmd_buffer->state.flush_bits |= AC_BARRIER_INV_VMEM | AC_BARRIER_INV_SMEM | AC_BARRIER_INV_L2;
+       cmd_buffer->state.gs_compute_heap_ready = true;
++      cmd_buffer->state.gs_compute_heap_gpu_used = false;
++      cmd_buffer->state.gs_compute_heap_cursor = 0;
+    }
+    return va;
+ }
+@@ -15641,9 +15645,12 @@ radv_gs_compute_draw_gpu(struct radv_cmd_buffer *cmd_buffer, const struct radv_g
+    struct radv_cmd_state *state = &cmd_buffer->state;
+    const struct radv_dynamic_state *d = &state->dynamic;
+ 
++   if (state->gs_compute_heap_cursor != 0)
++      state->gs_compute_heap_ready = false;
+    const uint64_t heap_va = radv_gs_compute_heap(cmd_buffer);
+    if (!heap_va)
+       return;
++   state->gs_compute_heap_gpu_used = true;
+    const uint64_t heap_base = heap_va + RADV_GS_COMPUTE_HEAP_HEADER;
+    const uint32_t heap_size = RADV_GS_COMPUTE_HEAP_SIZE - RADV_GS_COMPUTE_HEAP_HEADER - RADV_GS_COMPUTE_HEAP_GUARD;
+ 
+@@ -15778,9 +15785,12 @@ radv_gs_compute_draw_tess(struct radv_cmd_buffer *cmd_buffer, const struct radv_
+    const struct radv_dynamic_state *d = &state->dynamic;
+    const struct radv_gs_compute_tess_info *tess = &gsc->tess;
+ 
++   if (state->gs_compute_heap_cursor != 0)
++      state->gs_compute_heap_ready = false;
+    const uint64_t heap_va = radv_gs_compute_heap(cmd_buffer);
+    if (!heap_va)
+       return;
++   state->gs_compute_heap_gpu_used = true;
+ 
+    uint64_t index_va = 0;
+    uint32_t index_range_el = 0, index_size = 0;
+@@ -15949,19 +15959,58 @@ radv_gs_compute_draw_view(struct radv_cmd_buffer *cmd_buffer, const struct radv_
+    }
+    const uint64_t output_bytes =
+       (uint64_t)info->count * info->instance_count * util_bitcount64(gsc->vs_outputs) * 16;
+-   vp.output_buffer = radv_gs_compute_upload(cmd_buffer, MAX2(output_bytes, 16), NULL, NULL);
+ 
+    /* The geometry shader's grid, counts and output indices. */
+    poly_geometry_params_set_draw(&gp, mode, gsc->info.shape, gsc->info.max_indices, info->count,
+                                  info->instance_count);
+-   if (gp.count_buffer_stride)
+-      gp.count_buffer = radv_gs_compute_upload(cmd_buffer, MAX2(gp.input_primitives * gp.count_buffer_stride, 16),
+-                                               NULL, NULL);
++   const uint64_t vs_sz = align64(MAX2(output_bytes, 16), 256);
++   const uint64_t count_sz =
++      gp.count_buffer_stride ? align64(MAX2((uint64_t)gp.input_primitives * gp.count_buffer_stride, 16), 256) : 0;
++   const uint64_t idx_sz =
++      gsc->info.shape == POLY_GS_SHAPE_DYNAMIC_INDEXED ? align64(MAX2((uint64_t)gp.draw.index_count * 4, 16), 256) : 0;
++   const uint64_t scratch_total = vs_sz + count_sz + idx_sz;
++   const uint32_t heap_size = RADV_GS_COMPUTE_HEAP_SIZE - RADV_GS_COMPUTE_HEAP_HEADER - RADV_GS_COMPUTE_HEAP_GUARD;
++
+    uint64_t rast_index_va = 0;
+-   if (gsc->info.shape == POLY_GS_SHAPE_DYNAMIC_INDEXED) {
+-      gp.output_index_buffer = radv_gs_compute_upload(cmd_buffer, MAX2(gp.draw.index_count * 4, 16), NULL, NULL);
+-      rast_index_va = gp.output_index_buffer;
+-   } else if (gsc->info.shape == POLY_GS_SHAPE_STATIC_INDEXED) {
++   if (scratch_total <= heap_size) {
++      /* Place GPU-only transient scratch in the shared VRAM gs_compute_heap
++       * instead of cmd_buffer->upload (which lives in the 4 GiB 32-bit VA
++       * window and CPU-memsets every draw). */
++      const uint64_t heap_va = radv_gs_compute_heap(cmd_buffer);
++      if (!heap_va)
++         return;
++      if (state->gs_compute_heap_gpu_used || (uint64_t)state->gs_compute_heap_cursor + scratch_total > heap_size) {
++         cmd_buffer->state.flush_bits |= AC_BARRIER_SYNC_VS | AC_BARRIER_SYNC_CS |
++                                         AC_BARRIER_WB_L2 | AC_BARRIER_INV_L2 | AC_BARRIER_INV_VMEM |
++                                         AC_BARRIER_INV_SMEM;
++         radv_emit_cache_flush(cmd_buffer, false);
++         state->gs_compute_heap_cursor = 0;
++         state->gs_compute_heap_gpu_used = false;
++      }
++      uint64_t cur = heap_va + RADV_GS_COMPUTE_HEAP_HEADER + state->gs_compute_heap_cursor;
++      state->gs_compute_heap_cursor += (uint32_t)scratch_total;
++      vp.output_buffer = cur;
++      cur += vs_sz;
++      if (gp.count_buffer_stride) {
++         gp.count_buffer = cur;
++         cur += count_sz;
++      }
++      if (gsc->info.shape == POLY_GS_SHAPE_DYNAMIC_INDEXED) {
++         gp.output_index_buffer = cur;
++         rast_index_va = cur;
++         cur += idx_sz;
++      }
++   } else {
++      vp.output_buffer = radv_gs_compute_upload(cmd_buffer, MAX2(output_bytes, 16), NULL, NULL);
++      if (gp.count_buffer_stride)
++         gp.count_buffer = radv_gs_compute_upload(cmd_buffer, MAX2(gp.input_primitives * gp.count_buffer_stride, 16),
++                                                  NULL, NULL);
++      if (gsc->info.shape == POLY_GS_SHAPE_DYNAMIC_INDEXED) {
++         gp.output_index_buffer = radv_gs_compute_upload(cmd_buffer, MAX2(gp.draw.index_count * 4, 16), NULL, NULL);
++         rast_index_va = gp.output_index_buffer;
++      }
++   }
++   if (gsc->info.shape == POLY_GS_SHAPE_STATIC_INDEXED) {
+       rast_index_va = radv_gs_compute_upload(cmd_buffer, gsc->info.max_indices, gsc->info.topology, NULL);
+    }
+ 
+diff --git a/src/amd/vulkan/radv_cmd_buffer.h b/src/amd/vulkan/radv_cmd_buffer.h
+index cdaeb5d8938..611fa64ad58 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.h
++++ b/src/amd/vulkan/radv_cmd_buffer.h
+@@ -316,6 +316,11 @@ struct radv_cmd_state {
+ 
+    /* Whether this recording has set up gs_compute_heap. */
+    bool gs_compute_heap_ready;
++   /* Whether GPU-side setup passes have bump-allocated from gs_compute_heap
++    * since the last flush, and the CPU bump cursor for direct compute-GS
++    * draws sharing the same heap. */
++   bool gs_compute_heap_gpu_used;
++   uint32_t gs_compute_heap_cursor;
+    /* Whether the draw is a geometry shader's rasterization copy (its compute
+     * passes counted for the queries). */
+    bool gs_compute_rasterizing;
+diff --git a/src/amd/vulkan/radv_gs_compute.c b/src/amd/vulkan/radv_gs_compute.c
+index b27768ebf34..147273906c9 100644
+--- a/src/amd/vulkan/radv_gs_compute.c
++++ b/src/amd/vulkan/radv_gs_compute.c
+@@ -28,6 +28,53 @@
+ #include "util/u_debug.h"
+ #include "vk_shader_module.h"
+ 
++static bool
++gs_is_simple_tri_passthrough(const nir_shader *gs)
++{
++   if (gs->xfb_info || gs->info.gs.invocations > 1 || gs->info.gs.input_primitive != MESA_PRIM_TRIANGLES ||
++       gs->info.gs.output_primitive != MESA_PRIM_TRIANGLE_STRIP || gs->info.gs.vertices_out != 3)
++      return false;
++
++   /* radv_gs_compute_wanted runs before nir_lower_gs_intrinsics, so
++    * nir_gs_count_vertices_and_primitives always returns -1. Walk the raw
++    * emit_vertex / end_primitive intrinsics to confirm exactly one
++    * unconditional stream-0 triangle is emitted on every path. */
++   nir_function_impl *impl = nir_shader_get_entrypoint((nir_shader *)gs);
++   unsigned emits = 0;
++   unsigned ends = 0;
++   nir_foreach_block (block, impl) {
++      const bool top_level = block->cf_node.parent == &impl->cf_node;
++      nir_foreach_instr (instr, block) {
++         if (instr->type == nir_instr_type_jump) {
++            const nir_jump_instr *jump = nir_instr_as_jump(instr);
++            if (!top_level && (jump->type == nir_jump_return || jump->type == nir_jump_halt))
++               return false;
++            continue;
++         }
++         if (instr->type != nir_instr_type_intrinsic)
++            continue;
++         const nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
++         switch (intr->intrinsic) {
++         case nir_intrinsic_emit_vertex:
++         case nir_intrinsic_emit_vertex_with_counter:
++            if (!top_level || nir_intrinsic_stream_id(intr) != 0)
++               return false;
++            emits++;
++            break;
++         case nir_intrinsic_end_primitive:
++         case nir_intrinsic_end_primitive_with_counter:
++            if (!top_level || nir_intrinsic_stream_id(intr) != 0)
++               return false;
++            ends++;
++            break;
++         default:
++            break;
++         }
++      }
++   }
++   return emits == 3 && ends == 1;
++}
++
+ bool
+ radv_gs_compute_wanted(const struct radv_compiler_info *compiler_info, const struct radv_graphics_state_key *gfx_state,
+                        const struct radv_shader_stage *stages)
+@@ -48,16 +95,7 @@ radv_gs_compute_wanted(const struct radv_compiler_info *compiler_info, const str
+     * multi-invocation, non-triangle, or tessellated GSes can hang GE/SPI on
+     * GC 10.1.3 NGG or exceed NGG's 256-vertex subgroup ceiling. Route all
+     * non-passthrough GSes and GS transform feedback through poly compute GS. */
+-   int v_out[4] = {-1, -1, -1, -1};
+-   int p_out[4] = {-1, -1, -1, -1};
+-   nir_gs_count_vertices_and_primitives(gs, v_out, p_out, NULL, 4);
+-   const bool simple_tri_passthrough =
+-      !tess && !gs->xfb_info && gs->info.gs.invocations <= 1 &&
+-      gs->info.gs.input_primitive == MESA_PRIM_TRIANGLES &&
+-      gs->info.gs.output_primitive == MESA_PRIM_TRIANGLE_STRIP &&
+-      gs->info.gs.vertices_out == 3 && gs->info.gs.active_stream_mask == 1 &&
+-      v_out[0] == 3 && p_out[0] == 1;
+-   if (!simple_tri_passthrough)
++   if (tess || !gs_is_simple_tri_passthrough(gs))
+       return true;
+ 
+    return debug_get_bool_option("RADV_PS5_GS_COMPUTE", false);
+diff --git a/src/amd/vulkan/radv_pipeline_graphics.c b/src/amd/vulkan/radv_pipeline_graphics.c
+index ff79b94f351..ae8d3d8e336 100644
+--- a/src/amd/vulkan/radv_pipeline_graphics.c
++++ b/src/amd/vulkan/radv_pipeline_graphics.c
+@@ -3053,9 +3053,9 @@ radv_graphics_pipeline_hash(const struct radv_device *device, const struct radv_
+       if (device->compiler_info.key.no_legacy_gs &&
+           gfx_state->stages[MESA_SHADER_GEOMETRY].stage != MESA_SHADER_NONE) {
+          /* Distinguish GS pipelines under the GC 10.1.3 compute-GS routing
+-          * policy (and RADV_PS5_GS_COMPUTE override) so stale cached NGG-GS
+-          * binaries never bypass radv_gs_compute_wanted(). */
+-         const uint32_t gs_policy = debug_get_bool_option("RADV_PS5_GS_COMPUTE", false) ? 2u : 1u;
++          * policy (and RADV_PS5_GS_COMPUTE override) so stale cached binaries
++          * never bypass radv_gs_compute_wanted(). */
++         const uint32_t gs_policy = debug_get_bool_option("RADV_PS5_GS_COMPUTE", false) ? 4u : 3u;
+          _mesa_blake3_update(&ctx, &gs_policy, sizeof(gs_policy));
+       }
+    }
+-- 
+2.43.0
+

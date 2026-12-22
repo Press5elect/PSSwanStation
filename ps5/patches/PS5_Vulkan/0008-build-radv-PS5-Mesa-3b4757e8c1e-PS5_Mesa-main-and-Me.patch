@@ -1,0 +1,47 @@
+From 391e7fd5c1fce58c665fa63ff9f8e11a29958eea Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 21:16:34 +0000
+Subject: [PATCH] build-radv: PS5 Mesa 3b4757e8c1e (PS5_Mesa main and Mesa main
+ of 2026-12-22); payload SDK 88d6e41
+
+- Mesa: c9a92597421 with PS5_Mesa main's two commits after 2026-11-17 (GC
+  10.1.3's NGG and compute geometry shader faults) and Mesa main 7f2a03c1b5e.
+- The payload SDK at 88d6e41: a committed unit of memory is filled before any
+  thread can see it, ps5_heap_trace, and the title heap's dlmalloc under names
+  of its own.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tools/build-radv.sh                | 2 +-
+ tools/setup-native-dependencies.sh | 2 +-
+ 2 files changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/tools/build-radv.sh b/tools/build-radv.sh
+index 89bc907..6033a86 100644
+--- a/tools/build-radv.sh
++++ b/tools/build-radv.sh
+@@ -26,7 +26,7 @@ set -euo pipefail
+ 
+ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ mesa_fork="${PS5_MESA_FORK:-$root/../PS5_Mesa}"
+-mesa_revision=${PS5_MESA_REVISION:-c9a92597421d43b83483a1b840a276f152b19f7e}
++mesa_revision=${PS5_MESA_REVISION:-3b4757e8c1e93c70039825970ea4c89c96798744}
+ variant=${1:-debug}
+ sdk="$root/.deps/native/ps5-payload-sdk"
+ source_tree="$root/.deps/work/radv-src"
+diff --git a/tools/setup-native-dependencies.sh b/tools/setup-native-dependencies.sh
+index 2e23773..885dc5f 100644
+--- a/tools/setup-native-dependencies.sh
++++ b/tools/setup-native-dependencies.sh
+@@ -24,7 +24,7 @@ zlib_stamp="$zlib_root/.source-version"
+ # there). The pinned revision is exported with git archive, so a build never
+ # depends on the fork's working tree, and the SDK directory records it.
+ sdk_fork="${PS5_PAYLOAD_SDK_FORK:-$root/../PS5_PayloadSDK}"
+-sdk_revision=3345cde7441f2d5f5432dd6d4f494cacbc974e28
++sdk_revision=88d6e41ec7ee7e76d871ff14cd78b5cc4c8e5989
+ zlib_url="https://zlib.net/fossils/zlib-$zlib_version.tar.gz"
+ zlib_hash="bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16"
+ skip_sdk=false
+-- 
+2.43.0
+

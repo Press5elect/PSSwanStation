@@ -13,7 +13,7 @@
 #
 # What it needs:
 #   FFMPEG_DIR        FFmpeg's source at the revision below (default:
-#                     ../deps-src/ffmpeg-n9.0.3 beside this repository)
+#                     ../deps-src/ffmpeg-n9.1 beside this repository)
 #   PS5_PAYLOAD_SDK   for ps5: the payload SDK (prospero-clang)
 #
 # SPDX-FileCopyrightText: 2026 Press5elect
@@ -23,9 +23,9 @@ ps5=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 src=$(cd -- "$ps5/.." && pwd)
 target=${1:?ps5 or host}
 out=${2:?an output folder}
-ffmpeg=$(cd -- "${FFMPEG_DIR:-$src/../deps-src/ffmpeg-n9.0.3}" && pwd)
-# FFmpeg n9.0.3 (github.com/FFmpeg/FFmpeg, the tag's commit).
-revision=76c070aa057b590b75343e848f8b98b03c496572
+ffmpeg=$(cd -- "${FFMPEG_DIR:-$src/../deps-src/ffmpeg-n9.1}" && pwd)
+# FFmpeg n9.1 (github.com/FFmpeg/FFmpeg, the tag's commit).
+revision=74e4393595cf2b5857f0da925c4e0dd74ea306e5
 if [[ -d $ffmpeg/.git && $(git -C "$ffmpeg" rev-parse HEAD) != "$revision" ]]; then
     echo "build-ffmpeg.sh: $ffmpeg is not FFmpeg at $revision" >&2
     exit 2

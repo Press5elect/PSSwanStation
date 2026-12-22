@@ -29,6 +29,8 @@
 #define HAVE_SYS_UNISTD_H 1
 #define HAVE_ERRNO_H 1
 #define HAVE_SYS_ERRNO_H 1
+#define HAVE_SYS_RANDOM_H 1
+#define HAVE_GETRANDOM 1
 #define STDC_HEADERS 1
 #define PACKAGE "libsmb2"
 #define PACKAGE_NAME "libsmb2"

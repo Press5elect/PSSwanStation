@@ -1,0 +1,503 @@
+From fb373a5fb47fa8214f5cbd31c43487c276ffdf20 Mon Sep 17 00:00:00 2001
+From: Mihawk <163614687+mihawk-99@users.noreply.github.com>
+Date: Fri, 18 Dec 2026 09:20:07 -0500
+Subject: [PATCH 21/23] radv/ps5: fix GC 10.1.3 NGG/compute-GS faults and guard
+ pipeline upload OOM
+
+- Propagate GFX10/GC 10.1.3 errata traits (has_ngg_fully_culled_bug,
+  has_htile_stencil_mipmap_bug, has_zero_index_buffer_bug,
+  has_two_planes_iterate256_bug, has_vgt_flush_ngg_legacy_bug) and apply
+  GFX10 NGG late-alloc, VERT_GRP_SIZE, position-export, and indexed draw
+  workarounds on GC 10.1.3.
+- Route non-passthrough geometry shaders through poly compute GS on PS5,
+  share device->gs_compute_heap across primary/secondary CBs with L2 flush
+  and header re-init, propagate dynamic offset/vertex_robustness1 state to
+  deferred VS variants, and guard poly_previous_xfb_primitives for
+  unrolled_id == 0.
+- Refuse to cache or return graphics/compute pipelines whose shader upload
+  failed (e.g. under OOM) and reject zero-shader pipeline cache entries so
+  corrupt VA=0x0 shaders are never bound or persisted.
+
+(cherry picked from commit 0a89f37368f3527eab8ebeb8d28999a8a33a9bd8)
+---
+ src/amd/common/nir/ac_nir_lower_ngg.c       |  3 +-
+ src/amd/common/nir/ac_nir_lower_ngg_gs.c    |  3 +-
+ src/amd/common/nir/ac_nir_lower_ngg_mesh.c  |  6 ++-
+ src/amd/vulkan/radv_cmd_buffer.c            | 57 ++++++++++++++-------
+ src/amd/vulkan/radv_cmd_buffer.h            |  3 --
+ src/amd/vulkan/radv_device.c                |  5 ++
+ src/amd/vulkan/radv_device.h                |  6 +++
+ src/amd/vulkan/radv_gs_compute.c            | 30 ++++++++---
+ src/amd/vulkan/radv_pipeline_cache.c        | 18 ++++++-
+ src/amd/vulkan/radv_pipeline_compute.c      | 10 +++-
+ src/amd/vulkan/radv_pipeline_graphics.c     | 25 ++++++++-
+ src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c |  1 +
+ src/poly/cl/geometry.cl                     |  7 +--
+ 13 files changed, 134 insertions(+), 40 deletions(-)
+
+diff --git a/src/amd/common/nir/ac_nir_lower_ngg.c b/src/amd/common/nir/ac_nir_lower_ngg.c
+index 11efbf30272..5ab60146694 100644
+--- a/src/amd/common/nir/ac_nir_lower_ngg.c
++++ b/src/amd/common/nir/ac_nir_lower_ngg.c
+@@ -1741,7 +1741,8 @@ ac_nir_lower_ngg_nogs(nir_shader *shader, const ac_nir_lower_ngg_options *option
+    }
+ 
+    if (!options->rasterizer_discard) {
+-      ac_nir_export_position(b, state.ac->gfx_level, options->export_clipdist_mask, options->can_cull,
++      ac_nir_export_position(b, state.ac->has_ngg_fully_culled_bug ? GFX10 : state.ac->gfx_level,
++                             options->export_clipdist_mask, options->can_cull,
+                              options->write_pos_to_clipvertex, !options->has_param_exports,
+                              options->force_vrs, export_outputs, &state.out, NULL);
+    }
+diff --git a/src/amd/common/nir/ac_nir_lower_ngg_gs.c b/src/amd/common/nir/ac_nir_lower_ngg_gs.c
+index 8a0f75b5128..6abf803c343 100644
+--- a/src/amd/common/nir/ac_nir_lower_ngg_gs.c
++++ b/src/amd/common/nir/ac_nir_lower_ngg_gs.c
+@@ -401,7 +401,8 @@ ngg_gs_emit_output(nir_builder *b, nir_def *max_num_out_vtx, nir_def *max_num_ou
+ 
+    nir_if *if_export_vertex = nir_push_if(b, if_process_vertex->condition.ssa);
+    {
+-      ac_nir_export_position(b, s->ac->gfx_level, s->options->export_clipdist_mask,
++      ac_nir_export_position(b, s->ac->has_ngg_fully_culled_bug ? GFX10 : s->ac->gfx_level,
++                             s->options->export_clipdist_mask,
+                              s->options->can_cull, s->options->write_pos_to_clipvertex,
+                              !s->options->has_param_exports, s->options->force_vrs,
+                              b->shader->info.outputs_written | VARYING_BIT_POS, &s->out, NULL);
+diff --git a/src/amd/common/nir/ac_nir_lower_ngg_mesh.c b/src/amd/common/nir/ac_nir_lower_ngg_mesh.c
+index 30f2be37fce..be25f595256 100644
+--- a/src/amd/common/nir/ac_nir_lower_ngg_mesh.c
++++ b/src/amd/common/nir/ac_nir_lower_ngg_mesh.c
+@@ -991,7 +991,8 @@ emit_ms_vertex(nir_builder *b, nir_def *index, nir_def *row, bool exports, bool
+    ms_emit_arrayed_outputs(b, index, per_vertex_outputs, s);
+ 
+    if (exports) {
+-      ac_nir_export_position(b, s->ac->gfx_level, s->options->export_clipdist_mask, false, false,
++      ac_nir_export_position(b, s->ac->has_ngg_fully_culled_bug ? GFX10 : s->ac->gfx_level,
++                             s->options->export_clipdist_mask, false, false,
+                              !s->has_param_exports, false, s->per_vertex_outputs | VARYING_BIT_POS,
+                              &s->out, row);
+    }
+@@ -1129,7 +1130,8 @@ emit_ms_part_outputs(nir_builder *b, nir_def *invocation_index, nir_def *num_vtx
+          s->out.infos[VARYING_SLOT_LAYER].as_sysval_mask |= 1;
+       }
+ 
+-      ac_nir_export_position(b, s->ac->gfx_level, s->options->export_clipdist_mask, false, false,
++      ac_nir_export_position(b, s->ac->has_ngg_fully_culled_bug ? GFX10 : s->ac->gfx_level,
++                             s->options->export_clipdist_mask, false, false,
+                              !s->has_param_exports, false,
+                              s->per_vertex_outputs | VARYING_BIT_POS | prim_pos_outputs, &s->out, NULL);
+       if (s->has_param_exports)
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index 84405c16f7d..670983613f8 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -1334,9 +1334,6 @@ radv_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
+          }
+       }
+ 
+-      if (cmd_buffer->gs_compute_heap)
+-         radv_bo_destroy(device, &cmd_buffer->vk.base, cmd_buffer->gs_compute_heap);
+-
+       if (cmd_buffer->gang.sem.bo) {
+          radv_rmv_log_command_buffer_bo_destroy(device, cmd_buffer->gang.sem.bo);
+          radv_bo_destroy(device, &cmd_buffer->vk.base, cmd_buffer->gang.sem.bo);
+@@ -3575,7 +3572,8 @@ radv_emit_hw_ngg(struct radv_cmd_buffer *cmd_buffer, const struct radv_shader *e
+        *
+        * Requirement: GE_CNTL.VERT_GRP_SIZE = VGT_GS_ONCHIP_CNTL.ES_VERTS_PER_SUBGRP - 5
+        */
+-      if (pdev->info.gfx_level == GFX10 && es_type != MESA_SHADER_TESS_EVAL && ngg_state->hw_max_esverts != 256) {
++      if ((pdev->info.gfx_level == GFX10 || pdev->info.compiler_info.has_ngg_fully_culled_bug) &&
++          es_type != MESA_SHADER_TESS_EVAL && ngg_state->hw_max_esverts != 256) {
+          ge_cntl &= C_03096C_VERT_GRP_SIZE;
+ 
+          if (ngg_state->hw_max_esverts > 5) {
+@@ -10671,6 +10669,10 @@ radv_CmdExecuteCommands(VkCommandBuffer commandBuffer, uint32_t commandBufferCou
+       radv_emit_cache_flush(primary, false);
+    }
+ 
++   /* Secondary CBs share device->gs_compute_heap and reset its poly_heap header;
++    * force primary to re-initialize the header if it uses gs_compute afterwards. */
++   primary->state.gs_compute_heap_ready = false;
++
+    for (uint32_t i = 0; i < commandBufferCount; i++) {
+       VK_FROM_HANDLE(radv_cmd_buffer, secondary, pCmdBuffers[i]);
+ 
+@@ -12391,7 +12393,7 @@ radv_emit_direct_multi_draw_indexed_packets(struct radv_cmd_buffer *cmd_buffer,
+       }
+    } else {
+       if (vertexOffset) {
+-         if (pdev->info.gfx_level == GFX10) {
++         if (pdev->info.gfx_level == GFX10 || pdev->info.has_zero_index_buffer_bug) {
+             /* GFX10 has a bug that consecutive draw packets with NOT_EOP must not have
+              * count == 0 for the last draw that doesn't have NOT_EOP.
+              */
+@@ -15195,23 +15197,32 @@ static uint64_t
+ radv_gs_compute_heap(struct radv_cmd_buffer *cmd_buffer)
+ {
+    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+-
+-   if (!cmd_buffer->gs_compute_heap) {
+-      VkResult result = radv_bo_create(device, &cmd_buffer->vk.base, RADV_GS_COMPUTE_HEAP_SIZE, 4096,
+-                                       RADEON_DOMAIN_VRAM, RADEON_FLAG_NO_INTERPROCESS_SHARING,
+-                                       RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &cmd_buffer->gs_compute_heap);
+-      if (result != VK_SUCCESS) {
+-         vk_command_buffer_set_error(&cmd_buffer->vk, result);
+-         return 0;
++   struct radeon_winsys_bo *heap = p_atomic_read(&device->gs_compute_heap);
++
++   if (!heap) {
++      simple_mtx_lock(&device->gs_compute_heap_mtx);
++      heap = device->gs_compute_heap;
++      if (!heap) {
++         VkResult result = radv_bo_create(device, &device->vk.base, RADV_GS_COMPUTE_HEAP_SIZE, 4096,
++                                          RADEON_DOMAIN_VRAM, RADEON_FLAG_NO_INTERPROCESS_SHARING,
++                                          RADV_BO_PRIORITY_UPLOAD_BUFFER, 0, true, &heap);
++         if (result != VK_SUCCESS) {
++            simple_mtx_unlock(&device->gs_compute_heap_mtx);
++            vk_command_buffer_set_error(&cmd_buffer->vk, result);
++            return 0;
++         }
++         p_atomic_set(&device->gs_compute_heap, heap);
+       }
++      simple_mtx_unlock(&device->gs_compute_heap_mtx);
+    }
+ 
+-   const uint64_t va = radv_buffer_get_va(cmd_buffer->gs_compute_heap);
+-   radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, cmd_buffer->gs_compute_heap);
++   const uint64_t va = radv_buffer_get_va(heap);
++   radv_cs_add_buffer(device->ws, cmd_buffer->cs->b, heap);
+ 
+    if (!cmd_buffer->state.gs_compute_heap_ready) {
+       cmd_buffer->state.flush_bits |=
+-         AC_BARRIER_SYNC_PS | AC_BARRIER_SYNC_VS | AC_BARRIER_SYNC_CS;
++         AC_BARRIER_SYNC_PS | AC_BARRIER_SYNC_VS | AC_BARRIER_SYNC_CS |
++         AC_BARRIER_WB_L2 | AC_BARRIER_INV_L2;
+       radv_emit_cache_flush(cmd_buffer, false);
+ 
+       const struct poly_heap header = {
+@@ -15220,7 +15231,7 @@ radv_gs_compute_heap(struct radv_cmd_buffer *cmd_buffer)
+       };
+       radv_cs_write_data(device, cmd_buffer->cs, V_371_MICRO_ENGINE, va, sizeof(header) / 4,
+                          (const uint32_t *)&header, false);
+-      cmd_buffer->state.flush_bits |= AC_BARRIER_INV_VMEM | AC_BARRIER_INV_SMEM;
++      cmd_buffer->state.flush_bits |= AC_BARRIER_INV_VMEM | AC_BARRIER_INV_SMEM | AC_BARRIER_INV_L2;
+       cmd_buffer->state.gs_compute_heap_ready = true;
+    }
+    return va;
+@@ -15301,6 +15312,8 @@ radv_gs_compute_dispatch(struct radv_cmd_buffer *cmd_buffer, const struct radv_s
+       void *vb_ptr;
+       const uint64_t vb_va = radv_gs_compute_upload(
+          cmd_buffer, util_bitcount(shader->info.vs.vb_desc_usage_mask) * 16, NULL, &vb_ptr);
++      if (!vb_va)
++         return;
+       radv_write_vertex_descriptors(cmd_buffer, shader, vb_ptr);
+       radv_emit_userdata_address(device, cs, shader, AC_UD_CS_GS_COMPUTE_VERTEX_BUFFERS, vb_va);
+    }
+@@ -15337,6 +15350,10 @@ radv_gs_compute_prepare(struct radv_cmd_buffer *cmd_buffer, const struct radv_gs
+    /* Primitives generated and written per stream count into the command
+     * buffer's counters, which queries sample. */
+    const uint64_t sink = radv_gs_compute_upload(cmd_buffer, 256, NULL, NULL);
++   vp->output_buffer = sink;
++   vp->index_buffer = sink;
++   gp->count_buffer = sink;
++   gp->output_index_buffer = sink;
+    const uint64_t counters = radv_gs_compute_query_counters(cmd_buffer);
+    for (unsigned i = 0; i < POLY_MAX_VERTEX_STREAMS; i++) {
+       gp->prims_generated_counter[i] = counters ? counters + RADV_SHADER_QUERY_PRIM_GEN_OFFSET(i) : sink;
+@@ -15942,7 +15959,7 @@ radv_gs_compute_draw_view(struct radv_cmd_buffer *cmd_buffer, const struct radv_
+                                                NULL, NULL);
+    uint64_t rast_index_va = 0;
+    if (gsc->info.shape == POLY_GS_SHAPE_DYNAMIC_INDEXED) {
+-      gp.output_index_buffer = radv_gs_compute_upload(cmd_buffer, gp.draw.index_count * 4, NULL, NULL);
++      gp.output_index_buffer = radv_gs_compute_upload(cmd_buffer, MAX2(gp.draw.index_count * 4, 16), NULL, NULL);
+       rast_index_va = gp.output_index_buffer;
+    } else if (gsc->info.shape == POLY_GS_SHAPE_STATIC_INDEXED) {
+       rast_index_va = radv_gs_compute_upload(cmd_buffer, gsc->info.max_indices, gsc->info.topology, NULL);
+@@ -15954,6 +15971,10 @@ radv_gs_compute_draw_view(struct radv_cmd_buffer *cmd_buffer, const struct radv_
+    block.base_instance = info->first_instance;
+    block.draw_id = draw_id;
+    const uint64_t draw_va = radv_gs_compute_upload(cmd_buffer, sizeof(block), &block, NULL);
++   if (!draw_va || !block.vertex_params || !block.geometry_params || !vp.output_buffer ||
++       (gp.count_buffer_stride && !gp.count_buffer) ||
++       (gsc->info.shape == POLY_GS_SHAPE_DYNAMIC_INDEXED && !gp.output_index_buffer))
++      return;
+ 
+    const struct poly_indirect_draw rast = gp.draw;
+    radv_gs_compute_run_passes(cmd_buffer, gsc, draw_va, block.geometry_params, info->count, gp.grid[0],
+diff --git a/src/amd/vulkan/radv_cmd_buffer.h b/src/amd/vulkan/radv_cmd_buffer.h
+index 35dc15b6aba..cdaeb5d8938 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.h
++++ b/src/amd/vulkan/radv_cmd_buffer.h
+@@ -541,9 +541,6 @@ struct radv_cmd_buffer {
+ 
+    struct radv_cmd_buffer_queue_state queue_state;
+ 
+-   /* The GPU heap of geometry shader draws run as compute whose counts live
+-    * in memory (radv_gs_compute_abi.h). */
+-   struct radeon_winsys_bo *gs_compute_heap;
+    uint64_t eop_fence_va;
+    uint32_t eop_fence_idx;
+    uint64_t eop_bug_va;
+diff --git a/src/amd/vulkan/radv_device.c b/src/amd/vulkan/radv_device.c
+index 0659d9acd8a..38b4b392de1 100644
+--- a/src/amd/vulkan/radv_device.c
++++ b/src/amd/vulkan/radv_device.c
+@@ -1529,6 +1529,9 @@ radv_destroy_device(struct radv_device *device, const VkAllocationCallbacks *pAl
+    if (device->hw_vcn_enc_ctx)
+       device->ws->ctx_destroy(device->hw_vcn_enc_ctx);
+ 
++   if (device->gs_compute_heap)
++      radv_bo_destroy(device, &device->vk.base, device->gs_compute_heap);
++
+    mtx_destroy(&device->overallocation_mutex);
+    simple_mtx_destroy(&device->ctx_roll_mtx);
+    mtx_destroy(&device->pstate_mtx);
+@@ -1538,6 +1541,7 @@ radv_destroy_device(struct radv_device *device, const VkAllocationCallbacks *pAl
+    simple_mtx_destroy(&device->pso_cache_stats_mtx);
+    simple_mtx_destroy(&device->blit_queue_mtx);
+    simple_mtx_destroy(&device->fault.mtx);
++   simple_mtx_destroy(&device->gs_compute_heap_mtx);
+ 
+    radv_destroy_shader_arenas(device);
+    if (device->capture_replay_arena_vas)
+@@ -1612,6 +1616,7 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
+    simple_mtx_init(&device->pso_cache_stats_mtx, mtx_plain);
+    simple_mtx_init(&device->blit_queue_mtx, mtx_plain);
+    simple_mtx_init(&device->fault.mtx, mtx_plain);
++   simple_mtx_init(&device->gs_compute_heap_mtx, mtx_plain);
+ 
+    device->rt_handles = _mesa_hash_table_create(NULL, _mesa_hash_u32, _mesa_key_u32_equal);
+ 
+diff --git a/src/amd/vulkan/radv_device.h b/src/amd/vulkan/radv_device.h
+index ff745c869e6..e082f858f25 100644
+--- a/src/amd/vulkan/radv_device.h
++++ b/src/amd/vulkan/radv_device.h
+@@ -336,6 +336,12 @@ struct radv_device {
+ 
+    simple_mtx_t blit_queue_mtx;
+ 
++   /* Shared device-wide heap for radv_gs_compute (poly) draws; serialized on
++    * the graphics queue via per-CB flushes + header reset so secondary CBs do
++    * not each allocate a 64 MiB VRAM BO. */
++   simple_mtx_t gs_compute_heap_mtx;
++   struct radeon_winsys_bo *gs_compute_heap;
++
+    struct radv_address_binding_tracker *addr_binding_tracker;
+ 
+    struct radv_compiler_info compiler_info;
+diff --git a/src/amd/vulkan/radv_gs_compute.c b/src/amd/vulkan/radv_gs_compute.c
+index da9c53edd3d..b27768ebf34 100644
+--- a/src/amd/vulkan/radv_gs_compute.c
++++ b/src/amd/vulkan/radv_gs_compute.c
+@@ -43,16 +43,24 @@ radv_gs_compute_wanted(const struct radv_compiler_info *compiler_info, const str
+    if (tess && (!stages[MESA_SHADER_TESS_CTRL].nir || !stages[MESA_SHADER_TESS_EVAL].nir))
+       return false;
+ 
+-   /* A tessellated geometry shader amplifying past one NGG subgroup: NGG then
+-    * splits a primitive's invocations across subgroups, which hangs with
+-    * tessellation on GFX10-class hardware (where RADV takes the legacy GS
+-    * this GPU does not have, radv_fill_shader_info_ngg). */
+-   if (tess && gs->info.gs.invocations * gs->info.gs.vertices_out > 256)
++   /* On PS5 (GC 10.1.3, no legacy GS), simple constant-count triangle
++    * passthrough GSes run reliably on NGG, while dynamic, amplifying,
++    * multi-invocation, non-triangle, or tessellated GSes can hang GE/SPI on
++    * GC 10.1.3 NGG or exceed NGG's 256-vertex subgroup ceiling. Route all
++    * non-passthrough GSes and GS transform feedback through poly compute GS. */
++   int v_out[4] = {-1, -1, -1, -1};
++   int p_out[4] = {-1, -1, -1, -1};
++   nir_gs_count_vertices_and_primitives(gs, v_out, p_out, NULL, 4);
++   const bool simple_tri_passthrough =
++      !tess && !gs->xfb_info && gs->info.gs.invocations <= 1 &&
++      gs->info.gs.input_primitive == MESA_PRIM_TRIANGLES &&
++      gs->info.gs.output_primitive == MESA_PRIM_TRIANGLE_STRIP &&
++      gs->info.gs.vertices_out == 3 && gs->info.gs.active_stream_mask == 1 &&
++      v_out[0] == 3 && p_out[0] == 1;
++   if (!simple_tri_passthrough)
+       return true;
+ 
+-   /* Transform feedback from a geometry shader, which NGG cannot capture here
+-    * (radv_gs_compute.h); every geometry shader when forced for testing. */
+-   return gs->xfb_info || debug_get_bool_option("RADV_PS5_GS_COMPUTE", false);
++   return debug_get_bool_option("RADV_PS5_GS_COMPUTE", false);
+ }
+ 
+ /* The vertex shader's outputs go to memory, indexed by the invocation's place
+@@ -622,6 +630,8 @@ radv_gs_compute_deferred_vs_create(struct radv_device *device, const struct radv
+       if (layout->set[s].layout)
+          radv_pipeline_layout_add_set(&deferred->layout, s, layout->set[s].layout);
+    }
++   deferred->layout.dynamic_offset_count = layout->dynamic_offset_count;
++   deferred->layout.dynamic_shader_stages = layout->dynamic_shader_stages;
+    simple_mtx_init(&deferred->lock, mtx_plain);
+    util_dynarray_init(&deferred->variants, NULL);
+    return deferred;
+@@ -667,6 +677,10 @@ radv_gs_compute_deferred_vs_get(struct radv_device *device, struct radv_gs_compu
+       stage.next_stage = MESA_SHADER_GEOMETRY;
+       stage.entrypoint = "main";
+       stage.key = deferred->key;
++      /* Dynamic vertex input populates d->vertex_input.bindings[] by attribute
++       * location; enable per-attribute VBO descriptors so vb_desc_usage_mask
++       * indexes the same table as radv_get_vbo_info(). */
++      stage.key.vertex_robustness1 = true;
+       radv_shader_layout_init(&deferred->layout, MESA_SHADER_VERTEX, &stage.layout);
+ 
+       struct radv_graphics_state_key gfx_state = deferred->gfx_state;
+diff --git a/src/amd/vulkan/radv_pipeline_cache.c b/src/amd/vulkan/radv_pipeline_cache.c
+index d5a11c6d538..8219e4d768d 100644
+--- a/src/amd/vulkan/radv_pipeline_cache.c
++++ b/src/amd/vulkan/radv_pipeline_cache.c
+@@ -5,6 +5,7 @@
+  */
+ 
+ #include "radv_pipeline_cache.h"
++#include <stdio.h>
+ #include "util/macros.h"
+ #include "util/mesa-blake3.h"
+ #include "util/u_atomic.h"
+@@ -267,6 +268,11 @@ radv_pipeline_cache_object_deserialize(struct vk_pipeline_cache *cache, const vo
+    assert(key_size == BLAKE3_KEY_LEN);
+    unsigned total_size = blob->end - blob->current;
+    unsigned num_shaders = blob_read_uint32(blob);
++   if (num_shaders == 0) {
++      fprintf(stderr, "radv/ps5: a cached pipeline object has no shader (written by an earlier run); "
++                      "dropped, the pipeline is compiled again\n");
++      return NULL;
++   }
+    unsigned data_size = blob_read_uint32(blob);
+ 
+    struct radv_pipeline_cache_object *object;
+@@ -444,7 +450,12 @@ radv_compute_pipeline_cache_search(struct radv_device *device, struct vk_pipelin
+    if (!pipeline_obj)
+       return false;
+ 
+-   assert(pipeline_obj->num_shaders == 1);
++   if (pipeline_obj->num_shaders != 1 || !pipeline_obj->shaders[0]) {
++      fprintf(stderr, "radv/ps5: cached compute pipeline %016llx has no shader; compiled again\n",
++              (unsigned long long)pipeline->base.pipeline_hash);
++      vk_pipeline_cache_object_unref(&device->vk, &pipeline_obj->base);
++      return false;
++   }
+    pipeline->base.shaders[MESA_SHADER_COMPUTE] = radv_shader_ref(pipeline_obj->shaders[0]);
+ 
+    pipeline->base.cache_object = &pipeline_obj->base;
+@@ -465,6 +476,11 @@ radv_pipeline_cache_insert(struct radv_device *device, struct vk_pipeline_cache
+    for (unsigned i = 0; i < MESA_VULKAN_SHADER_STAGES; ++i)
+       num_shaders += pipeline->shaders[i] ? 1 : 0;
+    num_shaders += pipeline->gs_copy_shader ? 1 : 0;
++   if (num_shaders == 0) {
++      fprintf(stderr, "radv/ps5: pipeline %016llx has no shader, not cached\n",
++              (unsigned long long)pipeline->pipeline_hash);
++      return;
++   }
+ 
+    struct radv_pipeline_cache_object *pipeline_obj;
+    pipeline_obj = radv_pipeline_cache_object_create(&device->vk, num_shaders, pipeline->blake3, 0);
+diff --git a/src/amd/vulkan/radv_pipeline_compute.c b/src/amd/vulkan/radv_pipeline_compute.c
+index b6f1390e746..df6166e9349 100644
+--- a/src/amd/vulkan/radv_pipeline_compute.c
++++ b/src/amd/vulkan/radv_pipeline_compute.c
+@@ -202,12 +202,18 @@ radv_compute_pipeline_compile(const VkComputePipelineCreateInfo *pCreateInfo, st
+ 
+    cs_stage.feedback.duration += os_time_get_nano() - stage_start;
+ 
+-   if (!skip_shaders_cache) {
++   if (!pipeline->base.shaders[MESA_SHADER_COMPUTE]) {
++      fprintf(stderr, "radv/ps5: compute pipeline %016llx not built: %s; refused, not cached\n",
++              (unsigned long long)pipeline->base.pipeline_hash,
++              cs_binary ? "the shader's upload failed (shader memory)" : "the compiler gave no binary");
++      result = vk_error(device, cs_binary ? VK_ERROR_OUT_OF_DEVICE_MEMORY : VK_ERROR_OUT_OF_HOST_MEMORY);
++   } else if (!skip_shaders_cache) {
+       radv_pipeline_cache_insert(device, cache, &pipeline->base);
+    }
+ 
+    free(cs_binary);
+-   if (radv_can_dump_shader_stats(&device->compiler_info, cs_stage.nir)) {
++   if (pipeline->base.shaders[MESA_SHADER_COMPUTE] &&
++       radv_can_dump_shader_stats(&device->compiler_info, cs_stage.nir)) {
+       radv_dump_shader_stats(device, &pipeline->base, pipeline->base.shaders[MESA_SHADER_COMPUTE], stderr);
+    }
+    radv_pipeline_stage_finish(&cs_stage);
+diff --git a/src/amd/vulkan/radv_pipeline_graphics.c b/src/amd/vulkan/radv_pipeline_graphics.c
+index ce403d8c1f2..ff79b94f351 100644
+--- a/src/amd/vulkan/radv_pipeline_graphics.c
++++ b/src/amd/vulkan/radv_pipeline_graphics.c
+@@ -3049,6 +3049,15 @@ radv_graphics_pipeline_hash(const struct radv_device *device, const struct radv_
+          _mesa_blake3_update(&ctx, stage->shader_blake3, sizeof(stage->shader_blake3));
+          _mesa_blake3_update(&ctx, &stage->key, sizeof(stage->key));
+       }
++
++      if (device->compiler_info.key.no_legacy_gs &&
++          gfx_state->stages[MESA_SHADER_GEOMETRY].stage != MESA_SHADER_NONE) {
++         /* Distinguish GS pipelines under the GC 10.1.3 compute-GS routing
++          * policy (and RADV_PS5_GS_COMPUTE override) so stale cached NGG-GS
++          * binaries never bypass radv_gs_compute_wanted(). */
++         const uint32_t gs_policy = debug_get_bool_option("RADV_PS5_GS_COMPUTE", false) ? 2u : 1u;
++         _mesa_blake3_update(&ctx, &gs_policy, sizeof(gs_policy));
++      }
+    }
+ 
+    _mesa_blake3_final(&ctx, hash);
+@@ -3148,6 +3157,20 @@ radv_graphics_pipeline_compile(struct radv_graphics_pipeline *pipeline, const Vk
+    radv_graphics_shaders_create(device, cache, skip_shaders_cache, pipeline->base.shaders, binaries, debug,
+                                 &pipeline->base.gs_copy_shader, gs_copy_binary, &gs_copy_debug);
+ 
++   for (int i = 0; i < MESA_VULKAN_SHADER_STAGES; ++i) {
++      if (binaries[i] && !pipeline->base.shaders[i]) {
++         fprintf(stderr, "radv/ps5: graphics pipeline %016llx stage %d upload failed; refused, not cached\n",
++                 (unsigned long long)pipeline->base.pipeline_hash, i);
++         result = vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
++         break;
++      }
++   }
++   if (result == VK_SUCCESS && gs_copy_binary && !pipeline->base.gs_copy_shader) {
++      fprintf(stderr, "radv/ps5: graphics pipeline %016llx gs_copy upload failed; refused, not cached\n",
++              (unsigned long long)pipeline->base.pipeline_hash);
++      result = vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
++   }
++
+    if (gs_compute.used) {
+       /* Its compute shaders are not in the shaders cache: the pipeline is not
+        * either. */
+@@ -3175,7 +3198,7 @@ radv_graphics_pipeline_compile(struct radv_graphics_pipeline *pipeline, const Vk
+       free(gs_compute.vs_nir);
+    }
+ 
+-   if (!skip_shaders_cache) {
++   if (result == VK_SUCCESS && !skip_shaders_cache) {
+       radv_pipeline_cache_insert(device, cache, &pipeline->base);
+    }
+ 
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
+index 23a882c3dfd..78ee154f023 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
+@@ -345,6 +345,7 @@ radv_ps5_take_gc_10_1_3_bugs(struct radeon_info *info, const struct radeon_info
+    info->has_htile_stencil_mipmap_bug = model->has_htile_stencil_mipmap_bug;
+    info->has_zero_index_buffer_bug = model->has_zero_index_buffer_bug;
+    info->has_two_planes_iterate256_bug = model->has_two_planes_iterate256_bug;
++   info->has_vgt_flush_ngg_legacy_bug = model->has_vgt_flush_ngg_legacy_bug;
+ 
+    assert(info->compiler_info.has_ngg_fully_culled_bug && info->has_htile_stencil_mipmap_bug &&
+           info->has_zero_index_buffer_bug && info->has_two_planes_iterate256_bug);
+diff --git a/src/poly/cl/geometry.cl b/src/poly/cl/geometry.cl
+index b7f48d82033..28cbb77a600 100644
+--- a/src/poly/cl/geometry.cl
++++ b/src/poly/cl/geometry.cl
+@@ -279,10 +279,11 @@ poly_previous_xfb_primitives(global struct poly_geometry_params *p,
+        *
+        * If we didn't prefix sum, there's only one element.
+        */
+-      uint prim_minus_1 = prefix_sum ? sub_sat(unrolled_id, 1u) : 0;
+-      uint count = p->count_buffer[(prim_minus_1 * count_words) + count_index];
++      if (unrolled_id == 0)
++         return 0;
+ 
+-      return unrolled_id == 0 ? 0 : count;
++      uint prim_minus_1 = prefix_sum ? sub_sat(unrolled_id, 1u) : 0;
++      return p->count_buffer[(prim_minus_1 * count_words) + count_index];
+    }
+ }
+ 
+-- 
+2.43.0
+
