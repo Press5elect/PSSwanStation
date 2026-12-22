@@ -126,8 +126,7 @@ From build 32, checked on the PC only but for what is said above:
   checked: the console, a real pack, what the extra drawing costs the graphics chip. A primitive
   is drawn again even where a part has no picture. With MSAA lavapipe lets a scissored upload
   write half of the samples of the row above it: the PC's driver, not looked for on the console.
-- Positions that wrap, thin quads, MSAA at 1x, PGXP's depth in 480i (2026-12-22; for build 33, the
-  owner's decision: build 32 is made from the commit before, and the changelog has them once 33 is begun). Behaviour learned from a hardware renderer source the owner
+- Positions that wrap, thin quads, MSAA at 1x, PGXP's depth in 480i (CHANGELOG, build 33). Behaviour learned from a hardware renderer source the owner
   gave; the code is our own. `ps5/tests/gpu/coordinates.py` and `depth_480i.py` fail with the code before and
   pass now. (1) A polygon left of -1024, or above it, is drawn 2048 further on, as the software renderer had it
   (`GPUPrimitiveWrap`); the hardware renderers left it out, and a known game's scenes rely on it. (2) A quad one

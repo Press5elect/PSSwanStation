@@ -1,6 +1,19 @@
 PSSwanStation - what changed
 ============================
 
+Build 33
+  Fixed
+  - Polygons and lines that a game places past the left or upper end of the
+    console's positions, which wrap around there, are drawn where the
+    console draws them. The Vulkan renderer left them out, at every
+    resolution.
+  - Sprites that a game draws a line at a time showed the wrong rows of
+    their texture in each line, drawn larger than at 1x.
+  - MSAA at 1x covered half of the pixels along the sides of every shape,
+    with dark gaps between polygons (Vulkan).
+  - With PGXP's depth buffer, in games of 480 interlaced lines, something
+    that had stood near went on hiding what is behind it after it was gone.
+
 Build 32
   Added
   - Settings, Saving, Storage, Data Location: "A folder of my choice", after
