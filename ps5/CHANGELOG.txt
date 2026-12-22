@@ -35,12 +35,21 @@ Build 33
   - A save state loaded while the game was saving put half of the new save
     into the memory card's file. The file now keeps the whole save it had.
     A save that takes longer than five seconds is written when it is done.
+    Rewinding through a save could do the same; loading a state never
+    changes the file by itself now, only the game's saving does.
+  - With run-ahead, a save could stay unwritten until the next one when a
+    button was pressed right after it.
+  - A state made with the disc tray open, or in a homebrew program, switched
+    the game to the shared memory card.
+  - Two USB drives: the one with your files (a PSSwanStation folder) is
+    used, whatever its place. The first drive was taken, and given a folder.
   - A drive with your memory card plugged in after the game had started:
     the card on it was replaced by an empty one. It is left as it is now,
     and what is saved goes to a file beside it, which the screen says.
   - Data Location: going from one place to another brings what the last
     place holds and the new one does not, as the setting has always said.
-    Before, only the first change did. Nothing is ever written over.
+    Before, only the first change did. Nothing is ever written over. Going
+    back to the title's folder too, and copied files keep their own time.
   - The network share's or cloud's folder emptied from outside: every
     memory card here was moved away too. They are kept and sent again. Two
     consoles that finish at the same moment no longer lose an entry of the
@@ -63,7 +72,10 @@ Build 33
     game changes its number of colours.
   - Several shader presets from USB: removing or adding one no longer
     changes which one a game uses.
+  - A saved state has everything drawn until then (Vulkan renderer).
   Games
+  - With the processor overclocked, a disc drive that was still changing its
+    speed took far too long to seek.
   - Cheats with several conditions (codes that begin with F6): what follows
     a condition that is not met ran, or did not, wrongly.
   - A sector that cannot be read is told to the game as the console does,
@@ -87,6 +99,9 @@ Build 33
   - A read of a USB disc that failed once could leave the game waiting.
   - Typed text: paths longer than 64 letters, letters with an accent taken
     away whole, and numbers that begin with 0.
+  - Cheats that are applied once no longer run in netplay or in hardcore
+    mode, and changing your codes in netplay keeps the session's settings.
+    Editing one of your codes that is in a group replaces it.
   - A cheat made in Memory Search goes into the cheats folder you chose.
   - "Stay in the sandbox" (safe start) also lets go of folders outside.
   - Menu music goes on when a file in the folder cannot be played. Videos
@@ -97,6 +112,8 @@ Build 33
     rest mode, NFS and FTP connect again at once.
   - The covers and updates work when the network comes up after the title.
   - Large save states have the time they need on a slow line to the cloud.
+  - The web panel: starting a game while another is being read from a share
+    could stop the title for good. It says so now instead.
   - The web panel does not give out kept copies of files with passwords,
     and the boot log does not repeat a line of network.cfg it cannot read.
   Changed

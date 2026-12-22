@@ -27,6 +27,11 @@ From build 33, checked on the PC only:
   2.0 after, the same memory, sound and pictures by their hashes. `ps5/tests/core-units` (cpu), regfuzz and
   160000 random programs against the cached interpreter show no difference. -O3 and ThinLTO for the core gave
   nothing beyond the noise and were left out. To see on the console: the "emulator" time in the statistics.
+- A second reading of the new code and of the parts that keep saves, start games and draw: memory cards round
+  states, rewind and run-ahead (`core-units`, card: five cases failed before), two USB drives (the drive without
+  the folder first; the PC build has its own code for it, so only the console shows it), the way back to the
+  title's folder (one start leaves the sandbox for it), seeks with an overclocked processor, the web panel's
+  start. Suspected and not proven: a pad's rumble or light that could not be set is not set again, a picture's `mipmap` flag of imported presets (read, not used).
 - The other platforms' and renderers' code is gone: the shaders as compiled are byte-identical.
 
 From build 32, checked on the PC only but for what is said above:
