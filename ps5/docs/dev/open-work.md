@@ -141,11 +141,23 @@ From build 32, checked on the PC only but for what is said above:
   drawn (fewer copies), how many words the FIFO holds during a quad's first half (measured on a console there; here
   it would change every game's timing), PGXP through more of the CPU's packing tricks.
 
-- Read in the same source's other files (2026-12-22) and not begun; each needs a check of its own against psx-spx
-  or a console's recordings, as each changes the timing of every game: the CPU waits for a multiplication's or
-  division's result (here it is there at once); a timer that runs free has a period of 65536 (here 65535) and
-  waits a tick or two at a write or a reset; a CD drive's times to seek, stop and change speed. Controllers it has
-  and this does not: Justifier, JogCon, the train controller.
+- Read in the same source's other files (2026-12-22) and compared with `src/core`; nothing of it is begun. Our
+  code was read, no test made yet. Against psx-spx:
+  - CD Pause: the two times are the wrong way round (2,000,000 cycles at double speed, 1,000,000 at single; the
+    console: 1,097,107 and 2,168,860), and Pause while seeking is accepted where the console gives an error.
+  - Timers: a free-running one has a period of 65535 (the console 65536); one with target 0 asks for its interrupt
+    at every update; the ticks a counter is held after a write or a reset are missing.
+  - The CPU does not wait for a multiplication (6, 9 or 13 cycles) or division (36) when it reads the result.
+  - Memory card: a write with a wrong checksum is answered "good" (the console: 4Eh), and the checksum byte sent
+    is not looked at.
+  - CD Stop is acknowledged with the reading bit still set, and the motor stops at once (that source, from its
+    tests on a console; not in psx-spx).
+  From that source alone, so to be proven another way first: speed changes of 0.55 s and 0.83 s (here 0.8 and 1.0)
+  that overlap a seek instead of adding to it, a little chance in every seek's time (some games retry forever
+  without), a sector missed during a transfer announced again, chopped DMA delayed, a multitap's reads of all four
+  controllers, interlaced fields of alternating length.
+  Not here at all: CloneCD images (.ccd/.img/.sub), Justifier, JogCon, Pop'n and train controllers, PGXP's depth
+  evened out between objects of different scale.
 
 - Green Edge Removal (the owner saw the lines with xBR and JINC2, 2026-12-22): a game's back layer
   is pure green under its front one, and a filter mixes the two. `batch_filter_key.glslinc` gives
