@@ -1,7 +1,7 @@
 PSSwanStation - what changed
 ============================
 
-Build 32 (not yet released)
+Build 32
   Added
   - Settings, Saving, Storage, Data Location: "A folder of my choice", after
     OGBox's Data folder (OGBox by Press5elect). A folder browser picks any

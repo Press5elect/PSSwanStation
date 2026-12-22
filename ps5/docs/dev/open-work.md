@@ -5,7 +5,17 @@ change; when a test build confirms something, move it from the first list to the
 
 ## Untested on the console (as of build 27)
 
-From build 32 (not yet in a test build), checked on the PC only:
+Build 32 test 13 ran on the owner's console on 2026-12-22 for 19 minutes, four games, and closed
+normally; he asked for the release with its log. By the log: the resolution changed in a running game
+(9, 6) and drawn at, Vulkan taken up in a running game, a game with the software renderer, Downsampling
+"Adaptive" chosen without a crash, a save state loaded, five texpage- pictures shown (one by its
+palette). Not told by the log or reported one by one: how movies look and sound, Adaptive Resolution
+Scale, Data Location's own folder, the button that closes the menu. Found in it, and in the logs of
+builds before: with frame generation on, 330 to 360 ms in "interface" each time the game's picture
+changes size ("frame generation (optical flow): pictures of ..."), with an underrun of the sound. Its
+cause in the code was not looked for yet.
+
+From build 32, checked on the PC only but for what is said above:
 
 - The software renderer's output (CHANGELOG; `gpu_sw.cpp`): `ps5/tests/display/run.sh`, now also with a
   movie across video memory's right edge and an odd number of columns cut off. The title takes 32-bit
