@@ -358,6 +358,9 @@ protected:
   void EnsureVertexBufferSpaceForCurrentCommand();
   void ResetBatchVertexDepth();
 
+  /// A new depth for something tested against the mask bit: below that of every pixel masked before it.
+  void AdvanceMaskDepth();
+
   /// Returns the value to be written to the depth buffer for the current operation for mask bit emulation.
   ALWAYS_INLINE float GetCurrentNormalizedVertexDepth() const
   {

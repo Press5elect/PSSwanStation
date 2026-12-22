@@ -1,5 +1,5 @@
 #include "gpu_sw_backend.h"
-#include "gpu_sw_backend.h"
+#include "gpu.h"
 #include "host_display.h"
 #include "system.h"
 #include <algorithm>
@@ -222,7 +222,12 @@ void GPU_SW_Backend::DrawRectangle(const GPUBackendDrawRectangleCommand* cmd)
   const int32_t origin_x = cmd->x;
   const int32_t origin_y = cmd->y;
   const auto [r, g, b] = UnpackColorRGB24(cmd->color);
-  const auto [origin_texcoord_x, origin_texcoord_y] = UnpackTexcoord(cmd->texcoord);
+  const auto [start_texcoord_x, origin_texcoord_y] = UnpackTexcoord(cmd->texcoord);
+
+  // Flipped (GP0(E1h) bits 12 and 13, rectangles only), the coordinates count down; across, from an odd one.
+  const bool flip_x = cmd->draw_mode.texture_x_flip;
+  const bool flip_y = cmd->draw_mode.texture_y_flip;
+  const uint8_t origin_texcoord_x = flip_x ? (start_texcoord_x | 1u) : start_texcoord_x;
 
   for (uint32_t offset_y = 0; offset_y < cmd->height; offset_y++)
   {
@@ -233,7 +238,7 @@ void GPU_SW_Backend::DrawRectangle(const GPUBackendDrawRectangleCommand* cmd)
       continue;
     }
 
-    const uint8_t texcoord_y = static_cast<uint8_t>(origin_texcoord_y + offset_y);
+    const uint8_t texcoord_y = static_cast<uint8_t>(flip_y ? (origin_texcoord_y - offset_y) : (origin_texcoord_y + offset_y));
 
     for (uint32_t offset_x = 0; offset_x < cmd->width; offset_x++)
     {
@@ -241,7 +246,7 @@ void GPU_SW_Backend::DrawRectangle(const GPUBackendDrawRectangleCommand* cmd)
       if (x < static_cast<int32_t>(m_drawing_area.left) || x > static_cast<int32_t>(m_drawing_area.right))
         continue;
 
-      const uint8_t texcoord_x = static_cast<uint8_t>(origin_texcoord_x + offset_x);
+      const uint8_t texcoord_x = static_cast<uint8_t>(flip_x ? (origin_texcoord_x - offset_x) : (origin_texcoord_x + offset_x));
 
       ShadePixel<texture_enable, raw_texture_enable, transparency_enable, false>(
         cmd, static_cast<uint32_t>(x), static_cast<uint32_t>(y), r, g, b, texcoord_x, texcoord_y);
@@ -780,9 +785,11 @@ void GPU_SW_Backend::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t
       for (uint32_t col = 0; col < width;)
       {
         // TODO: Handle unaligned reads...
+        // A pixel the mask bit protects uses up its halfword all the same.
         uint16_t* pixel_ptr = &dst_row_ptr[(x + col++) % VRAM_WIDTH];
+        const uint16_t src_pixel = *(src_ptr++);
         if (((*pixel_ptr) & mask_and) == 0)
-          *pixel_ptr = *(src_ptr++) | mask_or;
+          *pixel_ptr = src_pixel | mask_or;
       }
     }
   }
@@ -791,75 +798,7 @@ void GPU_SW_Backend::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t
 void GPU_SW_Backend::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height,
                               GPUBackendCommandParameters params)
 {
-  // Break up oversized copies. This behavior has not been verified on console.
-  if ((src_x + width) > VRAM_WIDTH || (dst_x + width) > VRAM_WIDTH)
-  {
-    uint32_t remaining_rows = height;
-    uint32_t current_src_y = src_y;
-    uint32_t current_dst_y = dst_y;
-    while (remaining_rows > 0)
-    {
-      const uint32_t rows_to_copy =
-        std::min<uint32_t>(remaining_rows, std::min<uint32_t>(VRAM_HEIGHT - current_src_y, VRAM_HEIGHT - current_dst_y));
-
-      uint32_t remaining_columns = width;
-      uint32_t current_src_x = src_x;
-      uint32_t current_dst_x = dst_x;
-      while (remaining_columns > 0)
-      {
-        const uint32_t columns_to_copy =
-          std::min<uint32_t>(remaining_columns, std::min<uint32_t>(VRAM_WIDTH - current_src_x, VRAM_WIDTH - current_dst_x));
-        CopyVRAM(current_src_x, current_src_y, current_dst_x, current_dst_y, columns_to_copy, rows_to_copy, params);
-        current_src_x = (current_src_x + columns_to_copy) % VRAM_WIDTH;
-        current_dst_x = (current_dst_x + columns_to_copy) % VRAM_WIDTH;
-        remaining_columns -= columns_to_copy;
-      }
-
-      current_src_y = (current_src_y + rows_to_copy) % VRAM_HEIGHT;
-      current_dst_y = (current_dst_y + rows_to_copy) % VRAM_HEIGHT;
-      remaining_rows -= rows_to_copy;
-    }
-
-    return;
-  }
-
-  // This doesn't have a fast path, but do we really need one? It's not common.
-  const uint16_t mask_and = params.GetMaskAND();
-  const uint16_t mask_or = params.GetMaskOR();
-
-  // Copy in reverse when src_x < dst_x, this is verified on console.
-  if (src_x < dst_x || ((src_x + width - 1) % VRAM_WIDTH) < ((dst_x + width - 1) % VRAM_WIDTH))
-  {
-    for (uint32_t row = 0; row < height; row++)
-    {
-      const uint16_t* src_row_ptr = &m_vram_ptr[((src_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-      uint16_t* dst_row_ptr = &m_vram_ptr[((dst_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-
-      for (int32_t col = static_cast<int32_t>(width - 1); col >= 0; col--)
-      {
-        const uint16_t src_pixel = src_row_ptr[(src_x + static_cast<uint32_t>(col)) % VRAM_WIDTH];
-        uint16_t* dst_pixel_ptr = &dst_row_ptr[(dst_x + static_cast<uint32_t>(col)) % VRAM_WIDTH];
-        if ((*dst_pixel_ptr & mask_and) == 0)
-          *dst_pixel_ptr = src_pixel | mask_or;
-      }
-    }
-  }
-  else
-  {
-    for (uint32_t row = 0; row < height; row++)
-    {
-      const uint16_t* src_row_ptr = &m_vram_ptr[((src_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-      uint16_t* dst_row_ptr = &m_vram_ptr[((dst_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-
-      for (uint32_t col = 0; col < width; col++)
-      {
-        const uint16_t src_pixel = src_row_ptr[(src_x + col) % VRAM_WIDTH];
-        uint16_t* dst_pixel_ptr = &dst_row_ptr[(dst_x + col) % VRAM_WIDTH];
-        if ((*dst_pixel_ptr & mask_and) == 0)
-          *dst_pixel_ptr = src_pixel | mask_or;
-      }
-    }
-  }
+  GPU::CopyVRAMPixels(m_vram_ptr, src_x, src_y, dst_x, dst_y, width, height, params.GetMaskAND(), params.GetMaskOR());
 }
 
 void GPU_SW_Backend::FlushRender() {}

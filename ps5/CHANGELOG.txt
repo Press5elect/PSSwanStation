@@ -69,6 +69,20 @@ Build 32 (not yet released)
     its frames when still held: build 30 kept it from the game only from
     the interface's next frame, and the game's frame runs before it. Now
     from the moment the menu closes (issue 11).
+  - Copies within video memory onto themselves (Vulkan renderer): a copy
+    that moves down, or, wider than 128 pixels, to the right, reads what it
+    has already written, as on the console. Those that move down match a
+    console's video memory pixel for pixel (JaCzekanski's ps1-tests).
+  - The mask bit (pixels a game protects from being drawn over) with the
+    Vulkan renderer: plain copies did not carry it, copies that set or
+    check it tested against the wrong pixels, and a replaced upload left
+    the old one's. With the software renderer, an upload onto protected
+    pixels was shifted by each one it skipped.
+  - Sprites drawn flipped left to right or upside down by the graphics
+    chip's own setting were drawn unflipped, by every renderer. They match
+    a console's video memory pixel for pixel now.
+  - A fill over the edge of video memory was not seen by textures read from
+    its other side (Vulkan renderer).
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).

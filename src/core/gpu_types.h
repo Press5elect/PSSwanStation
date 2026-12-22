@@ -13,6 +13,9 @@ inline constexpr uint32_t VRAM_WIDTH = 1024, VRAM_HEIGHT = 512, VRAM_SIZE = VRAM
 
                      DITHER_MATRIX_SIZE = 4;
 
+// The pieces a copy within video memory reads and writes a row in (GPU::CopyVRAMPixels).
+inline constexpr uint32_t VRAM_COPY_PIECE_WIDTH = 128;
+
 inline constexpr int32_t MAX_PRIMITIVE_WIDTH = 1024, MAX_PRIMITIVE_HEIGHT = 512;
 
 enum class GPUPrimitive : uint8_t
@@ -144,7 +147,7 @@ static constexpr int32_t TruncateGPUVertexPosition(int32_t x)
 // bits in GP0(E1h) or texpage part of polygon
 union GPUDrawModeReg
 {
-  static constexpr uint16_t MASK = 0b1111111111111;
+  static constexpr uint16_t MASK = 0b11111111111111;
   static constexpr uint16_t TEXTURE_PAGE_MASK = UINT16_C(0b0000000000011111);
 
   // Polygon texpage commands only affect bits 0-8, 11

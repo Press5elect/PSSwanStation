@@ -244,22 +244,7 @@ void GPU_HW::TextureBlocksCopy(uint32_t src_x, uint32_t src_y, uint32_t dst_x, u
     return;
   TextureBlockState& s = *m_texture_blocks;
   const uint16_t mask_and = m_GPUSTAT.GetMaskAND();
-  const uint16_t mask_or = m_GPUSTAT.GetMaskOR();
-
-  // As GPU::CopyVRAM: right to left when the copy moves right.
-  const bool reverse = src_x < dst_x || ((src_x + width - 1) % VRAM_WIDTH) < ((dst_x + width - 1) % VRAM_WIDTH);
-  for (uint32_t row = 0; row < height; row++)
-  {
-    const uint16_t* src_row = &s.vram[((src_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-    uint16_t* dst_row = &s.vram[((dst_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-    for (uint32_t i = 0; i < width; i++)
-    {
-      const uint32_t col = reverse ? (width - 1 - i) : i;
-      uint16_t& dst = dst_row[(dst_x + col) % VRAM_WIDTH];
-      if ((dst & mask_and) == 0)
-        dst = src_row[(src_x + col) % VRAM_WIDTH] | mask_or;
-    }
-  }
+  CopyVRAMPixels(s.vram.data(), src_x, src_y, dst_x, dst_y, width, height, mask_and, m_GPUSTAT.GetMaskOR());
 
   // The copy is known where its source was.
   uint64_t touched;

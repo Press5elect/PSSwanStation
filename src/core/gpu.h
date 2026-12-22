@@ -263,6 +263,13 @@ protected:
   virtual void FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color);
   virtual void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask);
   virtual void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height);
+
+public:
+  /// A copy within video memory (1024x512 pixels at vram), in the console's own order.
+  static void CopyVRAMPixels(uint16_t* vram, uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y,
+                             uint32_t width, uint32_t height, uint16_t mask_and, uint16_t mask_or);
+
+protected:
   virtual void DispatchRenderCommand();
   virtual void FlushRender();
   virtual void ClearDisplay();

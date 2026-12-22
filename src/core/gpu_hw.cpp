@@ -1132,31 +1132,57 @@ void GPU_HW::LoadVertices()
       if (m_batch.use_depth_buffer)
         SetBatchDepthBuffer(false);
 
+      // Flipped (GP0(E1h) bits 12 and 13, rectangles only), the texels count down; across, from an odd one.
+      const bool flip_x = rc.texture_enable && m_draw_mode.mode_reg.texture_x_flip;
+      const bool flip_y = rc.texture_enable && m_draw_mode.mode_reg.texture_y_flip;
+      if (flip_x)
+        orig_tex_left |= 1u;
+
+      // The coordinates, in sixteenths of a texel (AddPolygonTriangle), at the two edges of a run of count texels
+      // that starts at texel first. Counting down, a run starts at the far edge of its first texel. Not at 1x,
+      // where the vertices lie on the pixels' centres (batch.vert.glsl) and the nearest texel is taken: the
+      // last edge would be below 0. There the flipped quad is moved back onto the pixels' edges, and its
+      // coordinates run from half a texel less; a run that ends with texel 0 stops at 0, which keeps each
+      // pixel within half a texel of its own.
+      const bool native = (m_resolution_scale == 1);
+      const auto edges = [native](uint32_t first, int32_t count, bool flip) {
+        const int32_t start = static_cast<int32_t>(first) << 4, length = count << 4;
+        if (!flip)
+          return std::pair(static_cast<uint16_t>(start), static_cast<uint16_t>(start + length));
+        if (!native)
+          return std::pair(static_cast<uint16_t>(start + 16), static_cast<uint16_t>(start + 16 - length));
+        if (start + 16 == length)
+          return std::pair(static_cast<uint16_t>(start), static_cast<uint16_t>(0));
+        return std::pair(static_cast<uint16_t>(start + 8), static_cast<uint16_t>(start + 8 - length));
+      };
+      const float shift_x = (native && flip_x) ? 0.5f : 0.0f, shift_y = (native && flip_y) ? 0.5f : 0.0f;
+
       // Split the rectangle into multiple quads if it's greater than 256x256, as the texture page should repeat.
       uint16_t tex_top = orig_tex_top;
       for (int32_t y_offset = 0; y_offset < rectangle_height;)
       {
-        const int32_t quad_height = std::min<int32_t>(rectangle_height - y_offset, TEXTURE_PAGE_WIDTH - tex_top);
-        const float quad_start_y = static_cast<float>(pos_y + y_offset);
+        const int32_t quad_height = std::min<int32_t>(
+          rectangle_height - y_offset, flip_y ? (tex_top + 1) : (TEXTURE_PAGE_HEIGHT - tex_top));
+        const float quad_start_y = static_cast<float>(pos_y + y_offset) - shift_y;
         const float quad_end_y = quad_start_y + static_cast<float>(quad_height);
-        const uint16_t tex_bottom = tex_top + static_cast<uint16_t>(quad_height);
+        const uint32_t min_v = flip_y ? (tex_top + 1u - quad_height) : tex_top;
+        const uint32_t max_v = min_v + quad_height - 1u;
+        const auto [t16, b16] = edges(tex_top, quad_height, flip_y);
 
         uint16_t tex_left = orig_tex_left;
         for (int32_t x_offset = 0; x_offset < rectangle_width;)
         {
-          const int32_t quad_width = std::min<int32_t>(rectangle_width - x_offset, TEXTURE_PAGE_HEIGHT - tex_left);
-          const float quad_start_x = static_cast<float>(pos_x + x_offset);
+          const int32_t quad_width = std::min<int32_t>(
+            rectangle_width - x_offset, flip_x ? (tex_left + 1) : (TEXTURE_PAGE_WIDTH - tex_left));
+          const float quad_start_x = static_cast<float>(pos_x + x_offset) - shift_x;
           const float quad_end_x = quad_start_x + static_cast<float>(quad_width);
-          const uint16_t tex_right = tex_left + static_cast<uint16_t>(quad_width);
-          const uint32_t uv_limits = BatchVertex::PackUVLimits(tex_left, tex_right - 1, tex_top, tex_bottom - 1);
-
-          // Texture coordinates go to the batch in sixteenths of a texel (AddPolygonTriangle).
-          const uint16_t l16 = static_cast<uint16_t>(tex_left << 4), r16 = static_cast<uint16_t>(tex_right << 4);
-          const uint16_t t16 = static_cast<uint16_t>(tex_top << 4), b16 = static_cast<uint16_t>(tex_bottom << 4);
+          const uint32_t min_u = flip_x ? (tex_left + 1u - quad_width) : tex_left;
+          const uint32_t max_u = min_u + quad_width - 1u;
+          const uint32_t uv_limits = BatchVertex::PackUVLimits(min_u, max_u, min_v, max_v);
+          const auto [l16, r16] = edges(tex_left, quad_width, flip_x);
           uint32_t replacement = 0, replacement_slots = 0;
           if (m_texture_blocks_active && rc.texture_enable)
-            LookupTextureBlocks(tex_left, tex_right - 1, tex_top, tex_bottom - 1, false, &replacement,
-                                &replacement_slots);
+            LookupTextureBlocks(min_u, max_u, min_v, max_v, false, &replacement, &replacement_slots);
           AddNewVertex(quad_start_x, quad_start_y, depth, 1.0f, color, texpage, l16, t16, uv_limits);
           AddNewVertex(quad_end_x, quad_start_y, depth, 1.0f, color, texpage, r16, t16, uv_limits);
           AddNewVertex(quad_start_x, quad_end_y, depth, 1.0f, color, texpage, l16, b16, uv_limits);
@@ -1174,11 +1200,11 @@ void GPU_HW::LoadVertices()
           }
 
           x_offset += quad_width;
-          tex_left = 0;
+          tex_left = flip_x ? (TEXTURE_PAGE_WIDTH - 1) : 0;
         }
 
         y_offset += quad_height;
-        tex_top = 0;
+        tex_top = flip_y ? (TEXTURE_PAGE_HEIGHT - 1) : 0;
       }
 
       const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(pos_x, m_drawing_area.left, m_drawing_area.right));
@@ -1600,8 +1626,8 @@ void GPU_HW::CopySoftwareRendererVRAM(uint32_t src_x, uint32_t src_y, uint32_t d
 
 void GPU_HW::FillVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, uint32_t color)
 {
-  IncludeVRAMDirtyRectangle(
-    Common::Rectangle<uint32_t>::FromExtents(x, y, width, height).Clamped(0, 0, VRAM_WIDTH, VRAM_HEIGHT));
+  // A fill over the edge goes on at the other side: that part is drawn to as well.
+  IncludeVRAMDirtyRectangle(GetVRAMTransferBounds(x, y, width, height));
 }
 
 void GPU_HW::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask)
@@ -1611,8 +1637,15 @@ void GPU_HW::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
   if (check_mask)
   {
     // set new vertex counter since we want this to take into consideration previous masked pixels
-    m_current_depth++;
+    AdvanceMaskDepth();
   }
+}
+
+void GPU_HW::AdvanceMaskDepth()
+{
+  if (m_current_depth >= MAX_BATCH_VERTEX_COUNTER_IDS)
+    ResetBatchVertexDepth();
+  m_current_depth++;
 }
 
 void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)

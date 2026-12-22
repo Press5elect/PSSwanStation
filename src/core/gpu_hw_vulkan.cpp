@@ -2856,8 +2856,8 @@ VkPipeline GPU_HW_Vulkan::GetVRAMCopyPipeline(uint8_t depth_test)
   gpbuilder.SetVertexShader(vs);
   gpbuilder.SetFragmentShader(fs, fs_spec.GetInfo());
   gpbuilder.SetMultisamples(m_multisamples, false);
-  gpbuilder.SetDepthState((depth_test != 0), true,
-                          (depth_test != 0) ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_ALWAYS);
+  // The test stays on without the mask test: Vulkan writes no depth, the mask bits' copy, with it off.
+  gpbuilder.SetDepthState(true, true, (depth_test != 0) ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_ALWAYS);
 
   slot = gpbuilder.Create(device, pipeline_cache, false);
   vkDestroyShaderModule(device, fs, nullptr);
@@ -3337,6 +3337,11 @@ void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
     return;
   }
 
+  if (m_batch.check_mask_before_draw && !m_pgxp_depth_buffer && m_depth_needs_update)
+  {
+    SyncDepthFromMaskIfNeeded();
+    cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
+  }
   BeginVRAMRenderPass();
 
   // Fetch the batch PSO via the lazy helper. Behaviour matches the
@@ -3621,11 +3626,40 @@ void GPU_HW_Vulkan::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 
 void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)
 {
-  VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
   if (IsUsingSoftwareRendererForReadbacks())
     CopySoftwareRendererVRAM(src_x, src_y, dst_x, dst_y, width, height);
   TextureBlocksCopy(src_x, src_y, dst_x, dst_y, width, height);
 
+  // The GPU's copies all read before they write; the console's reads what it has written where it copies onto
+  // itself (GPU::CopyVRAMPixels). So such a copy is made in parts that do not: moving down, in strips as high
+  // as it moves; moving right within its rows, in the console's own pieces.
+  const uint32_t right = (dst_x - src_x) % VRAM_WIDTH;
+  const uint32_t down = (dst_y - src_y) % VRAM_HEIGHT;
+  uint32_t part_width = width, part_height = height;
+  if (down == 0)
+  {
+    if (right != 0 && right < width)
+      part_width = std::min(width, VRAM_COPY_PIECE_WIDTH);
+  }
+  else if (down < height && (right < width || (VRAM_WIDTH - right) < width))
+  {
+    part_height = down;
+  }
+
+  for (uint32_t y = 0; y < height; y += part_height)
+  {
+    for (uint32_t x = 0; x < width; x += part_width)
+    {
+      CopyVRAMPart((src_x + x) % VRAM_WIDTH, (src_y + y) % VRAM_HEIGHT, (dst_x + x) % VRAM_WIDTH,
+                   (dst_y + y) % VRAM_HEIGHT, std::min(width - x, part_width), std::min(height - y, part_height));
+    }
+  }
+}
+
+void GPU_HW_Vulkan::CopyVRAMPart(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width,
+                                 uint32_t height)
+{
+  VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
   if (UseVRAMCopyShader(src_x, src_y, dst_x, dst_y, width, height) || IsUsingMultisampling())
   {
     const Common::Rectangle<uint32_t> src_bounds = GetVRAMTransferBounds(src_x, src_y, width, height);
@@ -3634,11 +3668,16 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
       UpdateVRAMReadTexture();
     IncludeVRAMDirtyRectangle(dst_bounds);
 
+    // Before the uniforms: the test is against pixels masked before this copy, at a depth of its own.
+    if (m_GPUSTAT.check_mask_before_draw)
+    {
+      SyncDepthFromMaskIfNeeded();
+      AdvanceMaskDepth();
+    }
+
     const VRAMCopyUBOData uniforms(GetVRAMCopyUBOData(src_x, src_y, dst_x, dst_y, width, height));
     const Common::Rectangle<uint32_t> dst_bounds_scaled(dst_bounds * m_resolution_scale);
 
-    if (m_GPUSTAT.check_mask_before_draw)
-      SyncDepthFromMaskIfNeeded();
     BeginVRAMRenderPass();
 
     vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS,
@@ -3651,10 +3690,6 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
                                         dst_bounds_scaled.GetWidth(), dst_bounds_scaled.GetHeight());
     vkCmdDraw(cmdbuf, 3, 1, 0, 0);
     RestoreGraphicsAPIState();
-
-    if (m_GPUSTAT.check_mask_before_draw)
-      m_current_depth++;
-
     return;
   }
 
@@ -3668,6 +3703,9 @@ void GPU_HW_Vulkan::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uin
   height *= m_resolution_scale;
 
   EndRenderPass();
+
+  // The mask bits are copied with the colours, but not their copy in the depth buffer.
+  m_depth_needs_update = !m_pgxp_depth_buffer;
 
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_GENERAL);
 
@@ -3774,7 +3812,6 @@ bool GPU_HW_Vulkan::CreateTextureReplacementStreamBuffer()
 bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* tex, uint32_t dst_x, uint32_t dst_y, uint32_t width,
                                                uint32_t height)
 {
-  VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
   if (!CreateTextureReplacementStreamBuffer())
     return false;
 
@@ -3801,6 +3838,10 @@ bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
   std::memcpy(m_texture_replacment_stream_buffer.GetCurrentHostPointer(), tex->GetPixels(), required_size);
   m_texture_replacment_stream_buffer.CommitMemory(required_size);
 
+  // Not before: a full stream buffer submits the command buffer above.
+  EndRenderPass();
+  VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
+
   // buffer -> texture
   m_vram_write_replacement_texture.UpdateFromBuffer(cmdbuf, 0, 0, 0, 0, tex->GetWidth(), tex->GetHeight(),
                                                     m_texture_replacment_stream_buffer.GetBuffer(), buffer_offset,
@@ -3822,6 +3863,9 @@ bool GPU_HW_Vulkan::BlitVRAMReplacementTexture(const TextureReplacementTexture* 
   vkCmdBlitImage(cmdbuf, m_vram_write_replacement_texture.GetImage(), m_vram_write_replacement_texture.GetLayout(),
                  m_vram_texture.GetImage(), m_vram_texture.GetLayout(), 1, &blit, VK_FILTER_LINEAR);
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+
+  // The colours alone, not the mask bits' copy in the depth buffer.
+  m_depth_needs_update = !m_pgxp_depth_buffer;
   return true;
 }
 

@@ -1360,9 +1360,11 @@ void GPU::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, co
       for (uint32_t col = 0; col < width;)
       {
         // TODO: Handle unaligned reads...
+        // A pixel the mask bit protects uses up its halfword all the same.
         uint16_t* pixel_ptr = &dst_row_ptr[(x + col++) % VRAM_WIDTH];
+        const uint16_t src_pixel = *(src_ptr++);
         if (((*pixel_ptr) & mask_and) == 0)
-          *pixel_ptr = *(src_ptr++) | mask_or;
+          *pixel_ptr = src_pixel | mask_or;
       }
     }
   }
@@ -1370,72 +1372,31 @@ void GPU::UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, co
 
 void GPU::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height)
 {
-  // Break up oversized copies. This behavior has not been verified on console.
-  if ((src_x + width) > VRAM_WIDTH || (dst_x + width) > VRAM_WIDTH)
+  CopyVRAMPixels(m_vram_ptr, src_x, src_y, dst_x, dst_y, width, height, m_GPUSTAT.GetMaskAND(), m_GPUSTAT.GetMaskOR());
+}
+
+// The console copies row by row from the top, and a row in pieces of 128 pixels from the left, each read whole
+// before it is written. So a copy onto itself reads what it has already written in two cases: moving down (a row
+// written earlier), and, wider than a piece, moving right (the end of the piece before). ps1-tests'
+// vram-to-vram-overlap has the first from a console (ps5/tests/gpu/console.sh); the pieces are as in Mednafen.
+void GPU::CopyVRAMPixels(uint16_t* vram, uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y,
+                         uint32_t width, uint32_t height, uint16_t mask_and, uint16_t mask_or)
+{
+  std::array<uint16_t, VRAM_COPY_PIECE_WIDTH> piece;
+  for (uint32_t row = 0; row < height; row++)
   {
-    uint32_t remaining_rows = height;
-    uint32_t current_src_y = src_y;
-    uint32_t current_dst_y = dst_y;
-    while (remaining_rows > 0)
+    const uint16_t* src_row = &vram[((src_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
+    uint16_t* dst_row = &vram[((dst_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
+    for (uint32_t start = 0; start < width; start += VRAM_COPY_PIECE_WIDTH)
     {
-      const uint32_t rows_to_copy =
-        std::min<uint32_t>(remaining_rows, std::min<uint32_t>(VRAM_HEIGHT - current_src_y, VRAM_HEIGHT - current_dst_y));
-
-      uint32_t remaining_columns = width;
-      uint32_t current_src_x = src_x;
-      uint32_t current_dst_x = dst_x;
-      while (remaining_columns > 0)
+      const uint32_t count = std::min<uint32_t>(width - start, VRAM_COPY_PIECE_WIDTH);
+      for (uint32_t i = 0; i < count; i++)
+        piece[i] = src_row[(src_x + start + i) % VRAM_WIDTH];
+      for (uint32_t i = 0; i < count; i++)
       {
-        const uint32_t columns_to_copy =
-          std::min<uint32_t>(remaining_columns, std::min<uint32_t>(VRAM_WIDTH - current_src_x, VRAM_WIDTH - current_dst_x));
-        CopyVRAM(current_src_x, current_src_y, current_dst_x, current_dst_y, columns_to_copy, rows_to_copy);
-        current_src_x = (current_src_x + columns_to_copy) % VRAM_WIDTH;
-        current_dst_x = (current_dst_x + columns_to_copy) % VRAM_WIDTH;
-        remaining_columns -= columns_to_copy;
-      }
-
-      current_src_y = (current_src_y + rows_to_copy) % VRAM_HEIGHT;
-      current_dst_y = (current_dst_y + rows_to_copy) % VRAM_HEIGHT;
-      remaining_rows -= rows_to_copy;
-    }
-
-    return;
-  }
-
-  // This doesn't have a fast path, but do we really need one? It's not common.
-  const uint16_t mask_and = m_GPUSTAT.GetMaskAND();
-  const uint16_t mask_or = m_GPUSTAT.GetMaskOR();
-
-  // Copy in reverse when src_x < dst_x, this is verified on console.
-  if (src_x < dst_x || ((src_x + width - 1) % VRAM_WIDTH) < ((dst_x + width - 1) % VRAM_WIDTH))
-  {
-    for (uint32_t row = 0; row < height; row++)
-    {
-      const uint16_t* src_row_ptr = &m_vram_ptr[((src_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-      uint16_t* dst_row_ptr = &m_vram_ptr[((dst_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-
-      for (int32_t col = static_cast<int32_t>(width - 1); col >= 0; col--)
-      {
-        const uint16_t src_pixel = src_row_ptr[(src_x + static_cast<uint32_t>(col)) % VRAM_WIDTH];
-        uint16_t* dst_pixel_ptr = &dst_row_ptr[(dst_x + static_cast<uint32_t>(col)) % VRAM_WIDTH];
-        if ((*dst_pixel_ptr & mask_and) == 0)
-          *dst_pixel_ptr = src_pixel | mask_or;
-      }
-    }
-  }
-  else
-  {
-    for (uint32_t row = 0; row < height; row++)
-    {
-      const uint16_t* src_row_ptr = &m_vram_ptr[((src_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-      uint16_t* dst_row_ptr = &m_vram_ptr[((dst_y + row) % VRAM_HEIGHT) * VRAM_WIDTH];
-
-      for (uint32_t col = 0; col < width; col++)
-      {
-        const uint16_t src_pixel = src_row_ptr[(src_x + col) % VRAM_WIDTH];
-        uint16_t* dst_pixel_ptr = &dst_row_ptr[(dst_x + col) % VRAM_WIDTH];
-        if ((*dst_pixel_ptr & mask_and) == 0)
-          *dst_pixel_ptr = src_pixel | mask_or;
+        uint16_t& dst = dst_row[(dst_x + start + i) % VRAM_WIDTH];
+        if ((dst & mask_and) == 0)
+          dst = piece[i] | mask_or;
       }
     }
   }

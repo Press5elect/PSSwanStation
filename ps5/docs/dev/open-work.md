@@ -7,6 +7,21 @@ change; when a test build confirms something, move it from the first list to the
 
 From build 32 (not yet in a test build), checked on the PC only:
 
+- Copies onto themselves, the mask bit in copies and uploads, flipped sprites, fills over the edge
+  (CHANGELOG): `ps5/tests/gpu/console.sh`, against the console's video memory published with
+  JaCzekanski's ps1-tests (MIT, a checkout of it is needed) and, on random runs, the Vulkan
+  renderer against the software one: no pixel differs at 1x and 4x, with accurate blending, xBR
+  (4x) and software readbacks too. Behaviour learned from a hardware renderer source the owner
+  gave; the code is our own. Known: the 128-pixel pieces of a copy to the right are Mednafen's
+  behaviour, no console picture of one wider than 16 pixels was at hand. Rectangles textured from
+  where they draw are left out (the console's texture cache is not emulated). With MSAA colours
+  still drift by a step at each copy (as before), with the PGXP depth buffer the mask test is not
+  made (as before), and a polygon's texture and colour steps differ from the console's
+  (uv-interpolation: 283 and 3927 pixels at 1x; the software renderer has none). The OpenGL and
+  Direct3D renderers, not in the title, still copy overlapping rectangles in one go.
+- `ps5/tests/gpu/blocks.sh` fails, as before these changes: textured cells hang over into the
+  "lines" cell by a few rows of the picture. The test's cells need moving, not the renderer.
+
 - The button that closes the menu kept from the game from that moment (issue 11):
   `ps5/tests/menu-release` now looks at every frame; build 31 gave the game Circle or Cross for
   the one frame after the menu closed. The report also names a save state loaded; that closes the
