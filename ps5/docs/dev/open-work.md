@@ -178,6 +178,11 @@ From build 32, checked on the PC only but for what is said above:
   `/mnt/ext0` and `/mnt/ext1` (the factory-reset survival the issue asks about is the console's).
   Known: going back to build 31, choosing the title's folder there, then forward again uses the
   folder again (`files-folder.txt` is still there, `files_at = 0` cannot tell the two apart).
+  A user confirmed on 2026-12-22 (issue 10) that build 32 copies the files to an external storage and
+  uses them there. The same report: games twice and the BIOS files in the library, and Data Folders in
+  Library, Sources could not be opened. Both changed in build 33: `ps5/tests/data-location`, part 6
+  (fails with build 32's scan), and the row opened, a folder chosen and used at the next start on the PC
+  by hand. Not checked on the console.
 
 Build 31's test builds were confirmed on the console by the owner on 2026-12-15: test 2 ("cheats
 are working": GameHacking.org's cheats download and work), then the test build of the bug hunt's

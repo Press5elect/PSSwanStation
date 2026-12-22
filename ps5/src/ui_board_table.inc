@@ -258,11 +258,11 @@
 	"the DualSense.", 0 },
 
 // ------------------------------------------------------------------ Library
-{ "Folders", Library, "Sources", "Data Folders",
-	"Games go in {root}games, BIOS files in bios, covers in covers, cheats in cheats, texture packs in "
-	"textures/<serial>. Memory cards, save states and settings are kept in data. To keep all of them elsewhere "
-	"(/data/psswanstation, a USB drive, a network share, or a folder of your choice, also on /mnt/ext0 or the M.2 "
-	"storage): Settings, Saving, Storage, Data Location.", -2 },
+{ "Folders", Library, "Sources", "Data Folder (Restart)",
+	"Selects the folder for all of your files: games in games, BIOS files in bios, covers in covers, cheats in cheats, "
+	"texture packs in textures/<serial>, and memory cards, save states and settings in data. What is kept now is "
+	"copied there, except games. The same as \"A folder of my choice\" in Settings, Saving, Storage, Data Location, "
+	"which has the other places too. Now: {root}.", -2 },
 { "USB drives", Library, "Sources", "Scan USB Drives (Restart)",
 	"Scans USB drives, the M.2 storage (/mnt/ext1) and /mnt/ext0 for games in a psx, ps1 or playstation folder. "
 	"Requires PSSwanStation to leave its sandbox at startup (the ELF loader on port 9021).", 0 },

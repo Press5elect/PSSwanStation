@@ -458,7 +458,7 @@ Every setting, by area and section:
 |  | Hotkeys | Hotkeys, Hotkey List, Fast Forward Speed |
 |  | Lightgun | Sinden Lightgun (Restart), Sinden Border Size, Sinden Lightgun Status |
 |  | USB | USB Controllers (Restart), USB Controller Assignment |
-| Library | Sources | Data Folders, Scan USB Drives (Restart), Network Shares, Wake-on-LAN, Mods |
+| Library | Sources | Data Folder (Restart), Scan USB Drives (Restart), Network Shares, Wake-on-LAN, Mods |
 |  | Folders | Game Folders, BIOS Folder (Restart), Memory Cards Folder (Restart), Save States Folder, Cheats Folder, Covers Folder, Texture Packs Folder (Restart) |
 |  | View | Library View, ES-DE Themes, Group Multi-Disc Games |
 |  | Media | Download Covers, Video Previews, Video Preview Delay |

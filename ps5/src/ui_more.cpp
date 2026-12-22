@@ -3663,6 +3663,24 @@ void pictureItems(bool forGame, std::vector<Item>& items)
 	}
 }
 
+// "A folder of my choice" (Data Location), also from Library's Data Folder:
+// the folder first; Circle in the browser leaves the setting as it was.
+static void chooseFilesFolder()
+{
+	browseFolder("A Folder of My Choice", [](const std::string& folder) {
+		std::string why;
+		if (!storage::setChosenFolder(appDir, folder, why))
+		{
+			message("A Folder of My Choice", folder + " cannot be used: " + why + ".");
+			return;
+		}
+		options::frontend().filesAt = 4;
+		options::saveFrontend();
+		inform("A Folder of My Choice", "From the next start your files are kept in " + folder
+				+ ". What is kept now is copied there once, except games (and left where it was).");
+	}, storage::UsbFolder);
+}
+
 void moreSettings(int kind, std::vector<Item>& items)
 {
 	options::Frontend& f = options::frontend();
@@ -3935,12 +3953,17 @@ void moreSettings(int kind, std::vector<Item>& items)
 			std::string folders;
 			for (const std::string& folder : smb::gameFolders())
 				folders += (folders.empty() ? "" : ", ") + folder;
-			items.push_back(fact("Folders", shownRoot(),
+			// Opens the same browser as Data Location's "A folder of my choice".
+			Item where = action(icon::Folder, "Folders",
 					"Games go in " + shownRoot() + "games, BIOS files in bios, covers in covers, your own cheat "
 					"files in cheats, replacement pictures (texture packs) in textures/<serial>/. Memory cards, states "
-					"and settings are kept in data. To keep all of them elsewhere (" + std::string(storage::OutsideDir)
-					+ ", a USB drive, a network share, or a folder of your choice, also on /mnt/ext0 or the M.2 "
-					"storage): Settings, Saving, Storage, Data Location."));
+					"and settings are kept in data. Choose another folder here for all of them, on the console's storage, "
+					"a USB drive, /mnt/ext0 or the M.2 storage. The other places (" + std::string(storage::OutsideDir)
+					+ ", a network share) are in Settings, Saving, Storage, Data Location.", chooseFilesFolder);
+			// The folder chosen, which may be used only from the next start.
+			const std::string chosen = f.filesAt == 4 ? storage::chosenFolder(appDir) : "";
+			where.value = chosen.empty() ? shownRoot() : chosen;
+			items.push_back(std::move(where));
 			items.push_back(toggle("USB drives", &f.usb,
 					"Lets PSSwanStation read games from USB drives (a folder named psx, ps1 or playstation at the top "
 					"of the drive). For that PSSwanStation has to leave its sandbox when it starts, which needs the "
@@ -4064,19 +4087,7 @@ void moreSettings(int kind, std::vector<Item>& items)
 							options::frontend().filesAt = i;
 							return;
 						}
-						// The folder first; Circle in the browser leaves the setting as it was.
-						browseFolder("A Folder of My Choice", [](const std::string& folder) {
-							std::string why;
-							if (!storage::setChosenFolder(appDir, folder, why))
-							{
-								message("A Folder of My Choice", folder + " cannot be used: " + why + ".");
-								return;
-							}
-							options::frontend().filesAt = 4;
-							options::saveFrontend();
-							inform("A Folder of My Choice", "From the next start your files are kept in " + folder
-									+ ". What is kept now is copied there once (and left where it was).");
-						}, storage::UsbFolder);
+						chooseFilesFolder();
 					});
 			if (f.filesAt == 4)
 			{

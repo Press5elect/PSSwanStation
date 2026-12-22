@@ -82,11 +82,81 @@ bool isGameExtension(const std::string& ext)
 	return false;
 }
 
-void walkLocal(const std::string& dir, int depth, std::vector<Found>& out)
+// The folders a scan has been in, so that none is searched twice: the data
+// folder's games/ is also in that folder, which is looked in for its name when
+// it is at the top of a drive, or because it was added to Game Folders.
+struct Walked
+{
+	struct Folder
+	{
+		std::string path;	// without a '/' at its end
+		dev_t device;
+		ino_t file;
+	};
+	std::vector<Folder> folders;
+
+	static Folder of(std::string path)
+	{
+		while (path.size() > 1 && path.back() == '/')
+			path.pop_back();
+		struct stat st = {};
+		if (stat(path.c_str(), &st) != 0)
+			return { path, 0, 0 };
+		return { path, st.st_dev, st.st_ino };
+	}
+	// A drive's file system may know one folder by "PSSwanStation" and
+	// "psswanstation". Told by the name and the file number together: a
+	// number alone is not relied on.
+	static bool same(const Folder& a, const Folder& b)
+	{
+		return a.path == b.path || (a.file != 0 && a.file == b.file && a.device == b.device
+				&& lowercase(a.path) == lowercase(b.path));
+	}
+	// False when it was there before.
+	bool add(const std::string& path)
+	{
+		Folder folder = of(path);
+		for (const Folder& other : folders)
+			if (same(folder, other))
+				return false;
+		folders.push_back(std::move(folder));
+		return true;
+	}
+};
+
+// A folder the user's files are, or were, kept in (Data Location): its games
+// are in games/, and what is in bios/ and the others is no game, though a BIOS
+// is a .bin as a disc is.
+bool isDataFolder(const std::string& dir)
+{
+	const Walked::Folder folder = Walked::of(dir);
+	if (Walked::same(folder, Walked::of(rootDir)) || Walked::same(folder, Walked::of(appDir)))
+		return true;
+	const std::string name = lowercase(baseName(folder.path));
+	return name == "psswanstation" || name == "swanstation" || fileExists(folder.path + "/.migrated");
+}
+
+bool isDataFoldersOwn(const std::string& name)
+{
+	static const char *const own[] = { "bios", "covers", "cheats", "data", "logs", "textures", "music", "borders",
+			"layouts", "memcards", "mods", "themes", "media" };
+	const std::string lower = lowercase(name);
+	for (const char *folder : own)
+		if (lower == folder)
+			return true;
+	return false;
+}
+
+void walkLocal(const std::string& dir, int depth, std::vector<Found>& out, Walked& walked)
 {
 	DIR *list = opendir(dir.c_str());
 	if (list == nullptr)
 		return;
+	if (!walked.add(dir))
+	{
+		closedir(list);
+		return;
+	}
 	std::vector<std::string> names;
 	while (const dirent *entry = readdir(list))
 	{
@@ -95,9 +165,11 @@ void walkLocal(const std::string& dir, int depth, std::vector<Found>& out)
 			names.push_back(name);
 	}
 	closedir(list);
+	const bool dataFolder = isDataFolder(dir);
+	const std::string base = dir.back() == '/' ? dir : dir + "/";
 	for (const std::string& name : names)
 	{
-		const std::string path = dir + "/" + name;
+		const std::string path = base + name;
 		struct stat st;
 		if (stat(path.c_str(), &st) != 0)
 			continue;
@@ -105,8 +177,9 @@ void walkLocal(const std::string& dir, int depth, std::vector<Found>& out)
 		{
 			// A games folder's "textures" holds texture packs, thousands of
 			// pictures and no game.
-			if (depth < 4 && !(depth == 0 && lowercase(name) == "textures"))
-				walkLocal(path, depth + 1, out);
+			if (depth < 4 && !(depth == 0 && lowercase(name) == "textures")
+					&& !(dataFolder && isDataFoldersOwn(name)))
+				walkLocal(path, depth + 1, out, walked);
 		}
 		else if (isGameExtension(extension(name)))
 			out.push_back({ path, (uint64_t)st.st_size });
@@ -369,31 +442,35 @@ void run(int source, bool force)
 		if (!state.again.exchange(false) || state.busy.exchange(true))
 			return;
 	}
+	Walked walked;
 	if (source == Internal)
 	{
-		walkLocal(rootDir + "games", 0, found);
+		walkLocal(rootDir + "games", 0, found, walked);
 		// With the user's files outside the title's folder, games may be in either.
 		if (appDir != rootDir)
-			walkLocal(appDir + "games", 0, found);
+			walkLocal(appDir + "games", 0, found, walked);
 		// The game folders added on the console (Settings, Library, Folders);
 		// those on a USB drive are the USB tab's.
 		for (const std::string& folder : folders::gameFolders())
 			if (!platform::onUsbDrive(folder))
-				walkLocal(folder, 0, found);
+				walkLocal(folder, 0, found, walked);
 		// A psx (ps1, playstation...) folder at the top of the M.2 storage or
 		// /mnt/ext0: the console's own storage, so listed here.
 		for (const std::string& dir : platform::usbGameDirs())
 			if (platform::onConsoleDrive(dir))
-				walkLocal(dir, 0, found);
+				walkLocal(dir, 0, found, walked);
 	}
 	else if (source == Usb)
 	{
+		// With the user's files on the drive, their games folder is Internal's.
+		walked.add(rootDir + "games");
+		walked.add(appDir + "games");
 		for (const std::string& dir : platform::usbGameDirs())
 			if (!platform::onConsoleDrive(dir))
-				walkLocal(dir, 0, found);
+				walkLocal(dir, 0, found, walked);
 		for (const std::string& folder : folders::gameFolders())
 			if (platform::onUsbDrive(folder) && platform::usbAvailable())
-				walkLocal(folder, 0, found);
+				walkLocal(folder, 0, found, walked);
 	}
 	else
 	{

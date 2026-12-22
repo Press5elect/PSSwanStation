@@ -25,6 +25,14 @@ Build 33
   - The processor waits for the result of a multiplication or division as
     long as the console's does. It never waited before.
   - A memory card says so when a game sends it a wrong checksum.
+  - With the data folder at the top of a drive (/mnt/ext0/psswanstation, for
+    example), the library listed every game twice and the BIOS files as
+    games. Each game is listed once, and what is in the data folder's bios
+    and other folders is no longer taken for a game (issue 10).
+  Changed
+  - Settings, Library, Sources, Data Folder opens the folder browser. It was
+    only text before; it chooses the same folder as Data Location's "A
+    folder of my choice" (issue 10). Both now say that games are not copied.
   Note
   - Save states of earlier builds load. Those made with this build do not
     load in earlier ones.

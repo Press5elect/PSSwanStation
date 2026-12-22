@@ -14,7 +14,9 @@
 #   3 another place chosen: files-folder.txt removed;
 #   4 the folders refused as the menu refuses them: in the title's folder, one
 #     that cannot be written to, and one that is not a whole path;
-#   5 an old frontend.cfg without files-folder.txt: as it was.
+#   5 an old frontend.cfg without files-folder.txt: as it was;
+#   6 the library with the data folder also looked in as a drive's folder, or
+#     as one of Game Folders: each game once, and no BIOS file as a game.
 # Needs the PC build (build-host) and python3.
 #
 # SPDX-FileCopyrightText: 2026 Press5elect
@@ -110,6 +112,50 @@ run
 check "the title's folder is used" "$(has "$work/app/psswanstation-boot.log" "files: $work/app/\$")"
 check "no files-folder.txt is made" "$( [[ ! -e $work/app/files-folder.txt ]] && echo 1 || echo 0)"
 check "frontend.cfg says files_at = 0" "$(has "$work/app/frontend.cfg" "^files_at = 0$")"
+
+echo "6 the library, with the data folder on a drive"
+library() { grep -o "library: $1: [0-9]* game" "$2" | tail -n 1 | grep -o '[0-9]*' || echo none; }
+counts() { # what, log, internal, usb
+    local i u
+    i=$(library Internal "$2") u=$(library USB "$2")
+    check "$1: Internal $i, USB $u (to be $3, $4)" "$( [[ $i == "$3" && $u == "$4" ]] && echo 1 || echo 0)"
+}
+files="$work/ext1/PSSwanStation"
+drive() { # a data folder on the drive: two games in games/ (one of two discs), one beside it, BIOS files
+    fresh
+    mkdir -p "$files/games/Two Discs" "$files/bios" "$files/data/cache"
+    echo a > "$files/games/One.chd"
+    echo b > "$files/games/Two Discs/Two (Disc 1).chd"
+    echo c > "$files/games/Two Discs/Two (Disc 2).chd"
+    echo d > "$files/Beside.chd"
+    echo e > "$files/bios/scph1001.bin"
+    echo f > "$files/bios/scph5502.bin"
+}
+: > "$work/script.txt"
+drive
+echo "$files" > "$work/app/files-folder.txt"
+printf 'game_folder = %s\n' "$files" > "$work/app/folders.cfg"
+run
+counts "looked in as the console's own storage" "$files/psswanstation-boot.log" 3 none
+check "a game's discs are listed once" "$( [[ $(wc -l < "$files/data/cache/playlists/Two.m3u") == 2 ]] && echo 1 || echo 0)"
+drive
+echo "$files" > "$work/app/files-folder.txt"
+SWANSTATION_USB="$files" run
+counts "looked in as a USB drive's folder" "$files/psswanstation-boot.log" 2 1
+drive
+SWANSTATION_USB="$files" run
+counts "a data folder not in use" "$work/app/psswanstation-boot.log" 0 3
+drive
+mv "$files" "$work/ext1/psx"
+echo "$work/ext1/psx" > "$work/app/files-folder.txt"
+printf 'game_folder = %s\n' "$work/ext1" > "$work/app/folders.cfg"
+run
+counts "by another name, its drive a game folder" "$work/ext1/psx/psswanstation-boot.log" 3 none
+drive
+mkdir -p "$work/ext1/psx"
+echo g > "$work/ext1/psx/Plain.bin"
+SWANSTATION_USB="$work/ext1/psx" run
+counts "a plain games folder" "$work/app/psswanstation-boot.log" 0 1
 
 [[ $fail == 0 ]] && echo "data-location: passed"
 exit $fail
