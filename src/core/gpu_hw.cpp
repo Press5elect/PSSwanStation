@@ -68,6 +68,7 @@ bool GPU_HW::Initialize(HostDisplay* host_display)
   m_texture_filtering = g_settings.gpu_texture_filter;
   m_using_uv_limits = ShouldUseUVLimits(m_resolution_scale);
   m_close_gaps = ShouldCloseGaps(m_resolution_scale);
+  m_pixel_centres = ShouldUsePixelCentres();
   m_chroma_smoothing = g_settings.gpu_24bit_chroma_smoothing;
   m_downsample_mode = GetDownsampleMode(m_resolution_scale);
   m_disable_color_perspective = m_supports_disable_color_perspective && ShouldDisableColorPerspective();
@@ -332,6 +333,7 @@ void GPU_HW::UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
   m_texture_filtering = g_settings.gpu_texture_filter;
   m_using_uv_limits = use_uv_limits;
   m_close_gaps = ShouldCloseGaps(resolution_scale);
+  m_pixel_centres = ShouldUsePixelCentres();
   m_chroma_smoothing = g_settings.gpu_24bit_chroma_smoothing;
   m_downsample_mode = downsample_mode;
   m_disable_color_perspective = disable_color_perspective;
@@ -417,6 +419,14 @@ GPUDownsampleMode GPU_HW::GetDownsampleMode(uint32_t resolution_scale) const
     return m_supports_adaptive_downsampling ? GPUDownsampleMode::Adaptive : GPUDownsampleMode::Box;
 
   return g_settings.gpu_downsample_mode;
+}
+
+// At 1x the corners lie on the pixels' centres, as the console works them out. A pixel's MSAA samples lie around
+// its centre, though, so a shape moved by half a pixel covers half of the pixels along its sides: with MSAA the
+// corners stay on the pixels' edges, as above 1x.
+bool GPU_HW::ShouldUsePixelCentres() const
+{
+  return m_resolution_scale == 1 && (m_multisamples == 1 || !m_supports_msaa_pixel_edges);
 }
 
 void GPU_HW::UpdateVRAMReadTexture()
@@ -512,6 +522,46 @@ void GPU_HW::HandleFlippedQuadTextureCoordinates(BatchVertex* vertices)
     vertices[2].v++;
     vertices[3].v++;
   }
+}
+
+// The console takes a pixel's texel at its upper left corner, so a quad one pixel high shows the row of its upper
+// corners and nothing of the way to the lower ones. Some games draw a sprite as such lines and leave the lower
+// corners' rows far away. Drawn larger, the line has rows of its own, which would run through the texture between
+// the two: every corner gets the upper row. The same for quads one pixel wide.
+void GPU_HW::HandleThinQuadTextureCoordinates(BatchVertex* vertices,
+                                              const std::array<std::array<int32_t, 2>, 4>& pos, const uint16_t* texcoords)
+{
+  if (vertices[0].w != vertices[1].w || vertices[0].w != vertices[2].w || vertices[0].w != vertices[3].w)
+    return;
+
+  // axis 0: across; axis 1: down. The corners go 0 1 2 3 as a Z, or turned.
+  const auto thin = [&](uint32_t axis, uint16_t BatchVertex::*coord, uint32_t shift) {
+    const int32_t lowest = std::min({pos[0][axis], pos[1][axis], pos[2][axis], pos[3][axis]});
+    int32_t first = -1, others[4];
+    uint32_t num_first = 0, num_others = 0;
+    for (uint32_t i = 0; i < 4; i++)
+    {
+      const int32_t t = (texcoords[i] >> shift) & 0xFF;
+      if (pos[i][axis] == lowest)
+      {
+        if (first >= 0 && first != t)
+          return;
+        first = t;
+        num_first++;
+      }
+      else if (pos[i][axis] == lowest + 1)
+      {
+        others[num_others++] = t;
+      }
+    }
+    // One texel further on is a line as it should be.
+    if (num_first != 2 || num_others != 2 || (std::abs(others[0] - first) <= 1 && std::abs(others[1] - first) <= 1))
+      return;
+    for (uint32_t i = 0; i < 4; i++)
+      vertices[i].*coord = static_cast<uint16_t>(first);
+  };
+  thin(1, &BatchVertex::v, 8);
+  thin(0, &BatchVertex::u, 0);
 }
 
 void GPU_HW::ComputePolygonUVLimits(BatchVertex* vertices, uint32_t num_vertices)
@@ -633,7 +683,7 @@ void GPU_HW::AddPolygonTriangle(const BatchVertex& a, const BatchVertex& b, cons
   }
   else
   {
-    if (m_resolution_scale == 1 && m_batch.texture_mode != GPUTextureMode::Disabled)
+    if (m_pixel_centres && m_batch.texture_mode != GPUTextureMode::Disabled)
       SetTexcoordDrift(out);
     for (BatchVertex& v : out)
     {
@@ -643,6 +693,18 @@ void GPU_HW::AddPolygonTriangle(const BatchVertex& a, const BatchVertex& b, cons
   }
   std::memcpy(m_batch_current_vertex_ptr, out, sizeof(out));
   m_batch_current_vertex_ptr += 3;
+}
+
+void GPU_HW::UpdateDisplay()
+{
+  GPU::UpdateDisplay();
+
+  // PGXP's depth starts afresh when the drawing area changes, which a game with two buffers does for every
+  // picture. With 480 interlaced lines there is mostly room for one, and its area stays: without this, what
+  // stood near in an earlier picture would hide what is behind it from then on. Such a game has to be done
+  // drawing within one field, so nothing is cut in two.
+  if (m_pgxp_depth_buffer && m_last_depth_z < 1.0f && m_GPUSTAT.InInterleaved480iMode())
+    ClearDepthBuffer();
 }
 
 void GPU_HW::SetBatchDepthBuffer(bool enabled)
@@ -979,8 +1041,12 @@ void GPU_HW::LoadVertices()
         }
       }
 
-      if (rc.quad_polygon && m_resolution_scale > 1)
+      if (rc.quad_polygon && !m_pixel_centres)
+      {
         HandleFlippedQuadTextureCoordinates(vertices.data());
+        if (textured)
+          HandleThinQuadTextureCoordinates(vertices.data(), native_vertex_positions, native_texcoords);
+      }
 
       if (m_using_uv_limits && textured)
         ComputePolygonUVLimits(vertices.data(), num_vertices);
@@ -1001,18 +1067,24 @@ void GPU_HW::LoadVertices()
         }
         num_parts = LookupTextureBlocks(min_u, max_u, min_v, max_v, true, parts);
       }
-      const auto add_triangle = [&](uint32_t a, uint32_t b, uint32_t c, bool expand) {
+      const auto add_triangle = [&](uint32_t a, uint32_t b, uint32_t c, bool expand, int32_t wrap_x, int32_t wrap_y) {
+        BatchVertex corners[3] = {vertices[a], vertices[b], vertices[c]};
+        for (BatchVertex& v : corners)
+        {
+          v.x += static_cast<float>(wrap_x);
+          v.y += static_cast<float>(wrap_y);
+        }
         for (uint32_t part = 0; part == 0 || part < num_parts; part++)
         {
           if (num_parts != 0)
           {
-            for (const uint32_t i : {a, b, c})
+            for (BatchVertex& v : corners)
             {
-              vertices[i].replacement = parts[part].replacement;
-              vertices[i].replacement_slots = parts[part].slots;
+              v.replacement = parts[part].replacement;
+              v.replacement_slots = parts[part].slots;
             }
           }
-          AddPolygonTriangle(vertices[a], vertices[b], vertices[c], expand);
+          AddPolygonTriangle(corners[0], corners[1], corners[2], expand);
         }
       };
 
@@ -1060,11 +1132,12 @@ void GPU_HW::LoadVertices()
       }
       else
       {
-        const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x, m_drawing_area.left, m_drawing_area.right));
-        const uint32_t clip_right = static_cast<uint32_t>(std::clamp<int32_t>(max_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
-        const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y, m_drawing_area.top, m_drawing_area.bottom));
+        const int32_t wrap_x = GPUPrimitiveWrap(min_x), wrap_y = GPUPrimitiveWrap(min_y);
+        const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x + wrap_x, m_drawing_area.left, m_drawing_area.right));
+        const uint32_t clip_right = static_cast<uint32_t>(std::clamp<int32_t>(max_x + wrap_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
+        const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y + wrap_y, m_drawing_area.top, m_drawing_area.bottom));
         const uint32_t clip_bottom =
-          static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
+          static_cast<uint32_t>(std::clamp<int32_t>(max_y + wrap_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
         m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
         MarkTextureBlockTilesDrawn(clip_left, clip_right, clip_top, clip_bottom);
@@ -1073,7 +1146,7 @@ void GPU_HW::LoadVertices()
                              native_vertex_positions[2][0], native_vertex_positions[2][1], rc.shading_enable,
                              rc.texture_enable, rc.transparency_enable);
 
-        add_triangle(0, 1, 2, expand);
+        add_triangle(0, 1, 2, expand, wrap_x, wrap_y);
       }
 
       // quads
@@ -1090,12 +1163,13 @@ void GPU_HW::LoadVertices()
         }
         else
         {
-          const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x_123, m_drawing_area.left, m_drawing_area.right));
+          const int32_t wrap_x = GPUPrimitiveWrap(min_x_123), wrap_y = GPUPrimitiveWrap(min_y_123);
+          const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x_123 + wrap_x, m_drawing_area.left, m_drawing_area.right));
           const uint32_t clip_right =
-            static_cast<uint32_t>(std::clamp<int32_t>(max_x_123, m_drawing_area.left, m_drawing_area.right)) + 1u;
-          const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y_123, m_drawing_area.top, m_drawing_area.bottom));
+            static_cast<uint32_t>(std::clamp<int32_t>(max_x_123 + wrap_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
+          const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y_123 + wrap_y, m_drawing_area.top, m_drawing_area.bottom));
           const uint32_t clip_bottom =
-            static_cast<uint32_t>(std::clamp<int32_t>(max_y_123, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
+            static_cast<uint32_t>(std::clamp<int32_t>(max_y_123 + wrap_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
           m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
           MarkTextureBlockTilesDrawn(clip_left, clip_right, clip_top, clip_bottom);
@@ -1104,7 +1178,7 @@ void GPU_HW::LoadVertices()
                                native_vertex_positions[3][0], native_vertex_positions[3][1], rc.shading_enable,
                                rc.texture_enable, rc.transparency_enable);
 
-          add_triangle(2, 1, 3, expand);
+          add_triangle(2, 1, 3, expand, wrap_x, wrap_y);
         }
       }
 
@@ -1184,7 +1258,7 @@ void GPU_HW::LoadVertices()
       // last edge would be below 0. There the flipped quad is moved back onto the pixels' edges, and its
       // coordinates run from half a texel less; a run that ends with texel 0 stops at 0, which keeps each
       // pixel within half a texel of its own.
-      const bool native = (m_resolution_scale == 1);
+      const bool native = m_pixel_centres;
       const auto edges = [native](uint32_t first, int32_t count, bool flip) {
         const int32_t start = static_cast<int32_t>(first) << 4, length = count << 4;
         if (!flip)
@@ -1321,11 +1395,12 @@ void GPU_HW::LoadVertices()
         if ((max_x - min_x) >= MAX_PRIMITIVE_WIDTH || (max_y - min_y) >= MAX_PRIMITIVE_HEIGHT)
           return;
 
-        const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x, m_drawing_area.left, m_drawing_area.right));
-        const uint32_t clip_right = static_cast<uint32_t>(std::clamp<int32_t>(max_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
-        const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y, m_drawing_area.top, m_drawing_area.bottom));
+        const int32_t wrap_x = GPUPrimitiveWrap(min_x), wrap_y = GPUPrimitiveWrap(min_y);
+        const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x + wrap_x, m_drawing_area.left, m_drawing_area.right));
+        const uint32_t clip_right = static_cast<uint32_t>(std::clamp<int32_t>(max_x + wrap_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
+        const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y + wrap_y, m_drawing_area.top, m_drawing_area.bottom));
         const uint32_t clip_bottom =
-          static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
+          static_cast<uint32_t>(std::clamp<int32_t>(max_y + wrap_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
         m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
         MarkTextureBlockTilesDrawn(clip_left, clip_right, clip_top, clip_bottom);
@@ -1335,8 +1410,8 @@ void GPU_HW::LoadVertices()
         if (g_settings.gpu_exact_lines)
           DrawLineExact(start_x, start_y, start_color, end_x, end_y, end_color, rc.shading_enable, depth);
         else
-          DrawLine(static_cast<float>(start_x), static_cast<float>(start_y), start_color, static_cast<float>(end_x),
-                   static_cast<float>(end_y), end_color, depth);
+          DrawLine(static_cast<float>(start_x + wrap_x), static_cast<float>(start_y + wrap_y), start_color, static_cast<float>(end_x + wrap_x),
+                   static_cast<float>(end_y + wrap_y), end_color, depth);
 
         if (m_sw_renderer)
         {
@@ -1389,12 +1464,13 @@ void GPU_HW::LoadVertices()
           }
           else
           {
-            const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x, m_drawing_area.left, m_drawing_area.right));
+            const int32_t wrap_x = GPUPrimitiveWrap(min_x), wrap_y = GPUPrimitiveWrap(min_y);
+            const uint32_t clip_left = static_cast<uint32_t>(std::clamp<int32_t>(min_x + wrap_x, m_drawing_area.left, m_drawing_area.right));
             const uint32_t clip_right =
-              static_cast<uint32_t>(std::clamp<int32_t>(max_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
-            const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y, m_drawing_area.top, m_drawing_area.bottom));
+              static_cast<uint32_t>(std::clamp<int32_t>(max_x + wrap_x, m_drawing_area.left, m_drawing_area.right)) + 1u;
+            const uint32_t clip_top = static_cast<uint32_t>(std::clamp<int32_t>(min_y + wrap_y, m_drawing_area.top, m_drawing_area.bottom));
             const uint32_t clip_bottom =
-              static_cast<uint32_t>(std::clamp<int32_t>(max_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
+              static_cast<uint32_t>(std::clamp<int32_t>(max_y + wrap_y, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
             m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
             MarkTextureBlockTilesDrawn(clip_left, clip_right, clip_top, clip_bottom);
@@ -1404,8 +1480,8 @@ void GPU_HW::LoadVertices()
             if (g_settings.gpu_exact_lines)
               DrawLineExact(start_x, start_y, start_color, end_x, end_y, end_color, shaded, depth);
             else
-              DrawLine(static_cast<float>(start_x), static_cast<float>(start_y), start_color, static_cast<float>(end_x),
-                       static_cast<float>(end_y), end_color, depth);
+              DrawLine(static_cast<float>(start_x + wrap_x), static_cast<float>(start_y + wrap_y), start_color, static_cast<float>(end_x + wrap_x),
+                       static_cast<float>(end_y + wrap_y), end_color, depth);
           }
 
           start_x = end_x;

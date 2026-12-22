@@ -58,6 +58,7 @@
 
 // ---- Specialisation constants --------------------------------------
 layout(constant_id =   0) const uint RESOLUTION_SCALE              = 1u;
+layout(constant_id = 111) const bool PIXEL_CENTRES                 = true;
 layout(constant_id = 103) const bool DITHERING                     = false;
 layout(constant_id = 104) const bool INTERLACING                   = false;
 layout(constant_id = 105) const bool DITHERING_SCALED              = false;
@@ -177,7 +178,7 @@ uvec2 FloatToIntegerCoords(vec2 coords)
   // from the batch VS aligned us on a texel centre). >1x: floor, since
   // the vertex offset is pre-applied CPU-side and we want the bottom-
   // left of the upscaled cell.
-  return uvec2((RESOLUTION_SCALE == 1u) ? floor(coords + INTERPOLATION_ROUND) : floor(coords));
+  return uvec2(PIXEL_CENTRES ? floor(coords + INTERPOLATION_ROUND) : floor(coords));
 }
 
 uint RGBA8ToRGBA5551(vec4 v)

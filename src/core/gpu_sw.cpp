@@ -847,8 +847,11 @@ void GPU_SW::DispatchRenderCommand()
         if (!IsDrawingAreaIsValid())
           return;
 
-        const auto [min_x, max_x] = MinMax(cmd->vertices[0].x, cmd->vertices[1].x);
-        const auto [min_y, max_y] = MinMax(cmd->vertices[0].y, cmd->vertices[1].y);
+        const auto [line_min_x, line_max_x] = MinMax(cmd->vertices[0].x, cmd->vertices[1].x);
+        const auto [line_min_y, line_max_y] = MinMax(cmd->vertices[0].y, cmd->vertices[1].y);
+        const int32_t wrap_x = GPUPrimitiveWrap(line_min_x), wrap_y = GPUPrimitiveWrap(line_min_y);
+        const int32_t min_x = line_min_x + wrap_x, max_x = line_max_x + wrap_x;
+        const int32_t min_y = line_min_y + wrap_y, max_y = line_max_y + wrap_y;
         if ((max_x - min_x) >= MAX_PRIMITIVE_WIDTH || (max_y - min_y) >= MAX_PRIMITIVE_HEIGHT)
           return;
 
@@ -883,8 +886,11 @@ void GPU_SW::DispatchRenderCommand()
           cmd->vertices[i].x = m_drawing_offset.x + vp.x;
           cmd->vertices[i].y = m_drawing_offset.y + vp.y;
 
-          const auto [min_x, max_x] = MinMax(cmd->vertices[i - 1].x, cmd->vertices[i].x);
-          const auto [min_y, max_y] = MinMax(cmd->vertices[i - 1].y, cmd->vertices[i].y);
+          const auto [line_min_x, line_max_x] = MinMax(cmd->vertices[i - 1].x, cmd->vertices[i].x);
+          const auto [line_min_y, line_max_y] = MinMax(cmd->vertices[i - 1].y, cmd->vertices[i].y);
+          const int32_t wrap_x = GPUPrimitiveWrap(line_min_x), wrap_y = GPUPrimitiveWrap(line_min_y);
+          const int32_t min_x = line_min_x + wrap_x, max_x = line_max_x + wrap_x;
+          const int32_t min_y = line_min_y + wrap_y, max_y = line_max_y + wrap_y;
           if ((max_x - min_x) >= MAX_PRIMITIVE_WIDTH || (max_y - min_y) >= MAX_PRIMITIVE_HEIGHT)
           {
           }

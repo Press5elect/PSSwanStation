@@ -151,6 +151,14 @@ static constexpr int32_t TruncateGPUVertexPosition(int32_t x)
   return static_cast<int32_t>(static_cast<uint32_t>(x) << 21) >> 21;
 }
 
+// PSSwanStation: how far a polygon or line whose lowest coordinate is `lowest` is moved by the console's 11-bit
+// positions: 0, or 2048 when it lies past the left or upper end. Primitives are under 1024 long, so no part of
+// one that starts there can be in video memory where the game put it, and one shift does for all its corners.
+static constexpr int32_t GPUPrimitiveWrap(int32_t lowest)
+{
+  return TruncateGPUVertexPosition(lowest) - lowest;
+}
+
 // bits in GP0(E1h) or texpage part of polygon
 union GPUDrawModeReg
 {

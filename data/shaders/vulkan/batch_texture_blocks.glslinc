@@ -79,7 +79,7 @@ bool SamplePicture(uvec4 texpage, vec2 coords, vec4 uv_limits, bool limited, vec
   // The limits name whole texels: the last one is read to its far edge.
   // (At 1x coordinates are rounded to texels, not floored: as they are.)
   if (limited)
-    coords = clamp(coords, uv_limits.xy, uv_limits.zw + vec2((RESOLUTION_SCALE == 1u) ? 0.0 : 0.998));
+    coords = clamp(coords, uv_limits.xy, uv_limits.zw + vec2(PIXEL_CENTRES ? 0.0 : 0.998));
 
   // Palette textures come here in native texels, direct ones in scaled.
   bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
@@ -104,7 +104,7 @@ bool SamplePicture(uvec4 texpage, vec2 coords, vec4 uv_limits, bool limited, vec
     uvec2 first = uvec2(info & 0xFFu, (info >> 8) & 0xFFu);
     uvec2 last = first + uvec2((info >> 30) & 1u, (info >> 29) & 1u);
     // The block of the texel read (rounded at 1x, as FloatToIntegerCoords).
-    vec2 texel = (RESOLUTION_SCALE == 1u) ? (native + vec2(INTERPOLATION_ROUND)) : native;
+    vec2 texel = PIXEL_CENTRES ? (native + vec2(INTERPOLATION_ROUND)) : native;
     uvec2 block = uvec2(max(floor(texel / dims), vec2(0.0)));
     if ((info & 0x100000u) != 0u)
     {

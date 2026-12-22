@@ -1135,6 +1135,7 @@ void GPU_HW_Vulkan::SetCapabilities()
   Log_InfoPrintf("Accurate blending (fragment shader interlock): %s",
                  m_supports_shader_blend ? "supported" : "not supported");
   m_supports_palette_cache = true;
+  m_supports_msaa_pixel_edges = true;
   m_supports_per_sample_shading = g_vulkan_context->GetDeviceFeatures().sampleRateShading;
   m_supports_adaptive_downsampling = true;
   m_supports_disable_color_perspective = true;
@@ -1325,6 +1326,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchBlendPipeline(GPUTextureFilter filter, bool tr
   gpbuilder.SetPrimitiveTopology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
   Vulkan::SpecConstants vs_spec;
   vs_spec.AddUInt(0, static_cast<uint32_t>(m_resolution_scale));
+  vs_spec.AddBool(111, m_pixel_centres);
   gpbuilder.SetVertexShader(m_batch_vertex_shaders[static_cast<uint8_t>(textured)].Load(), vs_spec.GetInfo());
 
   const uint8_t actual_tex_mode = lookup_mode & ~static_cast<uint8_t>(GPUTextureMode::RawTextureBit);
@@ -1339,6 +1341,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchBlendPipeline(GPUTextureFilter filter, bool tr
   fs_spec.AddBool(109, (lookup_mode & static_cast<uint8_t>(GPUTextureMode::RawTextureBit)) != 0);
   fs_spec.AddBool(110, filter == GPUTextureFilter::BilinearBinAlpha || filter == GPUTextureFilter::JINC2BinAlpha ||
                          filter == GPUTextureFilter::xBRBinAlpha);
+  fs_spec.AddBool(111, m_pixel_centres);
   gpbuilder.SetFragmentShader(fs, fs_spec.GetInfo());
 
   gpbuilder.SetRasterizationState(VK_POLYGON_MODE_FILL, VK_CULL_MODE_NONE, VK_FRONT_FACE_CLOCKWISE);
@@ -2608,6 +2611,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
   // but pointless, so we drop the AddBool too.
   Vulkan::SpecConstants vs_spec;
   vs_spec.AddUInt(0, static_cast<uint32_t>(m_resolution_scale));    // RESOLUTION_SCALE
+  vs_spec.AddBool(111, m_pixel_centres);
   gpbuilder.SetVertexShader(
     m_batch_vertex_shaders[static_cast<uint8_t>(textured)].Load(), vs_spec.GetInfo());
 
@@ -2675,6 +2679,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
   fs_spec.AddBool(108, palette_8_bit);
   fs_spec.AddBool(109, raw_texture);
   fs_spec.AddBool(110, binalpha);
+  fs_spec.AddBool(111, m_pixel_centres);
   gpbuilder.SetFragmentShader(fs, fs_spec.GetInfo());
 
   gpbuilder.SetRasterizationState(VK_POLYGON_MODE_FILL, VK_CULL_MODE_NONE, VK_FRONT_FACE_CLOCKWISE);

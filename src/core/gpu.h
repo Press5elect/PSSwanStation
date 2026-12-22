@@ -284,6 +284,13 @@ protected:
     // This will not produce the correct results for triangles which are partially outside the clip area.
     // However, usually it'll undershoot not overshoot. If we wanted to make this more accurate, we'd need to intersect
     // the edges with the clip rectangle.
+    const int32_t wrap_x = GPUPrimitiveWrap(std::min({x1, x2, x3})), wrap_y = GPUPrimitiveWrap(std::min({y1, y2, y3}));
+    x1 += wrap_x;
+    x2 += wrap_x;
+    x3 += wrap_x;
+    y1 += wrap_y;
+    y2 += wrap_y;
+    y3 += wrap_y;
     ClampCoordinatesToDrawingArea(&x1, &y1);
     ClampCoordinatesToDrawingArea(&x2, &y2);
     ClampCoordinatesToDrawingArea(&x3, &y3);

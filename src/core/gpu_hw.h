@@ -332,6 +332,7 @@ protected:
 
   virtual void UpdateVRAMReadTexture();
   virtual void UpdateDepthBufferFromMaskBit() = 0;
+  void UpdateDisplay() override;
   virtual void ClearDepthBuffer() = 0;
   virtual void SetScissorFromDrawingArea() = 0;
   virtual void MapBatchVertexPointer(uint32_t required_vertices) = 0;
@@ -341,6 +342,7 @@ protected:
 
   uint32_t CalculateResolutionScale() const;
   GPUDownsampleMode GetDownsampleMode(uint32_t resolution_scale) const;
+  bool ShouldUsePixelCentres() const;
 
   ALWAYS_INLINE bool IsUsingMultisampling() const { return m_multisamples > 1; }
   ALWAYS_INLINE bool IsUsingDownsampling() const
@@ -538,6 +540,8 @@ protected:
 
   /// Handles quads with flipped texture coordinate directions.
   static void HandleFlippedQuadTextureCoordinates(BatchVertex* vertices);
+  static void HandleThinQuadTextureCoordinates(BatchVertex* vertices, const std::array<std::array<int32_t, 2>, 4>& pos,
+                                               const uint16_t* texcoords);
 
   /// Computes polygon U/V boundaries.
   static void ComputePolygonUVLimits(BatchVertex* vertices, uint32_t num_vertices);
@@ -577,6 +581,9 @@ protected:
 
   uint32_t m_resolution_scale = 1;
   uint32_t m_multisamples = 1;
+  // The corners lie on pixels' centres (1x), not on their edges (batch.vert.glsl).
+  bool m_pixel_centres = true;
+  bool m_supports_msaa_pixel_edges = false; // set by the renderer whose shaders can
   uint32_t m_max_resolution_scale = 1;
   uint32_t m_max_multisamples = 1;
   HostDisplay::RenderAPI m_render_api = HostDisplay::RenderAPI::None;

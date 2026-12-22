@@ -126,6 +126,28 @@ From build 32, checked on the PC only but for what is said above:
   checked: the console, a real pack, what the extra drawing costs the graphics chip. A primitive
   is drawn again even where a part has no picture. With MSAA lavapipe lets a scissored upload
   write half of the samples of the row above it: the PC's driver, not looked for on the console.
+- Positions that wrap, thin quads, MSAA at 1x, PGXP's depth in 480i (2026-12-22; for build 33, the
+  owner's decision: build 32 is made from the commit before, and the changelog has them once 33 is begun). Behaviour learned from a hardware renderer source the owner
+  gave; the code is our own. `ps5/tests/gpu/coordinates.py` and `depth_480i.py` fail with the code before and
+  pass now. (1) A polygon left of -1024, or above it, is drawn 2048 further on, as the software renderer had it
+  (`GPUPrimitiveWrap`); the hardware renderers left it out, and a known game's scenes rely on it. (2) A quad one
+  pixel high shows the texture row of its upper corners; above 1x it ran on to the lower ones, which some games
+  leave far away (`HandleThinQuadTextureCoordinates`). (3) At 1x the corners lie on pixels' centres, so with MSAA
+  every shape covered half of its side pixels: now on the edges, as above 1x (Vulkan; slopes at 1x with MSAA differ
+  from the console as they do above 1x). (4) With PGXP's depth buffer and 480 interlaced lines, a near object
+  of an earlier picture hid what was behind it for good: the depth is cleared for each field. One game run on
+  the PC (boot and resume, 1x and 3x, PGXP's depth) is the same to the bit. Not checked: the console, a game that
+  needs any of the four. Seen in the same source and left: the depth of near-coplanar polygons moved by drawing
+  order, the mask test with PGXP's depth buffer, a texture page read again only where a shape reads what was
+  drawn (fewer copies), how many words the FIFO holds during a quad's first half (measured on a console there; here
+  it would change every game's timing), PGXP through more of the CPU's packing tricks.
+
+- Read in the same source's other files (2026-12-22) and not begun; each needs a check of its own against psx-spx
+  or a console's recordings, as each changes the timing of every game: the CPU waits for a multiplication's or
+  division's result (here it is there at once); a timer that runs free has a period of 65536 (here 65535) and
+  waits a tick or two at a write or a reset; a CD drive's times to seek, stop and change speed. Controllers it has
+  and this does not: Justifier, JogCon, the train controller.
+
 - Green Edge Removal (the owner saw the lines with xBR and JINC2, 2026-12-22): a game's back layer
   is pure green under its front one, and a filter mixes the two. `batch_filter_key.glslinc` gives
   such a texel the colour of the nearest other one, for rectangles, by a bit of the vertex's

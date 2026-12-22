@@ -157,7 +157,7 @@ def layout(items):
     return sheets
 
 
-def build(sheet, name, uniform=None):
+def build(sheet, name, uniform=None, program=HERE / "gpu_words.c"):
     commands = [[0xE3000000], [0xE4000000 | 511 << 10 | (DRAW_W - 1)], [0xE5000000], [0xE2000000], [0xE6000000]]
     commands += [[0x02000000 | 0x202020, 0, DRAW_H - 1 << 16 | DRAW_W], *textures(uniform)]
     for case, x, y in sheet:
@@ -169,7 +169,7 @@ def build(sheet, name, uniform=None):
     flags = "--target=mipsel-unknown-none -march=mips1 -mno-abicalls -fno-pic -G0 -O2 -ffreestanding -fno-builtin " \
             "-nostdlib -w".split()
     subprocess.run(["clang", *flags, "-c", GUEST / "crt0.S", "-o", folder / "crt0.o"], check=True)
-    subprocess.run(["clang", *flags, "-I", folder, "-c", HERE / "gpu_words.c", "-o", folder / "words.o"], check=True)
+    subprocess.run(["clang", *flags, "-I", folder, "-c", program, "-o", folder / "words.o"], check=True)
     subprocess.run(["ld.lld", "-T", GUEST / "rom.ld", folder / "crt0.o", folder / "words.o", "-o", folder / "elf"], check=True)
     sections = [a for s in ("reset", "magic", "params", "exc", "text", "rodata") for a in ("-j", "." + s)]
     subprocess.run(["llvm-objcopy", "-O", "binary", *sections, folder / "elf", folder / "raw"], check=True)

@@ -62,6 +62,7 @@
 
 // ---- Specialisation constants (body-level knobs) -------------------
 layout(constant_id = 0) const uint RESOLUTION_SCALE = 1u;
+layout(constant_id = 111) const bool PIXEL_CENTRES                 = true;
 
 // ---- Interpolation qualifier macros --------------------------------
 #if defined(INTERP_SAMPLE)
@@ -133,10 +134,9 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
 
 void main()
 {
-  // 1x-resolution sub-pixel offset matches the shadergen original;
-  // the >1x case has the offset pre-applied in CPU-side vertex prep,
-  // so the shader uses 0 there.
-  float vertex_offset = (RESOLUTION_SCALE == 1u) ? 0.5 : 0.0;
+  // At 1x without MSAA the corners lie on the pixels' centres; otherwise on their edges
+  // (GPU_HW::ShouldUsePixelCentres).
+  float vertex_offset = PIXEL_CENTRES ? 0.5 : 0.0;
 
   // PSX VRAM addressing is 0..1023 horizontally, mapped to NDC -1..+1.
   float pos_x = ((a_pos.x + vertex_offset) /  512.0) - 1.0;
@@ -173,7 +173,7 @@ void main()
   // atlas.
   // In sixteenths of a texel (GPU_HW::AddPolygonTriangle).
   v_tex0 = vec2(float(a_texcoord & 0xFFFFu), float(a_texcoord >> 16)) * (float(RESOLUTION_SCALE) / 16.0);
-  if (RESOLUTION_SCALE == 1u)
+  if (PIXEL_CENTRES)
     v_tex0 += vec2(a_drift) / 4096.0;
 
   // a_texpage is similarly packed:
