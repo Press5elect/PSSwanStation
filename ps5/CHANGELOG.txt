@@ -172,6 +172,8 @@ Build 32 (not yet released)
     chip no longer holds back the sound's and the movies' transfers until
     it ends. The channel that clears ordering tables ignores the settings
     it does not have.
+  - A game that gave the geometry engine a command it does not have ended the
+    title (with the recompiler). The console does nothing for it.
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).

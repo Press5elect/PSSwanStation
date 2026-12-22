@@ -7,6 +7,10 @@ change; when a test build confirms something, move it from the first list to the
 
 From build 32 (not yet in a test build), checked on the PC only:
 
+- The geometry engine (CHANGELOG): `ps5/tests/gte/run.sh LOG`, against ps1-tests' recording of a console
+  (gte-fuzz: 1150 commands, every register), as the interpreter and as the recompiler call it: all as on
+  the console. A program giving commands 00h and 1Ah crashed the recompiler before. Only 00h was
+  recorded; the others that do not exist do nothing here, by PCSX-Redux. No game is known to use one.
 - The DMA controller (CHANGELOG): `ps5/tests/dma/run.sh`, a program that drives it, with the interpreter
   and the recompiler, against psx-spx, a console's log of ps1-tests' otc-test, and PCSX-Redux's rules
   where the two speak of the same thing: 14 of 27 checks wrong before in each, none now. One real game

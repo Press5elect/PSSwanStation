@@ -1267,6 +1267,9 @@ void ExecuteInstruction(uint32_t inst_bits)
   }
 }
 
+// A console does nothing for command 00h (ps1-tests' gte-fuzz recorded it).
+static void Execute_Nothing(Instruction inst) {}
+
 InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
 {
   const Instruction inst{inst_bits};
@@ -1366,9 +1369,10 @@ InstructionImpl GetInstructionImpl(uint32_t inst_bits, TickCount* ticks)
       return &Execute_NCCT;
 
     default:
-      break;
+      // The recompiler calls what it is given, also for a command that does not exist.
+      *ticks = 0;
+      return &Execute_Nothing;
   }
-  return nullptr;
 }
 
 } // namespace GTE
