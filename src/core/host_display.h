@@ -37,11 +37,7 @@ public:
   enum class RenderAPI
   {
     None,
-    D3D11,
-    D3D12,
-    Vulkan,
-    OpenGL,
-    OpenGLES
+    Vulkan
   };
 
   virtual ~HostDisplay();

@@ -211,13 +211,6 @@ void HostInterface::FixIncompatibleSettings(bool display_osd_messages)
   }
 #endif
 
-#if defined(__ANDROID__) && defined(__arm__) && !defined(__aarch64__) && !defined(_M_ARM64)
-  if (g_settings.runahead_frames > 0)
-  {
-    Log_WarningPrintf("Runahead is not supported on 32-bit ARM for Android.");
-    g_settings.runahead_frames = 0;
-  }
-#endif
 
   if (g_settings.runahead_frames > 0 && g_settings.cpu_recompiler_block_linking)
   {

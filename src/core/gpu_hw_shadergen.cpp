@@ -1,6 +1,5 @@
 #include "gpu_hw_shadergen.h"
 #include <cstdio>
-#include <glad.h>
 
 GPU_HW_ShaderGen::GPU_HW_ShaderGen(HostDisplay::RenderAPI render_api, uint32_t resolution_scale, uint32_t multisamples,
                                    bool per_sample_shading, bool true_color, bool scaled_dithering,
@@ -853,20 +852,14 @@ std::string GPU_HW_ShaderGen::GenerateBatchFragmentShader(GPU_HW::BatchRenderMod
   WriteCommonFunctions(ss, true);
   DeclareTexture(ss, "samp0", 0);
 
-  if (m_glsl)
-    ss << "CONSTANT int[16] s_dither_values = int[16]( ";
-  else
-    ss << "CONSTANT int s_dither_values[] = {";
+  ss << "CONSTANT int[16] s_dither_values = int[16]( ";
   for (uint32_t i = 0; i < 16; i++)
   {
     if (i > 0)
       ss << ", ";
     ss << DITHER_MATRIX[i / 4][i % 4];
   }
-  if (m_glsl)
-    ss << " );\n";
-  else
-    ss << "};\n";
+  ss << " );\n";
 
   ss << R"(
 uint3 ApplyDithering(uint2 coord, uint3 icol)
@@ -1503,13 +1496,10 @@ std::string GPU_HW_ShaderGen::GenerateVRAMWriteFragmentShader(bool use_ssbo)
   WriteCBufferResolutionScaleAliases(ss);
   WriteCommonFunctions(ss, true);
 
-  if (use_ssbo && m_glsl)
+  if (use_ssbo)
   {
     ss << "layout(std430";
-    if (IsVulkan())
-      ss << ", set = 0, binding = 0";
-    else if (m_use_glsl_binding_layout)
-      ss << ", binding = 0";
+    ss << ", set = 0, binding = 0";
 
     ss << ") readonly restrict buffer SSBO {\n";
     ss << "  uint ssbo_data[];\n";

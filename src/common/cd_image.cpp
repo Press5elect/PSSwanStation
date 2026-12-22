@@ -34,15 +34,7 @@ std::unique_ptr<CDImage> CDImage::Open(const char* filename, OpenFlags open_flag
       return hooked;
   }
 
-#ifdef __ANDROID__
-  std::string filename_display_name(FileSystem::GetDisplayNameFromPath(filename));
-  if (filename_display_name.empty())
-    filename_display_name = filename;
-
-  extension = std::strrchr(filename_display_name.c_str(), '.');
-#else
   extension = std::strrchr(filename, '.');
-#endif
 
   if (!extension)
   {

@@ -9,16 +9,11 @@
 #include <cstring>
 #include <sys/stat.h>
 
-#if defined(_WIN32)
-#include "windows_headers.h"
-#include <malloc.h>
-#else
 #include <sys/stat.h>
 #include <sys/types.h>
 #  if defined(HAVE_ALLOCA_H)
 #    include <alloca.h>
 #  endif
-#endif
 
 #include <file/file_path.h>
 

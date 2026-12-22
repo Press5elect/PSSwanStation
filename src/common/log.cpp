@@ -59,11 +59,7 @@ void Writev(const char* channelName, const char* functionName, LogLevel level, c
   std::va_list apCopy;
   va_copy(apCopy, ap);
 
-#ifdef _WIN32
-  uint32_t requiredSize = static_cast<uint32_t>(_vscprintf(format, apCopy));
-#else
   uint32_t requiredSize = std::vsnprintf(nullptr, 0, format, apCopy);
-#endif
   va_end(apCopy);
 
   if (requiredSize < 256)

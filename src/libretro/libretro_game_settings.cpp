@@ -4,9 +4,6 @@
 #include "core/host_interface.h"
 #include "core/settings.h"
 
-#ifdef _WIN32
-#include "common/windows_headers.h"
-#endif
 
 namespace GameSettings {
 

@@ -11,9 +11,7 @@
 #include <cmath>
 #include <cstring>
 Log_SetChannel(CDROM);
-#if defined(CPU_X64)
 #include <emmintrin.h>
-#endif
 
 struct CommandInfo
 {
@@ -2357,7 +2355,6 @@ static int16_t GetPeakVolume(const uint8_t* raw_sector, uint8_t channel)
 {
   static constexpr uint32_t NUM_SAMPLES = CDImage::RAW_SECTOR_SIZE / sizeof(int16_t);
 
-#if defined(CPU_X64)
   const uint8_t* current_ptr = raw_sector;
   __m128i v_peak = _mm_set1_epi16(0);
   for (uint32_t i = 0; i < NUM_SAMPLES; i += 8)
@@ -2372,20 +2369,6 @@ static int16_t GetPeakVolume(const uint8_t* raw_sector, uint8_t channel)
     return std::max(v_peaks[0], std::max(v_peaks[2], std::max(v_peaks[4], v_peaks[6])));
   else
     return std::max(v_peaks[1], std::max(v_peaks[3], std::max(v_peaks[5], v_peaks[7])));
-#else
-  const uint8_t* current_ptr = raw_sector + (channel * sizeof(int16_t));
-  int16_t peak = 0;
-
-  for (uint32_t i = 0; i < NUM_SAMPLES; i += 2)
-  {
-    int16_t sample;
-    std::memcpy(&sample, current_ptr, sizeof(sample));
-    peak = std::max(peak, sample);
-    current_ptr += sizeof(int16_t) * 2;
-  }
-
-  return peak;
-#endif
 }
 
 void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const CDImage::SubChannelQ& subq)

@@ -8,16 +8,7 @@
 
 namespace CPU::Recompiler {
 
-#if defined(ABI_WIN64)
-constexpr HostReg RCPUPTR = Xbyak::Operand::RBP;
-constexpr HostReg RMEMBASEPTR = Xbyak::Operand::RBX;
-constexpr HostReg RRETURN = Xbyak::Operand::RAX;
-constexpr HostReg RARG1 = Xbyak::Operand::RCX;
-constexpr HostReg RARG2 = Xbyak::Operand::RDX;
-constexpr HostReg RARG3 = Xbyak::Operand::R8;
-constexpr HostReg RARG4 = Xbyak::Operand::R9;
-constexpr uint32_t FUNCTION_CALL_SHADOW_SPACE = 32;
-#elif defined(ABI_SYSV)
+#if defined(ABI_SYSV)
 constexpr HostReg RCPUPTR = Xbyak::Operand::RBP;
 constexpr HostReg RMEMBASEPTR = Xbyak::Operand::RBX;
 constexpr HostReg RRETURN = Xbyak::Operand::RAX;
@@ -95,22 +86,7 @@ void CodeGenerator::AlignCodeBuffer(JitCodeBuffer* code_buffer)
 
 void CodeGenerator::InitHostRegs()
 {
-#if defined(ABI_WIN64)
-  // TODO: function calls mess up the parameter registers if we use them.. fix it
-  // allocate nonvolatile before volatile
-  m_register_cache.SetHostRegAllocationOrder(
-    {Xbyak::Operand::RBX, Xbyak::Operand::RBP, Xbyak::Operand::RDI, Xbyak::Operand::RSI, /*Xbyak::Operand::RSP, */
-     Xbyak::Operand::R12, Xbyak::Operand::R13, Xbyak::Operand::R14, Xbyak::Operand::R15, /*Xbyak::Operand::RCX,
-     Xbyak::Operand::RDX, Xbyak::Operand::R8, Xbyak::Operand::R9, */
-     Xbyak::Operand::R10, Xbyak::Operand::R11,
-     /*Xbyak::Operand::RAX*/});
-  m_register_cache.SetCallerSavedHostRegs({Xbyak::Operand::RAX, Xbyak::Operand::RCX, Xbyak::Operand::RDX,
-                                           Xbyak::Operand::R8, Xbyak::Operand::R9, Xbyak::Operand::R10,
-                                           Xbyak::Operand::R11});
-  m_register_cache.SetCalleeSavedHostRegs({Xbyak::Operand::RBX, Xbyak::Operand::RBP, Xbyak::Operand::RDI,
-                                           Xbyak::Operand::RSI, Xbyak::Operand::RSP, Xbyak::Operand::R12,
-                                           Xbyak::Operand::R13, Xbyak::Operand::R14, Xbyak::Operand::R15});
-#elif defined(ABI_SYSV)
+#if defined(ABI_SYSV)
   m_register_cache.SetHostRegAllocationOrder(
     {Xbyak::Operand::RBX, /*Xbyak::Operand::RSP, */ Xbyak::Operand::RBP, Xbyak::Operand::R12, Xbyak::Operand::R13,
      Xbyak::Operand::R14, Xbyak::Operand::R15,

@@ -6,9 +6,6 @@
 #include <type_traits>
 #include <utility>
 
-#ifdef _WIN32
-#include <malloc.h> // _aligned_malloc
-#endif
 
 template<typename T, uint32_t CAPACITY>
 class FIFOQueue
@@ -179,12 +176,8 @@ public:
   {
     if constexpr (ALIGNMENT > 0)
     {
-#ifdef _WIN32
-      this->m_ptr = static_cast<T*>(_aligned_malloc(sizeof(T) * CAPACITY, ALIGNMENT));
-#else
       if (posix_memalign(reinterpret_cast<void**>(&this->m_ptr), ALIGNMENT, sizeof(T) * CAPACITY) != 0)
         this->m_ptr = nullptr;
-#endif
     }
     else
       this->m_ptr = static_cast<T*>(std::malloc(sizeof(T) * CAPACITY));
@@ -199,11 +192,7 @@ public:
   {
     if constexpr (ALIGNMENT > 0)
     {
-#ifdef _WIN32
-      _aligned_free(this->m_ptr);
-#else
       free(this->m_ptr);
-#endif
     }
     else
     {

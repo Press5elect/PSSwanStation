@@ -3,16 +3,7 @@
 #include "common/string_util.h"
 Log_SetChannel(Common::MemoryArena);
 
-#if defined(_WIN32)
-#include "common/windows_headers.h"
-#elif defined(__ANDROID__)
-#include <dlfcn.h>
-#include <fcntl.h>
-#include <linux/ashmem.h>
-#include <sys/ioctl.h>
-#include <sys/mman.h>
-#include <unistd.h>
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
 #include <cerrno>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -179,41 +170,6 @@ MemoryArena::View::~View()
 namespace Common {
 
 // Borrowed from Dolphin
-#ifdef __ANDROID__
-#define ASHMEM_DEVICE "/dev/ashmem"
-
-static int AshmemCreateFileMapping(const char* name, size_t size)
-{
-  // ASharedMemory path - works on API >= 26 and falls through on API < 26:
-
-  // We can't call ASharedMemory_create the normal way without increasing the
-  // minimum version requirement to API 26, so we use dlopen/dlsym instead
-  static void* libandroid = dlopen("libandroid.so", RTLD_LAZY | RTLD_LOCAL);
-  static auto shared_memory_create =
-    reinterpret_cast<int (*)(const char*, size_t)>(dlsym(libandroid, "ASharedMemory_create"));
-  if (shared_memory_create)
-    return shared_memory_create(name, size);
-
-  // /dev/ashmem path - works on API < 29:
-
-  int fd, ret;
-  fd = open(ASHMEM_DEVICE, O_RDWR);
-  if (fd < 0)
-    return fd;
-
-  // We don't really care if we can't set the name, it is optional
-  ioctl(fd, ASHMEM_SET_NAME, name);
-
-  ret = ioctl(fd, ASHMEM_SET_SIZE, size);
-  if (ret < 0)
-  {
-    close(fd);
-    Log_ErrorPrintf("Ashmem returned error: 0x%08x", ret);
-    return ret;
-  }
-  return fd;
-}
-#endif
 
 MemoryArena::MemoryArena() = default;
 
@@ -225,16 +181,8 @@ MemoryArena::~MemoryArena()
 void* MemoryArena::FindBaseAddressForMapping(size_t size)
 {
   void* base_address;
-#if defined(_WIN32)
-  base_address = VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_READWRITE);
-  if (base_address)
-    VirtualFree(base_address, 0, MEM_RELEASE);
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
   base_address = mmap(nullptr, size, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
-  if (base_address)
-    munmap(base_address, size);
-#elif defined(__ANDROID__)
-  base_address = mmap(nullptr, size, PROT_NONE, MAP_ANON | MAP_SHARED, -1, 0);
   if (base_address)
     munmap(base_address, size);
 #else
@@ -252,18 +200,12 @@ void* MemoryArena::FindBaseAddressForMapping(size_t size)
 
 bool MemoryArena::IsValid() const
 {
-#if defined(_WIN32)
-  return m_file_handle != nullptr;
-#else
   return m_shmem_fd >= 0;
-#endif
 }
 
 static std::string GetFileMappingName()
 {
-#if defined(_WIN32)
-  const unsigned pid = GetCurrentProcessId();
-#elif defined(__ANDROID__) || defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
   const unsigned pid = static_cast<unsigned>(getpid());
 #else
 #error Unknown platform.
@@ -282,33 +224,7 @@ bool MemoryArena::Create(size_t size, bool writable, bool executable)
 
   const std::string file_mapping_name(GetFileMappingName());
 
-#if defined(_WIN32)
-  const DWORD protect = (writable ? (executable ? PAGE_EXECUTE_READWRITE : PAGE_READWRITE) : PAGE_READONLY);
-  m_file_handle = CreateFileMappingA(INVALID_HANDLE_VALUE, nullptr, protect, static_cast<uint32_t>(size >> 16 >> 16), static_cast<uint32_t>(size),
-                                     file_mapping_name.c_str());
-  if (!m_file_handle)
-  {
-    Log_ErrorPrintf("CreateFileMapping failed: %u", GetLastError());
-    return false;
-  }
-
-  m_size = size;
-  m_writable = writable;
-  m_executable = executable;
-  return true;
-#elif defined(__ANDROID__)
-  m_shmem_fd = AshmemCreateFileMapping(file_mapping_name.c_str(), size);
-  if (m_shmem_fd < 0)
-  {
-    Log_ErrorPrintf("AshmemCreateFileMapping failed: %d %d", m_shmem_fd, errno);
-    return false;
-  }
-
-  m_size = size;
-  m_writable = writable;
-  m_executable = executable;
-  return true;
-#elif defined(__linux__)
+#if defined(__linux__)
   m_shmem_fd = shm_open(file_mapping_name.c_str(), O_CREAT | O_EXCL | (writable ? O_RDWR : O_RDONLY), 0600);
   if (m_shmem_fd < 0)
   {
@@ -330,12 +246,8 @@ bool MemoryArena::Create(size_t size, bool writable, bool executable)
   m_writable = writable;
   m_executable = executable;
   return true;
-#elif defined(__APPLE__) || defined(__FreeBSD__)
-#if defined(__APPLE__)
-  m_shmem_fd = shm_open(file_mapping_name.c_str(), O_CREAT | O_EXCL | (writable ? O_RDWR : O_RDONLY), 0600);
-#else
+#elif defined(__FreeBSD__)
   m_shmem_fd = shm_open(SHM_ANON, O_CREAT | O_EXCL | (writable ? O_RDWR : O_RDONLY), 0600);
-#endif
 
   if (m_shmem_fd < 0)
   {
@@ -343,10 +255,6 @@ bool MemoryArena::Create(size_t size, bool writable, bool executable)
     return false;
   }
 
-#ifdef __APPLE__
-  // we're not going to be opening this mapping in other processes, so remove the file
-  shm_unlink(file_mapping_name.c_str());
-#endif
 
   // ensure it's the correct size
   if (ftruncate(m_shmem_fd, static_cast<off_t>(size)) < 0)
@@ -366,13 +274,7 @@ bool MemoryArena::Create(size_t size, bool writable, bool executable)
 
 void MemoryArena::Destroy()
 {
-#if defined(_WIN32)
-  if (m_file_handle)
-  {
-    CloseHandle(m_file_handle);
-    m_file_handle = nullptr;
-  }
-#elif defined(__linux__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
   if (m_shmem_fd > 0)
   {
     close(m_shmem_fd);
@@ -404,13 +306,7 @@ void* MemoryArena::CreateViewPtr(size_t offset, size_t size, bool writable, bool
                                  void* fixed_address /*= nullptr*/)
 {
   void* base_pointer;
-#if defined(_WIN32)
-  const DWORD desired_access = FILE_MAP_READ | (writable ? FILE_MAP_WRITE : 0) | (executable ? FILE_MAP_EXECUTE : 0);
-  base_pointer =
-    MapViewOfFileEx(m_file_handle, desired_access, static_cast<uint32_t>(offset >> 16 >> 16), static_cast<uint32_t>(offset), size, fixed_address);
-  if (!base_pointer)
-    return nullptr;
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
   const int flags = (fixed_address != nullptr) ? (MAP_SHARED | MAP_FIXED) : MAP_SHARED;
   const int prot = PROT_READ | (writable ? PROT_WRITE : 0) | (executable ? PROT_EXEC : 0);
   base_pointer = mmap(fixed_address, size, prot, flags, m_shmem_fd, static_cast<off_t>(offset));
@@ -425,9 +321,7 @@ void* MemoryArena::CreateViewPtr(size_t offset, size_t size, bool writable, bool
 
 bool MemoryArena::FlushViewPtr(void* address, size_t size)
 {
-#if defined(_WIN32)
-  return FlushViewOfFile(address, size);
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
   return (msync(address, size, 0) >= 0);
 #else
   return false;
@@ -437,9 +331,7 @@ bool MemoryArena::FlushViewPtr(void* address, size_t size)
 bool MemoryArena::ReleaseViewPtr(void* address, size_t size)
 {
   bool result;
-#if defined(_WIN32)
-  result = static_cast<bool>(UnmapViewOfFile(address));
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
   result = (munmap(address, size) >= 0);
 #else
   result = false;
@@ -457,9 +349,7 @@ bool MemoryArena::ReleaseViewPtr(void* address, size_t size)
 void* MemoryArena::CreateReservedPtr(size_t size, void* fixed_address /*= nullptr*/)
 {
   void* base_pointer;
-#if defined(_WIN32)
-  base_pointer = VirtualAlloc(fixed_address, size, MEM_RESERVE, PAGE_NOACCESS);
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
   const int flags =
     (fixed_address != nullptr) ? (MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED) : (MAP_PRIVATE | MAP_ANONYMOUS);
   base_pointer = mmap(fixed_address, size, PROT_NONE, flags, -1, 0);
@@ -475,9 +365,7 @@ void* MemoryArena::CreateReservedPtr(size_t size, void* fixed_address /*= nullpt
 bool MemoryArena::ReleaseReservedPtr(void* address, size_t size)
 {
   bool result;
-#if defined(_WIN32)
-  result = static_cast<bool>(VirtualFree(address, 0, MEM_RELEASE));
-#elif defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
   result = (munmap(address, size) >= 0);
 #else
   result = false;
@@ -494,15 +382,7 @@ bool MemoryArena::ReleaseReservedPtr(void* address, size_t size)
 
 bool MemoryArena::SetPageProtection(void* address, size_t length, bool readable, bool writable, bool executable)
 {
-#if defined(_WIN32)
-  static constexpr DWORD protection_table[2][2][2] = {
-    {{PAGE_NOACCESS, PAGE_EXECUTE}, {PAGE_WRITECOPY, PAGE_EXECUTE_WRITECOPY}},
-    {{PAGE_READONLY, PAGE_EXECUTE_READ}, {PAGE_READWRITE, PAGE_EXECUTE_READWRITE}}};
-
-  DWORD old_protect;
-  return static_cast<bool>(
-    VirtualProtect(address, length, protection_table[readable][writable][executable], &old_protect));
-#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
   const int prot = (readable ? PROT_READ : 0) | (writable ? PROT_WRITE : 0) | (executable ? PROT_EXEC : 0);
   return (mprotect(address, length, prot) >= 0);
 #else

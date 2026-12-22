@@ -38,7 +38,6 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-switch")
 set(CPU_ARCH "x64")
 set(USE_EGL OFF)
 set(USE_WAYLAND OFF)
-set(USE_D3D12 OFF)
 set(USE_FBDEV OFF)
 set(USE_EVDEV OFF)
 set(THREADS_PREFER_PTHREAD_FLAG ON)
@@ -339,7 +338,7 @@ set(FFMPEG_LIBRARIES "${FFMPEG_PREFIX}/lib/libavformat.a" "${FFMPEG_PREFIX}/lib/
 set_source_files_properties(src/video_ffmpeg.cpp src/sinden_mjpeg.cpp PROPERTIES INCLUDE_DIRECTORIES "${FFMPEG_PREFIX}/include")
 
 add_executable(swanstation ${frontend_sources} ${frontend_cxx17_sources} ${core_glue_sources})
-target_link_libraries(swanstation PRIVATE hui core common glad vulkan-loader libretro-common stb xxhash miniz smb2 nfs rcheevos mbedtls_fe
+target_link_libraries(swanstation PRIVATE hui core common vulkan-loader libretro-common stb xxhash miniz smb2 nfs rcheevos mbedtls_fe
 	glslang glslang-default-resource-limits ${FFMPEG_LIBRARIES})
 target_include_directories(swanstation PRIVATE src ${ROOT}/src/libretro
 	${ROOT}/dep/stb/include ${CMAKE_BINARY_DIR}/gen ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nis

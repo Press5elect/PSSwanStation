@@ -5,32 +5,21 @@
 #include "string_util.h"
 #include <cstring>
 
-#ifdef __APPLE__
-#include <mach-o/dyld.h>
-#include <stdlib.h>
-#include <sys/param.h>
-#else
 // alloca() on Microsoft Windows. Be careful because the header differs wildly
 // between operating systems.
 #  ifdef HAVE_MALLOC_H
 #    include <malloc.h>
 #  endif
-#endif
 
 #ifdef __FreeBSD__
 #include <sys/sysctl.h>
 #endif
 
-#if defined(_WIN32)
-#include <shlobj.h>
-#include "windows_headers.h"
-#else
 #include <dirent.h>
 #include <errno.h>
 #include <limits.h>
 #include <sys/types.h>
 #include <unistd.h>
-#endif
 
 #include <compat/strl.h>
 #include <encodings/utf.h>
@@ -160,17 +149,12 @@ namespace FileSystem {
 
 bool IsAbsolutePath(const std::string_view& path)
 {
-#ifdef _WIN32
-  return (path.length() >= 3 && ((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z')) &&
-          path[1] == ':' && (path[2] == '/' || path[2] == '\\'));
-#else
   // A URI ("smb://server/share/file", which a frontend's VFS opens) names its
   // file whole, as a path from the root does: it is not relative to the
   // playlist or cue sheet that mentions it.
   if (path.find("://") != std::string_view::npos)
     return true;
   return (path.length() >= 1 && path[0] == '/');
-#endif
 }
 
 std::string_view StripExtension(const std::string_view& path)
@@ -199,16 +183,6 @@ static std::string_view::size_type GetLastSeperatorPosition(const std::string_vi
   if (include_separator && last_separator != std::string_view::npos)
     last_separator++;
 
-#if defined(_WIN32)
-  std::string_view::size_type other_last_separator = filename.rfind('\\');
-  if (other_last_separator != std::string_view::npos)
-  {
-    if (include_separator)
-      other_last_separator++;
-    if (last_separator == std::string_view::npos || other_last_separator > last_separator)
-      last_separator = other_last_separator;
-  }
-#endif
 
   return last_separator;
 }
@@ -324,138 +298,6 @@ bool WriteBinaryFile(const char* filename, const void* data, size_t data_length)
   return true;
 }
 
-#ifdef _WIN32
-static uint32_t RecursiveFindFiles(const char* OriginPath, const char* ParentPath, const char* Path, const char* Pattern,
-                              uint32_t Flags, FileSystem::FindResultsArray* pResults)
-{
-  std::string tempStr;
-  if (Path)
-  {
-    if (ParentPath)
-      tempStr = StringUtil::StdStringFromFormat("%s\\%s\\%s\\*", OriginPath, ParentPath, Path);
-    else
-      tempStr = StringUtil::StdStringFromFormat("%s\\%s\\*", OriginPath, Path);
-  }
-  else
-  {
-    tempStr = StringUtil::StdStringFromFormat("%s\\*", OriginPath);
-  }
-
-  // holder for utf-8 conversion
-  WIN32_FIND_DATAW wfd;
-
-  wchar_t *a   = utf8_to_utf16_string_alloc(tempStr.c_str());
-  HANDLE hFind = FindFirstFileW(a, &wfd);
-  free(a);
-  if (hFind == INVALID_HANDLE_VALUE)
-    return 0;
-
-  // small speed optimization for '*' case
-  bool hasWildCards = false;
-  bool wildCardMatchAll = false;
-  uint32_t nFiles = 0;
-  if (std::strpbrk(Pattern, "*?") != nullptr)
-  {
-    hasWildCards = true;
-    wildCardMatchAll = !(std::strcmp(Pattern, "*"));
-  }
-
-  // iterate results
-  do
-  {
-    if (wfd.dwFileAttributes & FILE_ATTRIBUTE_HIDDEN && !(Flags & FILESYSTEM_FIND_HIDDEN_FILES))
-      continue;
-
-    if (wfd.cFileName[0] == L'.')
-    {
-      if (wfd.cFileName[1] == L'\0' || (wfd.cFileName[1] == L'.' && wfd.cFileName[2] == L'\0'))
-        continue;
-    }
-
-    char *utf8_filename = utf16_to_utf8_string_alloc(wfd.cFileName);
-    if (!utf8_filename)
-      continue;
-
-    FILESYSTEM_FIND_DATA outData;
-
-    if (wfd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-    {
-      if (Flags & FILESYSTEM_FIND_RECURSIVE)
-      {
-        // recurse into this directory
-        if (ParentPath != nullptr)
-        {
-          std::string recursiveDir = StringUtil::StdStringFromFormat("%s\\%s", ParentPath, Path);
-          nFiles += RecursiveFindFiles(OriginPath, recursiveDir.c_str(), utf8_filename, Pattern, Flags, pResults);
-        }
-        else
-          nFiles += RecursiveFindFiles(OriginPath, Path, utf8_filename, Pattern, Flags, pResults);
-      }
-
-      free(utf8_filename);
-      continue;
-    }
-    else
-    {
-      if (!(Flags & FILESYSTEM_FIND_FILES))
-      {
-	free(utf8_filename);
-        continue;
-      }
-    }
-
-    // match the filename
-    if (hasWildCards)
-    {
-      if (!wildCardMatchAll && !StringUtil::WildcardMatch(utf8_filename, Pattern))
-      {
-	free(utf8_filename);
-        continue;
-      }
-    }
-    else
-    {
-      if (std::strcmp(utf8_filename, Pattern) != 0)
-      {
-	free(utf8_filename);
-        continue;
-      }
-    }
-
-    // add file to list
-    // TODO string formatter, clean this mess..
-    if (!(Flags & FILESYSTEM_FIND_RELATIVE_PATHS))
-    {
-      if (ParentPath != nullptr)
-        outData.FileName =
-          StringUtil::StdStringFromFormat("%s\\%s\\%s\\%s", OriginPath, ParentPath, Path, utf8_filename);
-      else if (Path != nullptr)
-        outData.FileName = StringUtil::StdStringFromFormat("%s\\%s\\%s", OriginPath, Path, utf8_filename);
-      else
-        outData.FileName = StringUtil::StdStringFromFormat("%s\\%s", OriginPath, utf8_filename);
-    }
-    else
-    {
-      if (ParentPath != nullptr)
-        outData.FileName = StringUtil::StdStringFromFormat("%s\\%s\\%s", ParentPath, Path, utf8_filename);
-      else if (Path != nullptr)
-        outData.FileName = StringUtil::StdStringFromFormat("%s\\%s", Path, utf8_filename);
-      else
-        outData.FileName = std::string(utf8_filename);
-    }
-
-    outData.Size = (uint64_t)wfd.nFileSizeHigh << 32 | (uint64_t)wfd.nFileSizeLow;
-
-    nFiles++;
-    pResults->push_back(std::move(outData));
-    free(utf8_filename);
-  } while (FindNextFileW(hFind, &wfd) == TRUE);
-  FindClose(hFind);
-
-  return nFiles;
-}
-
-#else
 static uint32_t RecursiveFindFiles(const char* OriginPath, const char* ParentPath, const char* Path, const char* Pattern,
                               uint32_t Flags, FindResultsArray* pResults)
 {
@@ -578,7 +420,6 @@ static uint32_t RecursiveFindFiles(const char* OriginPath, const char* ParentPat
   closedir(pDir);
   return nFiles;
 }
-#endif
 
 bool FindFiles(const char* Path, const char* Pattern, uint32_t Flags, FindResultsArray* pResults)
 {

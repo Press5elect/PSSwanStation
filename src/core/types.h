@@ -54,12 +54,7 @@ enum class PGXPMode : uint8_t
 
 enum class GPURenderer : uint8_t
 {
-#ifdef _WIN32
-  HardwareD3D11,
-  HardwareD3D12,
-#endif
   HardwareVulkan,
-  HardwareOpenGL,
   Software,
   Count
 };

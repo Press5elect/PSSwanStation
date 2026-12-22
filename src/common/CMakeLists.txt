@@ -29,14 +29,6 @@ add_library(common
   file_system.h
   image.cpp
   image.h
-  gl/program.cpp
-  gl/program.h
-  gl/shader_cache.cpp
-  gl/shader_cache.h
-  gl/stream_buffer.cpp
-  gl/stream_buffer.h
-  gl/texture.cpp
-  gl/texture.h
   hash_combine.h
   heap_array.h
   iso_reader.cpp
@@ -92,53 +84,8 @@ add_library(common
 target_include_directories(common PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(common PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../../dep/libretro-common/include")
-target_link_libraries(common PRIVATE glad stb Threads::Threads chdr-static vulkan-loader miniz xxhash)
+target_link_libraries(common PRIVATE stb Threads::Threads chdr-static vulkan-loader miniz xxhash)
 target_compile_definitions(common PRIVATE -D__LIBRETRO__)
-
-if(WIN32)
-  target_sources(common PRIVATE
-    d3d11/shader_compiler.cpp
-    d3d11/shader_compiler.h
-    d3d11/staging_texture.cpp
-    d3d11/staging_texture.h
-    d3d11/stream_buffer.cpp
-    d3d11/stream_buffer.h
-    d3d11/texture.cpp
-    d3d11/texture.h
-    d3d_common/embedded_shaders.cpp
-    d3d_common/embedded_shaders.h
-    display.hlsl.h
-    windows_headers.h
-  )
-  if(USE_D3D12)
-    target_sources(common PRIVATE
-      d3d12/context.cpp
-      d3d12/context.h
-      d3d12/descriptor_heap_manager.cpp
-      d3d12/descriptor_heap_manager.h
-      d3d12/shader_cache.cpp
-      d3d12/shader_cache.h
-      d3d12/staging_texture.cpp
-      d3d12/staging_texture.h
-      d3d12/stream_buffer.cpp
-      d3d12/stream_buffer.h
-      d3d12/texture.cpp
-      d3d12/texture.h
-      d3d12/util.cpp
-      d3d12/util.h
-    )
-  endif()
-
-endif()
-
-if(ANDROID)
-  target_link_libraries(common PRIVATE log)
-endif()
-
-if(APPLE)
-  # Needed for Vulkan Swap Chain.
-  target_link_libraries(common PRIVATE "objc")
-endif()
 
 if(${CMAKE_SYSTEM_NAME} STREQUAL "Linux")
   # We need -lrt for shm_unlink

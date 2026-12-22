@@ -2,28 +2,12 @@
 #include "common/platform.h"
 #include "cpu_types.h"
 
-#if defined(CPU_X64)
 
 // We need to include windows.h before xbyak does..
-#ifdef _WIN32
-#include "common/windows_headers.h"
-#endif
 
 #define XBYAK_NO_OP_NAMES 1
 #include "xbyak.h"
 
-#elif defined(CPU_AARCH32)
-
-#include "vixl/aarch32/constants-aarch32.h"
-#include "vixl/aarch32/instructions-aarch32.h"
-#include "vixl/aarch32/macro-assembler-aarch32.h"
-
-#elif defined(CPU_AARCH64)
-
-#include "vixl/aarch64/constants-aarch64.h"
-#include "vixl/aarch64/macro-assembler-aarch64.h"
-
-#endif
 
 namespace CPU {
 
@@ -61,7 +45,6 @@ enum class Condition : uint8_t
   Zero
 };
 
-#if defined(CPU_X64)
 
 using HostReg = unsigned;
 using CodeEmitter = Xbyak::CodeGenerator;
@@ -78,61 +61,12 @@ constexpr uint32_t MAX_FAR_HOST_BYTES_PER_INSTRUCTION = 128;
 constexpr uint32_t CODE_STORAGE_ALIGNMENT = 4096;
 
 // ABI selection
-#if defined(_WIN32)
-#define ABI_WIN64 1
-#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__) || defined(__HAIKU__) || defined(__FreeBSD__)
+#if defined(__linux__) || defined(__FreeBSD__)
 #define ABI_SYSV 1
 #else
 #error Unknown ABI.
 #endif
 
-#elif defined(CPU_AARCH32)
-
-using HostReg = unsigned;
-using CodeEmitter = vixl::aarch32::MacroAssembler;
-using LabelType = vixl::aarch32::Label;
-constexpr uint32_t HostReg_Count = vixl::aarch32::kNumberOfRegisters;
-constexpr HostReg HostReg_Invalid = static_cast<HostReg>(HostReg_Count);
-constexpr RegSize HostPointerSize = RegSize_32;
-
-// A reasonable "maximum" number of bytes per instruction.
-constexpr uint32_t MAX_NEAR_HOST_BYTES_PER_INSTRUCTION = 64;
-constexpr uint32_t MAX_FAR_HOST_BYTES_PER_INSTRUCTION = 128;
-
-// Alignment of code stoarge.
-constexpr uint32_t CODE_STORAGE_ALIGNMENT = 4096;
-
-#elif defined(CPU_AARCH64)
-
-using HostReg = unsigned;
-using CodeEmitter = vixl::aarch64::MacroAssembler;
-using LabelType = vixl::aarch64::Label;
-constexpr uint32_t HostReg_Count = vixl::aarch64::kNumberOfRegisters;
-constexpr HostReg HostReg_Invalid = static_cast<HostReg>(HostReg_Count);
-constexpr RegSize HostPointerSize = RegSize_64;
-
-// A reasonable "maximum" number of bytes per instruction.
-constexpr uint32_t MAX_NEAR_HOST_BYTES_PER_INSTRUCTION = 64;
-constexpr uint32_t MAX_FAR_HOST_BYTES_PER_INSTRUCTION = 128;
-
-// Alignment of code stoarge.
-constexpr uint32_t CODE_STORAGE_ALIGNMENT = 4096;
-
-#else
-
-using HostReg = int;
-
-class CodeEmitter
-{
-};
-
-constexpr uint32_t HostReg_Count = 1;
-
-constexpr HostReg HostReg_Invalid = static_cast<HostReg>(HostReg_Count);
-constexpr RegSize HostPointerSize = RegSize_64;
-constexpr bool SHIFTS_ARE_IMPLICITLY_MASKED = false;
-
-#endif
 
 struct LoadStoreBackpatchInfo
 {

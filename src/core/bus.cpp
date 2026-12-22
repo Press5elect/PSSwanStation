@@ -19,11 +19,6 @@
 #include <cstring>
 #include <tuple>
 #include <utility>
-// Disable MSVC unreachable code warnings for code that actually get reached
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4702) // warning C4702: unreachable code
-#endif
 
 namespace Bus {
 
@@ -378,15 +373,12 @@ void UpdateFastmemViews(CPUFastmemMode mode)
     };
 
     auto ReserveRegion = [](uint32_t start_address, uint32_t end_address_inclusive) {
-    // We don't reserve memory regions on Android because the app could be subject to address space size limitations.
-#ifndef __ANDROID__
       uint8_t* map_address = m_fastmem_base + start_address;
       auto view = m_memory_arena.CreateReservedView(end_address_inclusive - start_address + 1, map_address);
       if (!view)
         return;
 
       m_fastmem_reserved_views.push_back(std::move(view.value()));
-#endif
     };
 
     // KUSEG - cached
@@ -1814,7 +1806,3 @@ void UncheckedWriteMemoryWord(uint32_t address, uint32_t value)
 } // namespace Recompiler::Thunks
 
 } // namespace CPU
-
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif

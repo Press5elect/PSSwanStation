@@ -1,7 +1,4 @@
 #pragma once
-#ifdef _WIN32
-#include "windows_headers.h"
-#endif
 #include <retro_atomic.h>
 #include <retro_miscellaneous.h>
 #include <cstdint>

@@ -1,9 +1,6 @@
 #pragma once
 #include "types.h"
 
-#if defined(__APPLE__)
-#include <TargetConditionals.h>
-#endif
 
 class JitCodeBuffer
 {
@@ -43,11 +40,7 @@ public:
   /// and pthread_jit_write_protect_np, are API_UNAVAILABLE(ios, tvos): the
   /// embedded platforms have no per-thread W^X toggle, so there is nothing to
   /// call and the no-op below is the whole story there.
-#if defined(__APPLE__) && defined(__aarch64__) && TARGET_OS_OSX
-  static void WriteProtect(bool enabled);
-#else
   ALWAYS_INLINE static void WriteProtect(bool enabled) {}
-#endif
 
 private:
   uint8_t* m_code_ptr = nullptr;

@@ -12,13 +12,8 @@
 
 class ByteStream;
 
-#ifdef _WIN32
-#define FS_OSPATH_SEPARATOR_CHARACTER '\\'
-#define FS_OSPATH_SEPARATOR_STR "\\"
-#else
 #define FS_OSPATH_SEPARATOR_CHARACTER '/'
 #define FS_OSPATH_SEPARATOR_STR "/"
-#endif
 
 inline constexpr uint32_t FILESYSTEM_FILE_ATTRIBUTE_DIRECTORY = 1;
 

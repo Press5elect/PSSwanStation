@@ -27,18 +27,12 @@ static constexpr uint32_t INVALIDATE_THRESHOLD_TO_DISABLE_LINKING = 10;
 
 // Currently remapping the code buffer doesn't work in macOS or Haiku.
 // PS5: a title's own image cannot be made executable; the buffer is allocated.
-#if !defined(__HAIKU__) && !defined(__APPLE__) && !defined(__PROSPERO__)
+#if !defined(__PROSPERO__)
 #define USE_STATIC_CODE_BUFFER 1
 #endif
 
-#if defined(CPU_AARCH32)
-// Use a smaller code buffer size on AArch32 to have a better chance of being in range.
-static constexpr uint32_t RECOMPILER_CODE_CACHE_SIZE = 16 * 1024 * 1024;
-static constexpr uint32_t RECOMPILER_FAR_CODE_CACHE_SIZE = 8 * 1024 * 1024;
-#else
 static constexpr uint32_t RECOMPILER_CODE_CACHE_SIZE = 32 * 1024 * 1024;
 static constexpr uint32_t RECOMPILER_FAR_CODE_CACHE_SIZE = 16 * 1024 * 1024;
-#endif
 #define CODE_WRITE_FAULT_THRESHOLD_FOR_SLOWMEM 10
 
 #ifdef USE_STATIC_CODE_BUFFER

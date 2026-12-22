@@ -3,12 +3,8 @@
 #include "platform.h"
 #include <algorithm>
 #include <cstring>
-#if defined(_WIN32)
-#include "windows_headers.h"
-#else
 #include <errno.h>
 #include <sys/mman.h>
-#endif
 
 #if defined(__PROSPERO__)
 // PS5: executable memory comes from the payload SDK fork's platform layer
@@ -17,14 +13,7 @@
 #include <ps5platform/exec.h>
 #endif
 
-#if defined(__APPLE__) && defined(__aarch64__)
-// pthread_jit_write_protect_np()
-#include <pthread.h>
-#endif
 
-#if defined(__APPLE__)
-#include <libkern/OSCacheControl.h>
-#endif
 
 JitCodeBuffer::JitCodeBuffer() = default;
 
@@ -39,23 +28,15 @@ bool JitCodeBuffer::Allocate(uint32_t size /* = 64 * 1024 * 1024 */, uint32_t fa
 
   m_total_size = size + far_code_size;
 
-#if defined(_WIN32)
-  m_code_ptr = static_cast<uint8_t*>(VirtualAlloc(nullptr, m_total_size, MEM_COMMIT, PAGE_EXECUTE_READWRITE));
-  if (!m_code_ptr)
-    return false;
-#elif defined(__PROSPERO__)
+#if defined(__PROSPERO__)
   // Within 2 GiB of the title's code, so the recompiler's calls into the
   // emulator reach it with 32-bit displacements.
   m_code_ptr = static_cast<uint8_t*>(
     ps5_exec_allocate(m_total_size, reinterpret_cast<uintptr_t>(&ps5_exec_allocate)));
   if (!m_code_ptr)
     return false;
-#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__) || defined(__HAIKU__) || defined(__FreeBSD__)
+#elif defined(__linux__) || defined(__FreeBSD__)
   int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#if defined(__APPLE__) && defined(__aarch64__)
-  // MAP_JIT and toggleable write protection is required on Apple Silicon.
-  flags |= MAP_JIT;
-#endif
 
   m_code_ptr = static_cast<uint8_t*>(mmap(nullptr, m_total_size, PROT_READ | PROT_WRITE | PROT_EXEC, flags, -1, 0));
   if (!m_code_ptr)
@@ -85,27 +66,11 @@ bool JitCodeBuffer::Initialize(void* buffer, uint32_t size, uint32_t far_code_si
   if ((far_code_size > 0 && guard_size >= far_code_size) || (far_code_size + (guard_size * 2)) > size)
     return false;
 
-#if defined(_WIN32)
-  DWORD old_protect = 0;
-  if (!VirtualProtect(buffer, size, PAGE_EXECUTE_READWRITE, &old_protect))
-    return false;
-
-  if (guard_size > 0)
-  {
-    DWORD old_guard_protect = 0;
-    uint8_t* guard_at_end = (static_cast<uint8_t*>(buffer) + size) - guard_size;
-    if (!VirtualProtect(buffer, guard_size, PAGE_NOACCESS, &old_guard_protect) ||
-        !VirtualProtect(guard_at_end, guard_size, PAGE_NOACCESS, &old_guard_protect))
-      return false;
-  }
-
-  m_code_ptr = static_cast<uint8_t*>(buffer);
-  m_old_protection = static_cast<uint32_t>(old_protect);
-#elif defined(__PROSPERO__)
+#if defined(__PROSPERO__)
   // A buffer in the title's own image cannot be given execute: the caller
   // falls back to Allocate().
   return false;
-#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__) || defined(__HAIKU__) || defined(__FreeBSD__)
+#elif defined(__linux__) || defined(__FreeBSD__)
   if (mprotect(buffer, size, PROT_READ | PROT_WRITE | PROT_EXEC) != 0)
     return false;
 
@@ -145,20 +110,15 @@ void JitCodeBuffer::Destroy()
 {
   if (m_owns_buffer)
   {
-#if defined(_WIN32)
-    VirtualFree(m_code_ptr, 0, MEM_RELEASE);
-#elif defined(__PROSPERO__)
+#if defined(__PROSPERO__)
     ps5_exec_release(m_code_ptr);
-#elif defined(__linux__) || defined(__ANDROID__) || defined(__APPLE__) || defined(__HAIKU__) || defined(__FreeBSD__)
+#elif defined(__linux__) || defined(__FreeBSD__)
     munmap(m_code_ptr, m_total_size);
 #endif
   }
   else if (m_code_ptr)
   {
-#if defined(_WIN32)
-    DWORD old_protect = 0;
-    VirtualProtect(m_code_ptr, m_total_size, m_old_protection, &old_protect);
-#elif defined(__PROSPERO__)
+#if defined(__PROSPERO__)
     // never reached: Initialize() refuses on this platform
 #else
     mprotect(m_code_ptr, m_total_size, m_old_protection);
@@ -192,10 +152,6 @@ void JitCodeBuffer::CommitCode(uint32_t length)
   if (length == 0)
     return;
 
-#if defined(CPU_AARCH32) || defined(CPU_AARCH64)
-  // ARM instruction and data caches are not coherent, we need to flush after every block.
-  FlushInstructionCache(m_free_code_ptr, length);
-#endif
 
   m_free_code_ptr += length;
   m_code_used += length;
@@ -206,10 +162,6 @@ void JitCodeBuffer::CommitFarCode(uint32_t length)
   if (length == 0)
     return;
 
-#if defined(CPU_AARCH32) || defined(CPU_AARCH64)
-  // ARM instruction and data caches are not coherent, we need to flush after every block.
-  FlushInstructionCache(m_free_far_code_ptr, length);
-#endif
 
   m_free_far_code_ptr += length;
   m_far_code_used += length;
@@ -252,35 +204,10 @@ void JitCodeBuffer::Align(uint32_t alignment, uint8_t padding_value)
 
 void JitCodeBuffer::FlushInstructionCache(void* address, uint32_t size)
 {
-#if defined(_WIN32)
-  ::FlushInstructionCache(GetCurrentProcess(), address, size);
-#elif defined(__APPLE__)
-  // Apple's own call for this, and the one clang lowers __builtin___clear_cache
-  // to on macOS anyway. Not on iOS or tvOS, where the builtin becomes a call to
-  // ___clear_cache instead - a compiler-rt symbol those SDKs do not ship, so
-  // the link ends in "Undefined symbols for architecture arm64".
-  sys_icache_invalidate(address, size);
-#elif defined(__GNUC__) || defined(__clang__)
+#if defined(__GNUC__) || defined(__clang__)
   __builtin___clear_cache(reinterpret_cast<char*>(address), reinterpret_cast<char*>(address) + size);
 #else
 #error Unknown platform.
 #endif
 }
 
-#if defined(__APPLE__) && defined(__aarch64__) && TARGET_OS_OSX
-
-void JitCodeBuffer::WriteProtect(bool enabled)
-{
-  static bool initialized = false;
-  static bool needs_write_protect = false;
-
-  if (!initialized)
-  {
-    initialized = true;
-    needs_write_protect = (pthread_jit_write_protect_supported_np() != 0);
-  }
-
-  if (needs_write_protect)
-    pthread_jit_write_protect_np(enabled ? 1 : 0);
-}
-#endif

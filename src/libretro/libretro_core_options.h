@@ -287,13 +287,6 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    "enhancement",
    {
      {"Auto", "Hardware (Auto)"},
-#ifdef WIN32
-     {"D3D11", "Hardware (D3D11)"},
-#ifdef USE_D3D12
-     {"D3D12", "Hardware (D3D12)"},
-#endif
-#endif
-     {"OpenGL", "Hardware (OpenGL)"},
      {"Vulkan", "Hardware (Vulkan)"},
      {"Software", "Software"},
      {NULL, NULL},
@@ -2069,9 +2062,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    {
      {"Disabled", "Disabled (Slower)"},
      {"LUT", "LUT (Faster)"},
-#if defined(CPU_X64) || defined(CPU_AARCH64)
      {"MMap", "MMap (Hardware, Faster, 64-Bit Only)"},
-#endif
      {NULL, NULL},
    },
     "LUT"
@@ -2093,7 +2084,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
    "Enable VRAM Write Texture Replacement",
    NULL,
    "Replace 'VRAM write textures' with DuckStation-formatted texture packs from the 'swanstation/textures' folder inside "
-   "the frontend's system directory. This only works with the Vulkan and D3D11 (where available) renderers.",
+   "the frontend's system directory. This only works with the Vulkan renderer.",
    NULL,
    "advanced",
    {

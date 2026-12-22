@@ -2,9 +2,6 @@
 #include <cctype>
 #include <cstdio>
 
-#ifdef _WIN32
-#include "windows_headers.h"
-#endif
 
 namespace StringUtil {
 
@@ -22,11 +19,7 @@ std::string StdStringFromFormatV(const char* format, std::va_list ap)
   std::va_list ap_copy;
   va_copy(ap_copy, ap);
 
-#ifdef _WIN32
-  int len = _vscprintf(format, ap_copy);
-#else
   int len = std::vsnprintf(nullptr, 0, format, ap_copy);
-#endif
   va_end(ap_copy);
 
   std::string ret;

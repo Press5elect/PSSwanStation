@@ -3,11 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
-#ifdef _WIN32
-#define CASE_N_COMPARE _strnicmp
-#else
 #define CASE_N_COMPARE strncasecmp
-#endif
 
 // globals
 const String::StringData String::s_EmptyStringData = {const_cast<char*>(""), 0, 1, -1, true};

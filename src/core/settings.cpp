@@ -302,11 +302,7 @@ const char* Settings::GetCPUFastmemModeName(CPUFastmemMode mode)
 }
 
 static constexpr auto s_gpu_renderer_names = make_array(
-#ifdef _WIN32
-  "D3D11",
-  "D3D12",
-#endif
-  "Vulkan", "OpenGL", "Software");
+  "Vulkan", "Software");
 
 std::optional<GPURenderer> Settings::ParseRendererName(const char* str)
 {

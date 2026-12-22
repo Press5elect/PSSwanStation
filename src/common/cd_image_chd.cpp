@@ -1,6 +1,3 @@
-#if defined(_MSC_VER) && !defined(_CRT_SECURE_NO_WARNINGS)
-#define _CRT_SECURE_NO_WARNINGS
-#endif
 
 #include "align.h"
 #include "cd_image.h"
@@ -426,7 +423,6 @@ ALWAYS_INLINE static void CopyAndSwap(void* dst_ptr, const uint8_t* src_ptr, uin
   std::memcpy(dst_ptr, src_ptr, data_size);
 #else
   uint8_t* dst_ptr_byte = static_cast<uint8_t*>(dst_ptr);
-#if defined(CPU_X64) || defined(CPU_AARCH64)
   const uint32_t num_values = data_size / 8;
   for (uint32_t i = 0; i < num_values; i++)
   {
@@ -437,29 +433,6 @@ ALWAYS_INLINE static void CopyAndSwap(void* dst_ptr, const uint8_t* src_ptr, uin
     src_ptr += sizeof(value);
     dst_ptr_byte += sizeof(value);
   }
-#elif defined(CPU_X86) || defined(CPU_ARM)
-  const uint32_t num_values = data_size / 4;
-  for (uint32_t i = 0; i < num_values; i++)
-  {
-    uint32_t value;
-    std::memcpy(&value, src_ptr, sizeof(value));
-    value = ((value >> 8) & UINT32_C(0x00FF00FF)) | ((value << 8) & UINT32_C(0xFF00FF00));
-    std::memcpy(dst_ptr_byte, &value, sizeof(value));
-    src_ptr += sizeof(value);
-    dst_ptr_byte += sizeof(value);
-  }
-#else
-  const uint32_t num_values = data_size / sizeof(uint16_t);
-  for (uint32_t i = 0; i < num_values; i++)
-  {
-    uint16_t value;
-    std::memcpy(&value, src_ptr, sizeof(value));
-    value = (value << 8) | (value >> 8);
-    std::memcpy(dst_ptr_byte, &value, sizeof(value));
-    src_ptr += sizeof(value);
-    dst_ptr_byte += sizeof(value);
-  }
-#endif
 #endif
 }
 

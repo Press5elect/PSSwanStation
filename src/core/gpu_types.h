@@ -227,10 +227,6 @@ static constexpr int32_t DITHER_MATRIX[DITHER_MATRIX_SIZE][DITHER_MATRIX_SIZE] =
                                                                               {-3, +1, -4, +0},  // row 2
                                                                               {+3, -1, +2, -2}}; // row 3
 
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4200) // warning C4200: nonstandard extension used: zero-sized array in struct/union
-#endif
 
 enum class GPUBackendCommandType : uint8_t
 {
@@ -391,6 +387,3 @@ struct GPUBackendDrawLineCommand : public GPUBackendDrawCommand
   Vertex vertices[0];
 };
 
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif

@@ -203,11 +203,7 @@ struct Settings
   static const char* GetMultitapModeName(MultitapMode mode);
 
   // Default to D3D11 on Windows as it's more performant and at this point, less buggy.
-#ifdef _WIN32
-  static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareD3D11;
-#else
-  static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareOpenGL;
-#endif
+  static constexpr GPURenderer DEFAULT_GPU_RENDERER = GPURenderer::HardwareVulkan;
   static constexpr GPUTextureFilter DEFAULT_GPU_TEXTURE_FILTER = GPUTextureFilter::Nearest;
   static constexpr GPUDownsampleMode DEFAULT_GPU_DOWNSAMPLE_MODE = GPUDownsampleMode::Disabled;
   static constexpr ConsoleRegion DEFAULT_CONSOLE_REGION = ConsoleRegion::Auto;
@@ -239,11 +235,7 @@ struct Settings
   static constexpr LogLevel DEFAULT_LOG_LEVEL = LogLevel::Info;
 
   // Android doesn't create settings until they're first opened, so we have to override the defaults here.
-#ifndef __ANDROID__
   static constexpr bool DEFAULT_FAST_BOOT_VALUE = false;
-#else
-  static constexpr bool DEFAULT_FAST_BOOT_VALUE = true;
-#endif
 };
 
 extern Settings g_settings;

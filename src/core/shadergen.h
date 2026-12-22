@@ -10,19 +10,14 @@ public:
   ShaderGen(HostDisplay::RenderAPI render_api, bool supports_dual_source_blend);
   ~ShaderGen();
 
-  static bool UseGLSLBindingLayout();
-
   std::string GenerateScreenQuadVertexShader();
   std::string GenerateUVQuadVertexShader();
   std::string GenerateCopyFragmentShader();
 
 protected:
-  ALWAYS_INLINE bool IsVulkan() const { return (m_render_api == HostDisplay::RenderAPI::Vulkan); }
-
   const char* GetInterpolationQualifier(bool interface_block, bool centroid_interpolation, bool sample_interpolation,
                                         bool is_out) const;
 
-  void SetGLSLVersionString();
   void DefineMacro(std::stringstream& ss, const char* name, bool enabled);
   void WriteHeader(std::stringstream& ss);
   void WriteUniformBufferDeclaration(std::stringstream& ss, bool push_constant_on_vulkan);
@@ -42,10 +37,5 @@ protected:
                                  bool noperspective_color = false);
 
   HostDisplay::RenderAPI m_render_api;
-  bool m_glsl;
   bool m_supports_dual_source_blend;
-  bool m_use_glsl_interface_blocks;
-  bool m_use_glsl_binding_layout;
-
-  std::string m_glsl_version_string;
 };

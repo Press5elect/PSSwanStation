@@ -30,21 +30,6 @@ template<typename T, std::size_t rank, std::size_t... sizes>
 struct DimensionalArrayExplicitRank;
 
 // Workaround for VS2017 & VS 16.9.x
-#if defined(_MSC_VER)
-
-template<std::size_t rank, std::size_t... sizes>
-struct GetRankSize
-{
-  static constexpr std::size_t size_array[] = {sizes...};
-  static constexpr std::size_t value = size_array[rank - 1];
-};
-
-template<typename T, std::size_t rank, std::size_t... sizes>
-using GetArrayImplType =
-  std::array<std::conditional_t<rank == 1, T, DimensionalArrayExplicitRank<T, rank - 1, sizes...>>,
-             GetRankSize<rank, sizes...>::value>;
-
-#else
 
 template<std::size_t rank, std::size_t... sizes>
 constexpr std::size_t GetRankSize()
@@ -58,7 +43,6 @@ using GetArrayImplType =
   std::array<std::conditional_t<rank == 1, T, DimensionalArrayExplicitRank<T, rank - 1, sizes...>>,
              GetRankSize<rank, sizes...>()>;
 
-#endif
 
 template<typename T, std::size_t rank_param, std::size_t... sizes>
 struct DimensionalArrayExplicitRank : public GetArrayImplType<T, rank_param, sizes...>

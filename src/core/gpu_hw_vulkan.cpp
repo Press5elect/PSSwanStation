@@ -1144,10 +1144,6 @@ void GPU_HW_Vulkan::SetCapabilities()
   Log_InfoPrintf("Per-sample shading: %s", m_supports_per_sample_shading ? "supported" : "not supported");
   Log_InfoPrintf("Max multisamples: %u", m_max_multisamples);
 
-#ifdef __APPLE__
-  // Partial texture buffer uploads appear to be broken in macOS/MoltenVK.
-  m_use_ssbos_for_vram_writes = true;
-#else
   const uint32_t max_texel_buffer_elements = g_vulkan_context->GetDeviceLimits().maxTexelBufferElements;
   Log_InfoPrintf("Max texel buffer elements: %u", max_texel_buffer_elements);
   if (max_texel_buffer_elements < (VRAM_WIDTH * VRAM_HEIGHT))
@@ -1155,7 +1151,6 @@ void GPU_HW_Vulkan::SetCapabilities()
     Log_WarningPrintf("Texel buffer elements insufficient, using shader storage buffers instead.");
     m_use_ssbos_for_vram_writes = true;
   }
-#endif
 }
 
 void GPU_HW_Vulkan::DestroyResources()

@@ -36,8 +36,6 @@ add_library(core
     gpu_hw_texpage_finder.cpp
     gpu_hw_texture_pages.cpp
     gpu_hw.h
-    gpu_hw_opengl.cpp
-    gpu_hw_opengl.h
     gpu_hw_shadergen.cpp
     gpu_hw_shadergen.h
     gpu_hw_vulkan.cpp
@@ -120,21 +118,7 @@ set(RECOMPILER_SRCS
 target_include_directories(core PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_include_directories(core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(core PUBLIC Threads::Threads common miniz libretro-common vulkan-loader)
-target_link_libraries(core PRIVATE glad openbios stb xxhash)
-
-if(WIN32)
-  target_sources(core PRIVATE
-    gpu_hw_d3d11.cpp
-    gpu_hw_d3d11.h
-  )
-  if(USE_D3D12)
-    target_sources(core PRIVATE
-      gpu_hw_d3d12.cpp
-      gpu_hw_d3d12.h
-    )
-  endif()
-  target_link_libraries(core PRIVATE winmm.lib)
-endif()
+target_link_libraries(core PRIVATE openbios stb xxhash)
 
 if(${CPU_ARCH} STREQUAL "x64")
   target_include_directories(core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/../../dep/xbyak/xbyak")
@@ -150,20 +134,6 @@ if(${CPU_ARCH} STREQUAL "x64")
     cpu_recompiler_code_generator_x64.cpp
   )
   message("Building x64 recompiler")
-elseif(${CPU_ARCH} STREQUAL "aarch32")
-  target_compile_definitions(core PUBLIC "WITH_RECOMPILER=1")
-  target_sources(core PRIVATE ${RECOMPILER_SRCS}
-    cpu_recompiler_code_generator_aarch32.cpp
-  )
-  target_link_libraries(core PUBLIC vixl)
-  message("Building AArch32 recompiler")
-elseif(${CPU_ARCH} STREQUAL "aarch64")
-  target_compile_definitions(core PUBLIC "WITH_RECOMPILER=1" "WITH_MMAP_FASTMEM=1")
-  target_sources(core PRIVATE ${RECOMPILER_SRCS}
-    cpu_recompiler_code_generator_aarch64.cpp
-  )
-  target_link_libraries(core PUBLIC vixl)
-  message("Building AArch64 recompiler")
 else()
-  message("Not building recompiler")
+  message(FATAL_ERROR "Only x86-64 is supported")
 endif()

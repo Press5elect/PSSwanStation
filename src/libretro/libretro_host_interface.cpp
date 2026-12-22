@@ -23,7 +23,6 @@
 #include "libretro_audio_stream.h"
 #include "libretro_game_settings.h"
 #include "libretro_host_display.h"
-#include "core/gpu_hw_opengl.h"
 #include "libretro_settings_interface.h"
 #include "core/gpu_hw_vulkan.h"
 #include "version.h"
@@ -82,12 +81,6 @@ std::optional<uint32_t> FindDiskImage(const HostInterface::DiskControlInfo& info
 }
 } // namespace
 
-#ifdef WIN32
-#include "core/gpu_hw_d3d11.h"
-#ifdef USE_D3D12
-#include "core/gpu_hw_d3d12.h"
-#endif
-#endif
 
 RETRO_API unsigned retro_api_version(void)
 {
@@ -1287,7 +1280,7 @@ bool HostInterface::UpdateCoreOptionsDisplay(bool controller)
       .value_or(Settings::DEFAULT_GPU_RENDERER);
   const bool hardware_renderer = (gpu_renderer != GPURenderer::Software);
   const bool pgxp_enable = (hardware_renderer && si.GetBoolValue("GPU", "PGXPEnable", false));
-  const bool support_perspective = (pgxp_enable && gpu_renderer != GPURenderer::HardwareOpenGL);
+  const bool support_perspective = pgxp_enable;
 
   const MultitapMode multitap_mode =
     Settings::ParseMultitapModeName(si.GetStringValue("ControllerPorts", "MultitapMode", Settings::GetMultitapModeName(Settings::DEFAULT_MULTITAP_MODE)).c_str())
@@ -2246,23 +2239,9 @@ static std::optional<GPURenderer> RetroHwContextToRenderer(retro_hw_context_type
 {
   switch (type)
   {
-    case RETRO_HW_CONTEXT_OPENGL:
-    case RETRO_HW_CONTEXT_OPENGL_CORE:
-    case RETRO_HW_CONTEXT_OPENGLES3:
-    case RETRO_HW_CONTEXT_OPENGLES_VERSION:
-      return GPURenderer::HardwareOpenGL;
-
     case RETRO_HW_CONTEXT_VULKAN:
       return GPURenderer::HardwareVulkan;
 
-#ifdef WIN32
-    case RETRO_HW_CONTEXT_D3D11:
-      return GPURenderer::HardwareD3D11;
-#ifdef USE_D3D12
-    case RETRO_HW_CONTEXT_D3D12:
-      return GPURenderer::HardwareD3D12;
-#endif
-#endif
 
     default:
       return std::nullopt;
@@ -2273,21 +2252,9 @@ static std::optional<GPURenderer> RenderAPIToRenderer(HostDisplay::RenderAPI api
 {
   switch (api)
   {
-    case HostDisplay::RenderAPI::OpenGL:
-    case HostDisplay::RenderAPI::OpenGLES:
-      return GPURenderer::HardwareOpenGL;
-
     case HostDisplay::RenderAPI::Vulkan:
       return GPURenderer::HardwareVulkan;
 
-#ifdef WIN32
-    case HostDisplay::RenderAPI::D3D11:
-      return GPURenderer::HardwareD3D11;
-#ifdef USE_D3D12
-    case HostDisplay::RenderAPI::D3D12:
-      return GPURenderer::HardwareD3D12;
-#endif
-#endif
 
     default:
       return std::nullopt;
@@ -2327,29 +2294,10 @@ bool HostInterface::RequestHardwareRendererContext()
 
   switch (renderer)
   {
-#ifdef WIN32
-    case GPURenderer::HardwareD3D11:
-      m_hw_render_callback_valid = LibretroD3D11HostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
-      break;
-#ifdef USE_D3D12
-    case GPURenderer::HardwareD3D12:
-      m_hw_render_callback_valid = LibretroD3D12HostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
-      break;
-#endif
-#endif
 
     case GPURenderer::HardwareVulkan:
       m_hw_render_callback_valid = LibretroVulkanHostDisplay::RequestHardwareRendererContext(&m_hw_render_callback);
       break;
-
-    case GPURenderer::HardwareOpenGL:
-    {
-      const bool prefer_gles =
-        (preferred_renderer == RETRO_HW_CONTEXT_OPENGLES2 || preferred_renderer == RETRO_HW_CONTEXT_OPENGLES_VERSION);
-      m_hw_render_callback_valid =
-        LibretroOpenGLHostDisplay::RequestHardwareRendererContext(&m_hw_render_callback, prefer_gles);
-    }
-    break;
 
     default:
       Log_ErrorPrintf("Unhandled renderer %s", Settings::GetRendererName(renderer));
@@ -2416,24 +2364,10 @@ void HostInterface::SwitchToHardwareRenderer()
 
     switch (renderer.value())
     {
-      case GPURenderer::HardwareOpenGL:
-        display = std::make_unique<LibretroOpenGLHostDisplay>();
-        break;
-
       case GPURenderer::HardwareVulkan:
         display = std::make_unique<LibretroVulkanHostDisplay>();
         break;
 
-#ifdef WIN32
-      case GPURenderer::HardwareD3D11:
-        display = std::make_unique<LibretroD3D11HostDisplay>();
-        break;
-#ifdef USE_D3D12
-      case GPURenderer::HardwareD3D12:
-        display = std::make_unique<LibretroD3D12HostDisplay>();
-        break;
-#endif
-#endif
 
       default:
         Log_ErrorPrintf("Unhandled renderer '%s'", Settings::GetRendererName(renderer.value()));
@@ -2564,11 +2498,7 @@ unsigned HostInterface::DiskControlGetNumImages()
 
 bool HostInterface::DiskControlReplaceImageIndex(unsigned index, const retro_game_info* info)
 {
-#ifdef _MSC_VER
-#define CASE_COMPARE _stricmp
-#else
 #define CASE_COMPARE strcasecmp
-#endif
 
   if (System::IsShutdown() || !System::IsMediaTrayOpen() ||
       (index >= P_THIS->m_disk_control_info.image_count))

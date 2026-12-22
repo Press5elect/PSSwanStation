@@ -47,20 +47,13 @@
 
 #pragma once
 
-#if defined(_WIN32)
-
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
-
-#elif defined(__linux__)
+#if defined(__linux__)
 
 #include <sys/resource.h>
 #include <sys/time.h>
 #include <unistd.h>
 
-#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || \
+#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || \
   defined(__DragonFly__) || defined(__unix__)
 
 #include <pthread.h>
@@ -78,9 +71,7 @@ namespace ThreadPriority {
 // whatever priority the platform gave it.
 inline bool LowerCurrentThreadPriority()
 {
-#if defined(_WIN32)
-  return SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL) != 0;
-#elif defined(__linux__)
+#if defined(__linux__)
   // setpriority(PRIO_PROCESS, 0, +5) on Linux/NPTL targets the
   // calling THREAD, not the whole process - this is documented and
   // relied upon by many applications. +5 nice is the conventional
@@ -91,7 +82,7 @@ inline bool LowerCurrentThreadPriority()
   // privileges; +5 is far below the default 20 ceiling and works
   // for every reasonable launching shell.
   return setpriority(PRIO_PROCESS, 0, 5) == 0;
-#elif defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || \
+#elif defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__) || \
   defined(__DragonFly__) || defined(__unix__)
   // pthread_setschedparam under SCHED_OTHER. The range of valid
   // priorities is platform-specific; pick a value halfway between
