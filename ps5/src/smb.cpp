@@ -1331,15 +1331,14 @@ void loadConfig()
 			if (!folder.empty())
 				folders.push_back(folder);
 			else
-				diag::mark("share: network.cfg: \"%s\" is not nfs://server/path", value.c_str());
+				diag::mark("share: network.cfg: a path line is not nfs://server/path");
 		}
 		else if (key == "files" && !value.empty())
 		{
 			filesPlace = lowercase(value).rfind("nfs://", 0) == 0 ? nfs::addFolder(value)
 					: lowercase(value).rfind("ftp://", 0) == 0 ? std::string() : normalize(value);
 			if (filesPlace.empty())
-				diag::mark("share: network.cfg: \"files = %s\" is not an SMB or NFS folder (an FTP server is only read)",
-						value.c_str());
+				diag::mark("share: network.cfg: the files line is not an SMB or NFS folder (an FTP server is only read)");
 		}
 		else if (key == "path")
 		{
@@ -1347,7 +1346,7 @@ void loadConfig()
 			if (!folder.empty())
 				folders.push_back(folder);
 			else
-				diag::mark("smb: network.cfg: \"%s\" is not server/share/folder", value.c_str());
+				diag::mark("smb: network.cfg: a path line is not server/share/folder");
 		}
 		else if (key == "user")
 			account.user = value.empty() ? "guest" : value;
@@ -1372,6 +1371,7 @@ void loadConfig()
 	}
 	folders.erase(std::remove(folders.begin(), folders.end(), std::string()), folders.end());
 	install();
+	// (A line that is not understood is not told word for word: it may hold a password.)
 	for (const std::string& folder : folders)
 		diag::mark("share: games folder %s%s", folder.c_str(),
 				ftp::isPath(folder) || nfs::isPath(folder) ? "" : (" (user " + account.user + ")").c_str());

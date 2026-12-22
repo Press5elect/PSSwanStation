@@ -11,9 +11,10 @@
 	my files outside the title folder" on they live in /data/psswanstation
 	instead, which the console's sandbox hides from a title: it can only be
 	used on a start that left the sandbox (ps5/platform_ps5.cpp). The first
-	such start copies what the title's folder holds over there; the copies in
-	the title's folder stay, untouched from then on, as what a start without
-	the way out falls back to.
+	start in a new place copies there what the last place holds and the new
+	one does not (files-last.txt in the title's folder names the last); the
+	copies in the old place stay, untouched from then on, and nothing that is
+	in the new place already is written over.
 
 	The start marker is a file written when a start begins and removed once
 	the library has been on the screen for a while. Finding it at a start
@@ -27,6 +28,7 @@
 */
 #include "fe.h"
 
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -84,7 +86,11 @@ void copyTree(const std::string& from, const std::string& to, int depth, int& co
 {
 	DIR *dir = opendir(from.c_str());
 	if (dir == nullptr)
+	{
+		if (errno != ENOENT)
+			failed++;
 		return;
+	}
 	makeDir(to);
 	std::vector<std::string> names;
 	while (const dirent *entry = readdir(dir))
@@ -115,6 +121,10 @@ void copyTree(const std::string& from, const std::string& to, int depth, int& co
 		}
 	}
 }
+
+// files-last.txt's word for the title's folder, whose path is another in and
+// outside the sandbox.
+constexpr const char *TitleFolder = "title";
 
 std::string markerPath(const std::string& app)
 {
@@ -159,11 +169,31 @@ void makeFolders(const std::string& root)
 		makeDir(root + sub);
 }
 
-int migrate(const std::string& from, const std::string& to)
+int migrate(const std::string& appDir, const std::string& legacy, const std::string& to)
 {
-	const std::string done = to + ".migrated";
-	if (fileExists(done) || from == to)
+	const std::string done = to + ".migrated", lastFile = appDir + "files-last.txt";
+	std::vector<uint8_t> bytes;
+	const std::string last = readFile(lastFile, bytes) ? trim(std::string(bytes.begin(), bytes.end())) : std::string();
+	const std::string here = to == appDir ? TitleFolder : to;
+	if (last == here)
 		return 0;
+	const std::string from = last.empty() ? legacy : last == TitleFolder ? appDir : last;
+	const auto remember = [&] {
+		const std::string line = here + "\n";
+		writeFile(lastFile, line.data(), line.size());
+	};
+	// A place in use before this file was kept: it has what there was then.
+	if (from == to || (last.empty() && fileExists(done)))
+	{
+		remember();
+		return 0;
+	}
+	if (!dirExists(from))
+	{
+		diag::mark("storage: the files were kept in %s, which is not there now: nothing was copied from it", from.c_str());
+		remember();
+		return 0;
+	}
 	makeDir(to);
 	int copied = 0, failed = 0;
 	for (const char *folder : userFolders)
@@ -175,6 +205,9 @@ int migrate(const std::string& from, const std::string& to)
 	// Only a copy that was whole is not made again.
 	if (failed == 0)
 	{
+		remember();
+		if (to == appDir)
+			return copied;
 		const std::string note = "The files of " + from + " were copied here.\n";
 		writeFile(done, note.data(), note.size());
 	}

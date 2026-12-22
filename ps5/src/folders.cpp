@@ -247,17 +247,37 @@ void load()
 	readLocked();
 }
 
+namespace
+{
+bool isOutside(const std::string& path)
+{
+	return !path.empty() && path.compare(0, 6, "/app0/") != 0;
+}
+}
+
 bool outsideSandbox()
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	readLocked();
-	const auto outside = [](const std::string& path) { return !path.empty() && path.compare(0, 6, "/app0/") != 0; };
-	for (const std::string& path : chosenPath)
-		if (outside(path))
-			return true;
-	for (const std::string& path : games)
-		if (outside(path))
-			return true;
-	return false;
+	return std::any_of(std::begin(chosenPath), std::end(chosenPath), isOutside)
+			|| std::any_of(games.begin(), games.end(), isOutside);
+}
+
+bool stayInside()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	readLocked();
+	if (!std::any_of(std::begin(chosenPath), std::end(chosenPath), isOutside)
+			&& !std::any_of(games.begin(), games.end(), isOutside))
+		return false;
+	std::vector<uint8_t> before;
+	if (readFile(file(), before))
+		writeFile(appDir + "folders-before.cfg", before.data(), before.size());
+	for (std::string& path : chosenPath)
+		if (isOutside(path))
+			path.clear();
+	games.erase(std::remove_if(games.begin(), games.end(), isOutside), games.end());
+	writeLocked();
+	return true;
 }
 }

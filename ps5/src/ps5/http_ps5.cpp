@@ -19,6 +19,7 @@
 #include "tls_client.h"
 
 #include <algorithm>
+#include <ctime>
 #include <cstdio>
 #include <mutex>
 #include <sys/stat.h>
@@ -79,17 +80,25 @@ bool init()
 {
 	if (tried)
 		return ok;
-	tried = true;
+	// Not connected at the start is not so for ever: looked at again, not at
+	// every picture a page asks for.
+	static time_t lookedAt;
+	const time_t clock = time(nullptr);
+	if (lookedAt != 0 && clock - lookedAt < 5 && clock >= lookedAt)
+		return false;
 	// Is there a network at all? An offline console must not wait on the
 	// resolver. State 3 is "address obtained".
-	const int nc = sceNetCtlInit();
+	static const int nc = sceNetCtlInit();
 	int state[4] = { -1, 0, 0, 0 };
 	const int gs = sceNetCtlGetState(state);
 	if (gs == 0 && state[0] >= 0 && state[0] < 3)
 	{
-		diag::mark("http: the console is not connected (netctl %#x, state %d)", (unsigned)nc, state[0]);
+		if (lookedAt == 0)
+			diag::mark("http: the console is not connected (netctl %#x, state %d)", (unsigned)nc, state[0]);
+		lookedAt = clock;
 		return false;
 	}
+	tried = true;
 	const int net = sceNetInit();	// an error only means it was up already
 	const int pool = sceNetPoolCreate("psswanstation-http", 64 * 1024, 0);
 	const int ssl = pool >= 0 ? sceSslInit(256 * 1024) : -1;

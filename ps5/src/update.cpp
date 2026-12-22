@@ -370,6 +370,50 @@ bool writeDurable(const std::string& path, const std::string& text)
 	return true;
 }
 
+// The program itself is never moved away: without it the console starts
+// nothing, and nothing puts the rest in order. It is copied, and the other
+// renamed over it.
+constexpr const char *Program = "eboot.bin";
+
+bool copyDurable(const std::string& from, const std::string& to)
+{
+	const std::string temporary = to + ".tmp";
+	const int in = open(from.c_str(), O_RDONLY);
+	if (in < 0)
+		return false;
+	struct stat st;
+	const bool known = fstat(in, &st) == 0;
+	const int out = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0777);
+	bool ok = known && out >= 0;
+	std::vector<char> block(1 << 20);
+	while (ok)
+	{
+		const ssize_t got = read(in, block.data(), block.size());
+		if (got < 0 && errno == EINTR)
+			continue;
+		if (got <= 0)
+		{
+			ok = got == 0;
+			break;
+		}
+		ok = writeAll(out, block.data(), (size_t)got);
+	}
+	close(in);
+	if (out >= 0)
+	{
+		ok = fsync(out) == 0 && ok;
+		ok = close(out) == 0 && ok;
+	}
+	if (ok)
+		chmod(temporary.c_str(), st.st_mode & 07777);
+	if (!ok || rename(temporary.c_str(), to.c_str()) != 0)
+	{
+		unlink(temporary.c_str());
+		return false;
+	}
+	return true;
+}
+
 // The lines of a list file (plan, journal, new), empty ones left out.
 bool readLines(const std::string& path, std::vector<std::string>& lines)
 {
@@ -1668,7 +1712,7 @@ bool undo(const std::string& appDir, bool& hadJournal, int& restored)
 					return false;
 				// Not moved back: the old file is not put over it (in a going
 				// back it is the kept build's own), and the undo is not whole.
-				if (rename(place.c_str(), staged.c_str()) != 0)
+				if (path == Program ? !copyDurable(place, staged) : rename(place.c_str(), staged.c_str()) != 0)
 				{
 					diag::mark("update: %s could not be moved back to the stage (errno %d)", path.c_str(), errno);
 					complete = false;
@@ -1985,7 +2029,7 @@ bool apply(const Setup& use, int build, bool rollback)
 			makeDir(parentOf(backup));
 			makeDir(parentOf(place));
 			folders.insert(parentOf(place));
-			if (pathExists(place) && !step(place, backup))
+			if (pathExists(place) && (path == Program ? !copyDurable(place, backup) : !step(place, backup)))
 			{
 				error = format("%s could not be moved aside (errno %d).", path.c_str(), errno);
 				break;

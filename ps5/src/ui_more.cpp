@@ -397,7 +397,8 @@ void textPage(Frame& f)
 
 	// The pad.
 	const auto type = [&](char letter) {
-		if (s.text.size() < 64)
+		// Room for a whole path; a name typed is cut where it is used.
+		if (s.text.size() < 512)
 		{
 			s.text.push_back(letter);
 			s.typedAt = clock();
@@ -407,6 +408,9 @@ void textPage(Frame& f)
 	const auto erase = [&] {
 		if (!s.text.empty())
 		{
+			// A whole letter: one with an accent is several bytes.
+			while (s.text.size() > 1 && ((unsigned char)s.text.back() & 0xC0) == 0x80)
+				s.text.pop_back();
 			s.text.pop_back();
 			sound::play(sound::Key);
 		}
@@ -1665,8 +1669,8 @@ void safeStartPage(Frame& f)
 				inform("Done", "From the next start the display output is 59.94 Hz. Close PSSwanStation and start it again.");
 			}));
 	items.push_back(action(icon::Shield, "Stay in the sandbox", "Switches off USB drives, the USB disc drive, USB controllers "
-			"and keeping your files outside the title folder, which are what make PSSwanStation leave its sandbox when it "
-			"starts. Your files outside stay where they are.", [] {
+			"and keeping your files or folders of yours outside the title folder, which are what make PSSwanStation leave "
+			"its sandbox when it starts. Your files outside stay where they are.", [] {
 				options::Frontend& o = options::frontend();
 				o.usb = false;
 				o.discDrive = false;
@@ -1674,20 +1678,14 @@ void safeStartPage(Frame& f)
 				o.sinden = 0;	// and the Sinden Lightgun, read over USB the same way
 				o.filesAt = 0;
 				options::saveFrontend();
-				inform("Done", "From the next start PSSwanStation stays in its sandbox and uses the files in its own folder.");
+				const bool folders = folders::stayInside();
+				inform("Done", std::string("From the next start PSSwanStation stays in its sandbox and uses the files in its "
+						"own folder.") + (folders ? " The folders you had chosen outside it are kept in folders-before.cfg." : ""));
 			}));
 	items.push_back(action(icon::Paint, "The interface's settings back to the usual", "Everything under Library, Look, Picture, "
 			"Sound and Controls as it was at first: sizes, colours, the button map, the picture's "
 			"filters. The emulator's settings and your games' own are kept.", [] {
-				const options::Frontend before = options::frontend();
 				options::resetFrontend();
-				// Where the files are is not an interface setting.
-				options::frontend().usb = before.usb;
-				options::frontend().discDrive = before.discDrive;
-				options::frontend().filesAt = before.filesAt;
-				options::frontend().cardsOnShare = before.cardsOnShare;
-				options::frontend().coversFromShare = before.coversFromShare;
-				options::saveFrontend();
 				storage::syncDisplayMode(appDir + "sce_sys/param.json", 0);
 				audio::setVolume(options::frontend().volume);
 				inform("Done", "The interface's settings are as they were at first.");
@@ -1718,7 +1716,9 @@ void askNumber(const std::string& title, uint32_t initial, std::function<void(ui
 		if (clean.empty())
 			return;
 		char *end = nullptr;
-		const unsigned long value = strtoul(clean.c_str(), &end, 0);
+		// 010 is ten here, not eight.
+		const bool hex = clean.size() > 1 && clean[0] == '0' && (clean[1] == 'x' || clean[1] == 'X');
+		const unsigned long value = strtoul(clean.c_str(), &end, hex ? 16 : 10);
 		if (end == clean.c_str())
 			return;
 		done((uint32_t)value);
@@ -1735,37 +1735,13 @@ std::string valueText(uint32_t value, int bytes)
 // switched on.
 void makeCheat(uint32_t address, int bytes, uint32_t value, const std::string& name)
 {
-	const std::string serial = host::game().serial;
-	if (serial.empty())
-	{
-		message("No cheat was made", "This game has no serial number to name its cheat file by.");
-		return;
-	}
-	const std::string folder = rootDir + "cheats";
-	makeDir(folder);
-	const std::string path = folder + "/" + serial + ".cht";
-	std::vector<uint8_t> old;
-	readFile(path, old);
-	std::string text(old.begin(), old.end());
-	if (!text.empty() && text.back() != '\n')
-		text += "\n";
 	const std::string title = name.empty() ? memsearch::addressText(address) + " = " + std::to_string(value) : name;
-	text += "\n[" + title + "]\nType = Gameshark\nActivation = EndFrame\nDescription = Found in the game's memory with "
-			"PSSwanStation: " + memsearch::addressText(address) + " kept at " + valueText(value, bytes) + ".\n"
-			+ memsearch::gameSharkCode(address, bytes, value) + "\n";
-	if (!writeFile(path, text.data(), text.size()))
+	std::string why;
+	if (!cheats::addOwn(title, memsearch::gameSharkCode(address, bytes, value), why))
 	{
-		message("No cheat was made", "The cheat file " + path + " could not be written.");
+		message("No cheat was made", why);
 		return;
 	}
-	cheats::loadFor(serial);
-	std::vector<cheats::Cheat>& list = cheats::list();
-	for (size_t i = 0; i < list.size(); i++)
-		if (list[i].name == title && !list[i].patch)
-		{
-			cheats::setEnabled(i, true);
-			break;
-		}
 	host::addMessage("Cheat made and switched on: " + title, 4.0);
 }
 }
@@ -1949,7 +1925,7 @@ void speedrunPage(Frame& f)
 		item.choices = { "Rename it", "Remove it", "Split by hand only" };
 		for (const memsearch::Watch& watch : watches)
 			item.choices.push_back("Split when " + (watch.name.empty() ? memsearch::addressText(watch.address) : watch.name)
-					+ " becomesâ¦");
+					+ " becomes\xe2\x80\xa6");
 		item.choose = [i](int what) {
 			if (what == 0)
 			{
@@ -1989,7 +1965,7 @@ void speedrunPage(Frame& f)
 		item.choices = { "By hand only" };
 		for (const memsearch::Watch& watch : watches)
 			item.choices.push_back("When " + (watch.name.empty() ? memsearch::addressText(watch.address) : watch.name)
-					+ " becomesâ¦");
+					+ " becomes\xe2\x80\xa6");
 		item.choose = [](int what) {
 			if (what == 0)
 			{
@@ -2234,6 +2210,8 @@ void shadersPage(Frame& f)
 				"under Picture tube after the title's own."));
 	for (const std::string& name : imported)
 	{
+		if (name.empty())
+			continue;
 		Item item;
 		item.label = name;
 		item.info = "Kept in " + shownRoot() + "data/shaders/" + name + ". A preset made for a PC's graphics card may be "
@@ -3393,7 +3371,7 @@ void pictureItems(bool forGame, std::vector<Item>& items)
 		const std::vector<std::string> names = display::crtPresetNames();
 		const size_t own = names.size() - std::min(names.size(), slangimport::imported().size());
 		for (size_t i = 0; i < names.size(); i++)
-			tubes.push_back((i < own ? "CRT: " : "Preset: ") + names[i]);
+			tubes.push_back(names[i].empty() ? "Preset: taken away" : (i < own ? "CRT: " : "Preset: ") + names[i]);
 		items.push_back(pictureChoice(forGame, "crt", "Picture tube", tubes,
 				"The look of a television's picture tube, which these games were made for. The first three draw the "
 				"dark between its lines over the picture, the mask adds its fine vertical stripes. The CRT kinds are "

@@ -273,9 +273,11 @@ constexpr const char *OutsideDir = "/data/psswanstation/";
 constexpr const char *UsbFolder = "PSSwanStation";
 // The folders a user's files go in, made under `root` (0777).
 void makeFolders(const std::string& root);
-// The first start with the files outside: what the title's folder holds of
-// them is copied to `to`, where it is not there yet. How many files were copied.
-int migrate(const std::string& from, const std::string& to);
+// The files are kept in `to` from this start on (the title's folder: appDir).
+// When the last start that used the place it was asked to had them elsewhere,
+// what is there and not in `to` is copied; before files-last.txt was kept, that
+// place is `legacy`. How many files were copied.
+int migrate(const std::string& appDir, const std::string& legacy, const std::string& to);
 // "A folder of my choice" (Data Location, as OGBox's Data folder): the folder
 // named in the title folder's files-folder.txt, with a trailing '/', or "".
 // A file of its own, so that a build before it, reading frontend.cfg, finds

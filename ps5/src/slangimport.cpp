@@ -554,6 +554,9 @@ void removeTree(const std::string& path)
 	rmdir(path.c_str());
 }
 
+// The places the setting has room for ("crt" in options.cpp goes to 72).
+constexpr size_t MostPlaces = 60;
+
 void list()
 {
 	std::vector<std::string> found;
@@ -569,8 +572,42 @@ void list()
 		closedir(dir);
 	}
 	std::sort(found.begin(), found.end());
+	// The picture tube's setting (a game's own too) is a number in this list:
+	// each preset keeps its place, kept in order.txt, whatever is brought in or
+	// taken away beside it. Without the file: by name, as it was before it.
 	std::lock_guard<std::mutex> lock(mutex);
-	names = found;
+	const std::string orderFile = importedRoot() + "/order.txt";
+	std::vector<std::string> places;
+	std::vector<uint8_t> bytes;
+	if (readFile(orderFile, bytes))
+	{
+		const std::string text(bytes.begin(), bytes.end());
+		for (size_t start = 0, end; start < text.size() && (end = text.find('\n', start)) != std::string::npos; start = end + 1)
+			places.push_back(text.substr(start, end - start));
+	}
+	const auto isThere = [&found](const std::string& name) { return std::binary_search(found.begin(), found.end(), name); };
+	for (const std::string& name : found)
+		if (std::find(places.begin(), places.end(), name) == places.end())
+		{
+			// Past MostPlaces, where one was taken away.
+			const auto gone = places.size() < MostPlaces ? places.end()
+					: std::find_if(places.begin(), places.end(), [&](const std::string& place) { return !isThere(place); });
+			if (gone == places.end())
+				places.push_back(name);
+			else
+				*gone = name;
+		}
+	while (!places.empty() && !isThere(places.back()))
+		places.pop_back();
+	std::string text;
+	for (const std::string& place : places)
+		text += place + "\n";
+	if (!text.empty() || !bytes.empty())
+		writeFile(orderFile, text.data(), text.size());
+	for (std::string& place : places)
+		if (!isThere(place))
+			place.clear();
+	names = places;
 	listed = true;
 	changes++;
 }

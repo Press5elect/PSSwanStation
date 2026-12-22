@@ -562,8 +562,8 @@ public:
 		std::unique_lock<std::mutex> lock(mutex);
 		const uint32_t block = lba / BlockSectors;
 		// A block the reading could not read is read again for this ask.
-		failed.erase(block);
-		if (want != block)
+		const bool again = failed.erase(block) != 0;
+		if (want != block || again)
 		{
 			want = block;
 			wake.notify_all();

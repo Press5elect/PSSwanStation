@@ -353,7 +353,11 @@ int call(const std::string& method, const std::string& url, Headers headers, con
 			return -1;
 		Headers all = headers;
 		all.push_back({ "Authorization", "Bearer " + token });
-		const int status = tls::send(method, url, all, body, out, Seconds, Largest, &why);
+		// The time is for the whole of it: more for what is sent, by its size
+		// on a slow line (32 KB a second), and for a file that is fetched.
+		const bool file = url.find("alt=media") != std::string::npos || url.compare(0, dropboxContent().size(), dropboxContent()) == 0;
+		const unsigned seconds = Seconds + (unsigned)(body.size() / 32768) + (file ? 90 : 0);
+		const int status = tls::send(method, url, all, body, out, seconds, Largest, &why);
 		if (status == 401 && attempt == 0)
 		{
 			dropAccess();

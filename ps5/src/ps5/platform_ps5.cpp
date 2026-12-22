@@ -86,7 +86,6 @@ bool safeStart;
 bool outsideUsed;
 std::string outsideWhy;
 std::string drivesWhy;		// drivesProblem()
-std::vector<std::string> usbDirs;
 
 bool hasFile(const std::string& path)
 {
@@ -263,14 +262,18 @@ std::string usbDataFolder()
 	return "";
 }
 
-void findUsbDirs()
+// Asked by the library's reading and by the pages' thread: one at a time, and
+// each has a list of its own.
+std::vector<std::string> findUsbDirs()
 {
+	static std::mutex mutex;
+	std::lock_guard<std::mutex> lock(mutex);
+	std::vector<std::string> usbDirs;
 	// Told only when what is found changes: the library and the disc copy's
 	// choice page ask for it often (the page every frame), and the boot log
 	// once filled with thousands of the same lines.
 	static std::string toldBefore;
 	std::string told;
-	usbDirs.clear();
 	tellStorage();
 	for (const std::string& drive : driveRoots())
 	{
@@ -305,6 +308,7 @@ void findUsbDirs()
 			start = end + 1;
 		}
 	}
+	return usbDirs;
 }
 
 } // namespace
@@ -437,7 +441,7 @@ void earlyInit()
 			outsideWhy = outside + " cannot be written to";
 		else
 		{
-			migrated = storage::migrate(appDir, outside);
+			migrated = storage::migrate(appDir, appDir, outside);
 			rootDir = outside;
 			outsideUsed = true;
 		}
@@ -451,7 +455,7 @@ void earlyInit()
 			outsideWhy = "no USB drive that can be written to is plugged in";
 		else
 		{
-			migrated = storage::migrate(before, drive);
+			migrated = storage::migrate(appDir, before, drive);
 			rootDir = drive;
 			outsideUsed = true;
 		}
@@ -477,7 +481,7 @@ void earlyInit()
 			outsideWhy = folder + " cannot be written to";
 		else
 		{
-			migrated = storage::migrate(before, folder);
+			migrated = storage::migrate(appDir, before, folder);
 			rootDir = folder;
 			outsideUsed = true;
 		}
@@ -487,11 +491,15 @@ void earlyInit()
 		// The console's copy of what the share keeps: outside where it can be.
 		if (outsideUsable)
 		{
-			migrated = storage::migrate(appDir, outside);
+			migrated = storage::migrate(appDir, appDir, outside);
 			rootDir = outside;
 		}
 		outsideUsed = true;
 	}
+	// The title's folder again: what was kept elsewhere since, when this start
+	// left the sandbox and can see it.
+	else if (elevated)
+		migrated = storage::migrate(appDir, appDir, appDir);
 	// The boot log is in the title's folder, wherever the files are kept:
 	// where the manual says it is, the same place in every set-up. Or on a
 	// USB drive (Settings, System, Logging), off the console's storage.
@@ -513,7 +521,7 @@ void earlyInit()
 			: settings.logMode == 1 ? "kept in memory, written when something goes wrong" : "off",
 			logDir.c_str(), logWhy.empty() ? "" : "; not on a USB drive: ", logWhy.c_str());
 	if (migrated > 0)
-		diag::mark("storage: first start with the files outside: %d copied", migrated);
+		diag::mark("storage: first start with the files in this place: %d copied", migrated);
 	if (!outsideWhy.empty())
 		diag::mark("storage: the files are kept in %s, which this start cannot use: %s",
 				filesAt == 4 ? "a folder of the user's choice" : filesAt == 2 ? "a USB drive" : storage::OutsideDir,
@@ -671,9 +679,7 @@ int localTimeOffset()
 
 std::vector<std::string> usbGameDirs()
 {
-	if (elevated)
-		findUsbDirs();
-	return usbDirs;
+	return elevated ? findUsbDirs() : std::vector<std::string>();
 }
 
 std::vector<std::string> usbDrives()

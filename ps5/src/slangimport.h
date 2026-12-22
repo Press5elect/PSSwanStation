@@ -30,7 +30,8 @@ bool working();
 // What it is doing, or what it did last ("" before the first).
 std::string status();
 
-// The presets brought in, by name, and the folder each is in.
+// The presets brought in, by name, each at the place it keeps ("" where one was
+// taken away), and the folder each is in.
 std::vector<std::string> imported();
 std::string folder(const std::string& name);
 void remove(const std::string& name);

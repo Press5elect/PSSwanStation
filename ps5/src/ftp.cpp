@@ -60,6 +60,13 @@ namespace fe::ftp
 {
 namespace
 {
+
+// A server that hung up is an error to read, not a signal that ends the title.
+#if defined(MSG_NOSIGNAL)
+constexpr int NoSignal = MSG_NOSIGNAL;
+#else
+constexpr int NoSignal = 0;
+#endif
 using namespace smb::net;
 using u8 = uint8_t;
 using u64 = uint64_t;
@@ -218,6 +225,7 @@ public:
 		if (control >= 0)
 			close(control);
 		control = -1;
+		inAt = inFill = 0;	// what this server had said is not the next one's
 	}
 
 	// Sends one command and gives the reply's code, or -1 when the connection
@@ -251,7 +259,7 @@ public:
 		size_t sent = 0;
 		while (sent < (size_t)length + 2)
 		{
-			const ssize_t n = send(control, text + sent, (size_t)length + 2 - sent, 0);
+			const ssize_t n = send(control, text + sent, (size_t)length + 2 - sent, NoSignal);
 			if (n < 0 && errno == EINTR)
 				continue;
 			if (n <= 0)
@@ -764,7 +772,10 @@ std::vector<smb::Entry> list(const std::string& path)
 	std::string remote;
 	Site *site = locate(path, remote);
 	if (site == nullptr)
+	{
+		smb::countListRefusal();
 		return entries;
+	}
 	std::string base = path;
 	while (!base.empty() && base.back() == '/')
 		base.pop_back();
@@ -877,7 +888,11 @@ void retryNow()
 		// Only a server nobody is asking: failedAt is the connection's own.
 		std::unique_lock<std::mutex> own(site->mutex, std::try_to_lock);
 		if (own.owns_lock())
+		{
+			// The console slept: the server may have closed the connection.
+			site->link.shut();
 			site->failedAt = 0;
+		}
 	}
 }
 

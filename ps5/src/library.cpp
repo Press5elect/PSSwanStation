@@ -335,8 +335,22 @@ std::vector<Game> build(std::vector<Found> found, int source)
 			std::string text;
 			for (const Disc& disc : discs)
 				text += disc.file.path + "\n";
-			std::vector<uint8_t> existing;
-			if (!readFile(game.path, existing) || std::string(existing.begin(), existing.end()) != text)
+			std::vector<uint8_t> bytes;
+			std::string existing = readFile(game.path, bytes) ? std::string(bytes.begin(), bytes.end()) : std::string();
+			// The same game in another folder has the playlist of that name:
+			// this one's is in a folder of its own, for each to start its own discs.
+			const std::string first = existing.substr(0, existing.find('\n'));
+			if (existing != text && !first.empty() && folderOf(first) != folderOf(discs[0].file.path) && fileExists(first))
+			{
+				uint32_t sum = 2166136261u;
+				for (unsigned char c : folderOf(discs[0].file.path))
+					sum = (sum ^ c) * 16777619u;
+				const std::string own = rootDir + format("data/cache/playlists/%08x", sum);
+				makeDir(own);
+				game.path = own + "/" + safeName(base) + ".m3u";
+				existing = readFile(game.path, bytes) ? std::string(bytes.begin(), bytes.end()) : std::string();
+			}
+			if (existing != text)
 				writeFile(game.path, text.data(), text.size());
 		}
 		games.push_back(std::move(game));

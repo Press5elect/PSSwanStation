@@ -148,7 +148,9 @@ bool writeFile(const std::string& path, const void *data, size_t bytes)
 		return true;
 	// Written beside the file and renamed over it: a crash or a full disk
 	// leaves the old one whole.
-	const std::string temporary = path + ".tmp";
+	// A name of its own: two threads may write the same file at once.
+	static std::atomic<unsigned> written_;
+	const std::string temporary = path + format(".%u.tmp", written_++);
 	FILE *f = fopen(temporary.c_str(), "wb");
 	if (f == nullptr)
 		return false;

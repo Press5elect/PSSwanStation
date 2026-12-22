@@ -74,6 +74,7 @@ struct Source
 	FILE *local = nullptr;
 	smb::File *remote = nullptr;
 	int64_t size = -1;
+	const std::atomic<bool> *quit = nullptr;	// the player closes: no more is read
 
 	~Source()
 	{
@@ -86,6 +87,8 @@ struct Source
 int readPacket(void *opaque, uint8_t *buffer, int bytes)
 {
 	Source *s = (Source *)opaque;
+	if (s->quit->load())
+		return AVERROR_EXIT;
 	const size_t got = s->remote != nullptr ? s->remote->read(buffer, (size_t)bytes) : fread(buffer, 1, (size_t)bytes, s->local);
 	return got == 0 ? AVERROR_EOF : (int)got;
 }
@@ -137,7 +140,9 @@ struct Player
 	}
 	bool full() const
 	{
-		return frames.size() >= PicturesAhead || soundAhead() >= SoundAhead;
+		// A file may hold more sound than SoundAhead before its first picture:
+		// waiting for room then would wait for ever, as nothing is played yet.
+		return frames.size() >= PicturesAhead || soundAhead() >= (frames.empty() && !clockStarted ? 60.0 : SoundAhead);
 	}
 
 	void run();
@@ -145,6 +150,9 @@ struct Player
 };
 
 std::unique_ptr<Player> player;
+// Closed, and still in a read of a share that does not answer: joined when it
+// has come back. Never destroyed, for one may still be there at the end.
+std::vector<std::unique_ptr<Player>>& leaving = *new std::vector<std::unique_ptr<Player>>();
 std::atomic<int> logged{0};
 
 void logLine(void *, int level, const char *format, va_list args)
@@ -261,6 +269,7 @@ void Player::run()
 void Player::decode()
 {
 	Source source;
+	source.quit = &quit;
 	if (smb::isNetworkPath(path))
 	{
 		source.remote = smb::open(path);
@@ -344,7 +353,7 @@ void Player::decode()
 	const AVRational videoBase = videoStream >= 0 ? format->streams[videoStream]->time_base : AVRational{1, 1};
 	const AVRational audioBase = audioStream >= 0 ? format->streams[audioStream]->time_base : AVRational{1, 1};
 	double offset = 0, lastEnd = 0;		// a loop's times carry on from the end of the last round
-	bool anyPicture = false;
+	bool anyPicture = false, thisRound = false;	// a picture at all, and since the start or the last turn
 
 	// Waits for room ahead; false when the player is closing.
 	const auto waitForRoom = [&]() {
@@ -373,7 +382,7 @@ void Player::decode()
 				{
 					const double length = frame->duration > 0 ? frame->duration * av_q2d(videoBase) : 1.0 / 30;
 					lastEnd = std::max(lastEnd, f.time + length);
-					anyPicture = true;
+					anyPicture = thisRound = true;
 					if (!waitForRoom())
 						return false;
 					std::lock_guard<std::mutex> lock(mutex);
@@ -424,7 +433,9 @@ void Player::decode()
 				avcodec_send_packet(audio, nullptr);
 				going = going && receive(audio, false);
 			}
-			if (!going || !loop || !anyPicture)
+			// A read that failed is no end to turn round at, and a round
+			// that gave no picture would turn for ever.
+			if (!going || !loop || !thisRound || err != AVERROR_EOF)
 				break;
 			if (av_seek_frame(format, -1, 0, AVSEEK_FLAG_BACKWARD) < 0)
 				break;
@@ -432,6 +443,7 @@ void Player::decode()
 			if (audio != nullptr)
 				avcodec_flush_buffers(audio);
 			offset = lastEnd;
+			thisRound = false;
 			continue;
 		}
 		if (err < 0)
@@ -509,13 +521,25 @@ bool open(const std::string& path, bool loop, std::string& why)
 
 void close()
 {
-	if (!player)
-		return;
-	player->quit = true;
-	player->room.notify_all();
-	if (player->thread.joinable())
-		player->thread.join();
-	player.reset();
+	if (player)
+	{
+		{
+			std::lock_guard<std::mutex> lock(player->mutex);
+			player->quit = true;
+		}
+		player->room.notify_all();
+		leaving.push_back(std::move(player));
+	}
+	for (size_t i = leaving.size(); i-- > 0;)
+	{
+		{
+			std::lock_guard<std::mutex> lock(leaving[i]->mutex);
+			if (!leaving[i]->done)
+				continue;
+		}
+		leaving[i]->thread.join();
+		leaving.erase(leaving.begin() + (long)i);
+	}
 }
 
 bool take(Picture& out)

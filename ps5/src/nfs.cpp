@@ -353,7 +353,7 @@ std::vector<smb::Entry> list(const std::string& path)
 	std::string base = path;
 	while (!base.empty() && base.back() == '/')
 		base.pop_back();
-	request(mount, [&](nfs_context *context) {
+	const auto listed = request(mount, [&](nfs_context *context) {
 		entries.clear();
 		nfsdir *dir = nullptr;
 		const int opened = nfs_opendir(context, mount->inside(path).c_str(), &dir);
@@ -381,6 +381,12 @@ std::vector<smb::Entry> list(const std::string& path)
 		nfs_closedir(context, dir);
 		return 0;
 	});
+	if (listed < 0)
+	{
+		// Half a list is not a folder's.
+		entries.clear();
+		smb::countListRefusal();
+	}
 	return entries;
 }
 
@@ -506,7 +512,12 @@ void retryNow()
 	{
 		std::unique_lock<std::recursive_mutex> own(mount->mutex, std::try_to_lock);
 		if (own.owns_lock())
+		{
+			// The console slept: the server may have closed the connection, and
+			// a request on it would wait for its whole time.
+			mount->drop();
 			mount->failedAt = 0;
+		}
 	}
 }
 

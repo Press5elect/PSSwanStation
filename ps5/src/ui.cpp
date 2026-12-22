@@ -3079,7 +3079,9 @@ void pauseLayout(Frame& f, const std::string& title, const std::string& subtitle
 		if (f.a != 0)
 			in = Input();
 		focused = runList(f, items, ax0 + 8, top + 10, ax1 - 16, bottom - 10);
-		in = keep;
+		// The list in use may have taken the press (Circle in an opened choice).
+		if (f.a != 0)
+			in = keep;
 		if (f.a != 0)
 			panel(at(ax0, top), at(ax1, bottom), withAlpha(t.panel, 0.55f), 16);
 	}
@@ -3134,7 +3136,8 @@ void pauseLayout(Frame& f, const std::string& title, const std::string& subtitle
 		if (f.a != 1)
 			in = Input();
 		quickFocused = runList(quick, quickList, qx0 + 8, top + 52, qx1 - 16, bottom - 10);
-		in = keep;
+		if (f.a != 1)
+			in = keep;
 		if (f.a != 1)
 			panel(at(qx0, top + 44), at(qx1, bottom), withAlpha(t.panel, 0.55f), 16);
 	}

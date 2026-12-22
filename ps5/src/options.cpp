@@ -1022,9 +1022,16 @@ void resetGlobal()
 
 void resetFrontend()
 {
-	const int seen = current.seenBuild;
+	const Frontend before = current;
 	current = Frontend();
-	current.seenBuild = seen;
+	current.seenBuild = before.seenBuild;
+	// Where the files are is not an interface setting. Kept before the file is
+	// written: a start between two writes would look for them elsewhere.
+	current.usb = before.usb;
+	current.discDrive = before.discDrive;
+	current.filesAt = before.filesAt;
+	current.cardsOnShare = before.cardsOnShare;
+	current.coversFromShare = before.coversFromShare;
 	{
 		// The games' own picture settings stay, as their other settings do.
 		std::lock_guard<std::mutex> lock(mutex);

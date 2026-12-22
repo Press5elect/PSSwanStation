@@ -533,11 +533,68 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 			++it;
 	}
 	std::map<std::string, Listed> listed;
+	bool listThere = false;
 	{
 		std::vector<uint8_t> bytes;
-		if (store.read(remote + "/" + ManifestName, bytes))
+		listThere = store.read(remote + "/" + ManifestName, bytes);
+		if (listThere)
 			listed = parseManifest(bytes);
 	}
+	// A share that has neither files nor the list this console left there is
+	// not one everything was removed from: its folder was emptied, or another
+	// disk is in its place. Started again, or every card here would follow it.
+	if (remoteFiles.empty() && !listThere && std::any_of(state.begin(), state.end(),
+			[&](const auto& entry) { return inScope(entry.first) && !entry.second.base.empty(); }))
+	{
+		diag::mark("files: %s: %s has nothing of it any more; started again (nothing removed)", name.c_str(),
+				store.name().c_str());
+		for (auto it = state.begin(); it != state.end();)
+			it = inScope(it->first) ? state.erase(it) : std::next(it);
+	}
+	// The list as this console found it, and as it is there now by what this
+	// one wrote. Another console may write it meanwhile: it is read again
+	// before each writing, and only what this one changed is changed in it.
+	const std::map<std::string, Listed> found = listed;
+	std::map<std::string, Listed> written = listed;
+	const auto writeList = [&](const std::map<std::string, Listed>& wanted, std::string& error) -> bool {
+		const auto same = [](const std::map<std::string, Listed>& a, const std::map<std::string, Listed>& b,
+				const std::string& rel) {
+			const auto x = a.find(rel), y = b.find(rel);
+			if (x == a.end() || y == b.end())
+				return x == a.end() && y == b.end();
+			return x->second.hash == y->second.hash && x->second.size == y->second.size && x->second.time == y->second.time;
+		};
+		std::map<std::string, Listed> list = wanted;
+		std::vector<uint8_t> bytes;
+		if (store.read(remote + "/" + ManifestName, bytes))
+		{
+			list = parseManifest(bytes);
+			std::set<std::string> all;
+			for (const auto& [rel, info] : written)
+				all.insert(rel);
+			for (const auto& [rel, info] : wanted)
+				all.insert(rel);
+			for (const std::string& rel : all)
+			{
+				if (same(written, wanted, rel))
+					continue;
+				const auto want = wanted.find(rel);
+				// Taken off before a file was to be replaced, which it then was
+				// not: back on, unless another console has put its own there.
+				if (want != wanted.end() && written.count(rel) == 0 && same(found, wanted, rel) && list.count(rel) != 0)
+					continue;
+				if (want == wanted.end())
+					list.erase(rel);
+				else
+					list[rel] = want->second;
+			}
+		}
+		const std::string text = manifestText(list);
+		if (!store.write(remote + "/" + ManifestName, text.data(), text.size(), error))
+			return false;
+		written = wanted;
+		return true;
+	};
 	// This console.
 	std::map<std::string, std::pair<uint64_t, int64_t>> localFiles;
 	bool lookedAtAll = true;
@@ -595,9 +652,8 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 		}
 		if (sure.size() != listed.size())
 		{
-			const std::string text = manifestText(sure);
 			std::string error;
-			if (!store.write(remote + "/" + ManifestName, text.data(), text.size(), error))
+			if (!writeList(sure, error))
 			{
 				report.failed = true;
 				report.error = "the list of " + store.name() + " could not be written: " + error;
@@ -846,9 +902,8 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 	copying("", 0);
 	if (manifestChanged && way != Way::Bring)
 	{
-		const std::string text = manifestText(listed);
 		std::string error;
-		if (!store.write(remote + "/" + ManifestName, text.data(), text.size(), error) && !report.failed)
+		if (!writeList(listed, error) && !report.failed)
 		{
 			report.failed = true;
 			report.error = "the share's list could not be written: " + error;

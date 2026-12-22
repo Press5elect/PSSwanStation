@@ -170,7 +170,8 @@ ssize_t ps5_smb_writev(int fd, const struct iovec *iov, int count)
 		ssize_t n;
 		if (iov[i].iov_len == 0)
 			continue;
-		n = send(fd, iov[i].iov_base, iov[i].iov_len, 0);
+		/* A server that hung up is an error, not a signal that ends the title. */
+		n = send(fd, iov[i].iov_base, iov[i].iov_len, MSG_NOSIGNAL);
 		if (n < 0)
 			return total > 0 ? total : -1;
 		total += n;

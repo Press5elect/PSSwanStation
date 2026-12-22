@@ -210,10 +210,14 @@ bool safeRelative(const std::string& path)
 bool secret(const std::string& path)
 {
 	const std::string lower = lowercase(path);
-	return lower == "network.cfg" || lower == "data/retroachievements.cfg" || lower == "data/web.cfg"
-			|| lower == "data/cloud.cfg" || lower == "cloud-keys.cfg"
-			|| lower == "data/achievements-unsent.txt"
-			|| (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".tmp") == 0);
+	// Wherever they are, and what a sync kept of them: "….conflict-<date>"
+	// beside them, and data/sync/removed.
+	const std::string file = lower.substr(lower.find_last_of('/') + 1);
+	for (const char *name : { "network.cfg", "retroachievements.cfg", "web.cfg", "cloud.cfg", "cloud-keys.cfg",
+			"achievements-unsent.txt" })
+		if (file.compare(0, strlen(name), name) == 0)
+			return true;
+	return (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".tmp") == 0);
 }
 
 // The folders the page may put files into, and take them out of.

@@ -163,7 +163,7 @@ Scale scaleNamed(const std::string& name)
 bool numbered(const std::string& text, const char *prefix, int& number)
 {
 	const size_t n = strlen(prefix);
-	if (text.size() <= n || text.compare(0, n, prefix) != 0)
+	if (text.size() <= n || text.size() > n + 6 || text.compare(0, n, prefix) != 0)
 		return false;
 	for (size_t i = n; i < text.size(); i++)
 		if (text[i] < '0' || text[i] > '9')

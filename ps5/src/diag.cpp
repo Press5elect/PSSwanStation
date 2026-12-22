@@ -888,6 +888,9 @@ void installCrashHandler()
 	sigemptyset(&action.sa_mask);
 	for (const int signal : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGSYS, SIGTRAP })
 		sigaction(signal, &action, nullptr);
+	// A connection the other side closed is an error for the one who writes to
+	// it, not the title's end.
+	std::signal(SIGPIPE, SIG_IGN);
 	std::set_terminate(onTerminate);
 }
 

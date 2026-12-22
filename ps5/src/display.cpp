@@ -2538,6 +2538,7 @@ struct LookState
 	chain::Chain *imported = nullptr;
 	std::string importedName;
 	bool importedTried = false;
+	unsigned importedGeneration = 0;
 	int crtPreset = -1, crtMaskSize = 0;
 	VkImageView crtView = VK_NULL_HANDLE;
 	Picture *crtSet = nullptr;
@@ -2791,13 +2792,16 @@ void *crtRun(VkImageView view, int width, int height, int outWidth, int outHeigh
 	{
 		const std::vector<std::string> names = slangimport::imported();
 		const int index = preset - own;
-		if (index >= (int)names.size())
+		if (index >= (int)names.size() || names[(size_t)index].empty())
 			return nullptr;
-		if (names[(size_t)index] != l.importedName)
+		// Another one, or this one brought in again.
+		const unsigned generation = slangimport::generation();
+		if (names[(size_t)index] != l.importedName || generation != l.importedGeneration)
 		{
 			chain::destroy(l.imported);
 			l.imported = nullptr;
 			l.importedName = names[(size_t)index];
+			l.importedGeneration = generation;
 			l.importedTried = false;
 		}
 		if (!l.importedTried)

@@ -354,11 +354,15 @@ target_compile_definitions(swanstation PRIVATE VK_NO_PROTOTYPES
 	FE_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 # Cloud saves (src/cloud.cpp): the app's registrations with Google (a client
 # of the "TVs and limited input devices" kind) and Dropbox (an app key, "App
-# folder" access), from the environment when the build is configured; none
+# folder" access), from the environment each time the build is configured (not
+# kept from the last: a key taken away was built in still); none
 # built in leaves cloud saves offered only through <root>cloud-keys.cfg.
-set(PSS_GOOGLE_CLIENT_ID "$ENV{PSS_GOOGLE_CLIENT_ID}" CACHE STRING "Google OAuth client ID (TVs and limited input devices)")
-set(PSS_GOOGLE_CLIENT_SECRET "$ENV{PSS_GOOGLE_CLIENT_SECRET}" CACHE STRING "Its client secret")
-set(PSS_DROPBOX_APP_KEY "$ENV{PSS_DROPBOX_APP_KEY}" CACHE STRING "Dropbox app key")
+unset(PSS_GOOGLE_CLIENT_ID CACHE)
+set(PSS_GOOGLE_CLIENT_ID "$ENV{PSS_GOOGLE_CLIENT_ID}")
+unset(PSS_GOOGLE_CLIENT_SECRET CACHE)
+set(PSS_GOOGLE_CLIENT_SECRET "$ENV{PSS_GOOGLE_CLIENT_SECRET}")
+unset(PSS_DROPBOX_APP_KEY CACHE)
+set(PSS_DROPBOX_APP_KEY "$ENV{PSS_DROPBOX_APP_KEY}")
 set_property(SOURCE src/cloud.cpp APPEND PROPERTY COMPILE_DEFINITIONS
 	"PSS_GOOGLE_CLIENT_ID=\"${PSS_GOOGLE_CLIENT_ID}\"" "PSS_GOOGLE_CLIENT_SECRET=\"${PSS_GOOGLE_CLIENT_SECRET}\""
 	"PSS_DROPBOX_APP_KEY=\"${PSS_DROPBOX_APP_KEY}\"")
@@ -403,7 +407,11 @@ if(SWANSTATION_PS5)
 		"${PS5_LINK_VK}/tools/radv-link.sh"
 		"${CMAKE_CURRENT_SOURCE_DIR}/tools/link.sh"
 		"${CMAKE_CURRENT_SOURCE_DIR}/runtime/ps5_crt.cpp"
-		"${CMAKE_CURRENT_SOURCE_DIR}/runtime/app_cpp_runtime.cpp")
+		"${CMAKE_CURRENT_SOURCE_DIR}/runtime/app_cpp_runtime.cpp"
+		"${CMAKE_CURRENT_SOURCE_DIR}/runtime/ps5-title.ld"
+		"${CMAKE_CURRENT_SOURCE_DIR}/runtime/app-symbols.map")
+	file(GLOB PS5_LINK_SDK "${PS5_LINK_VK}/.deps/native/ps5-payload-sdk/target/lib/*.a")
+	set_property(TARGET swanstation APPEND PROPERTY LINK_DEPENDS ${PS5_LINK_SDK})
 else()
 	target_compile_definitions(swanstation PRIVATE SWANSTATION_HOST=1)
 	target_link_libraries(swanstation PRIVATE dl pthread)

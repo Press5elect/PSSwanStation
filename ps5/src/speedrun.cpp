@@ -150,9 +150,14 @@ void save()
 	writeFile(path_, text.data(), text.size());
 }
 
+// The best and gold times before the run that finished last: what Undo gives
+// back when the finish was not one.
+std::vector<Split> beforeFinish;
+
 void finish()
 {
 	finishedAt = now_();
+	beforeFinish = list;
 	runState = Finished;
 	at = list.size();
 	if (isPractice)
@@ -344,6 +349,19 @@ void undo()
 		runState = Running;
 		at = list.size() - 1;
 		list[at].time = -1;
+		if (!isPractice && beforeFinish.size() == list.size())
+		{
+			bool changed = false;
+			for (size_t i = 0; i < list.size(); i++)
+			{
+				changed = changed || list[i].best != beforeFinish[i].best || list[i].gold != beforeFinish[i].gold;
+				list[i].best = beforeFinish[i].best;
+				list[i].gold = beforeFinish[i].gold;
+			}
+			if (changed)
+				save();
+		}
+		beforeFinish.clear();
 		return;
 	}
 	if (runState == Running && at > 0)

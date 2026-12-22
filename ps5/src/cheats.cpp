@@ -1276,7 +1276,7 @@ bool addOwn(const std::string& rawName, const std::string& lines, std::string& w
 	text += "[" + name + "]\nType = Gameshark\nActivation = EndFrame\nAuthor = Typed in PSSwanStation\n";
 	for (const std::string& code : codes)
 		text += code + "\n";
-	makeDir(rootDir + "cheats");
+	makeDir(folders::folder(folders::Cheats));
 	if (!writeFile(ownFile(), text.data(), text.size()))
 	{
 		why = "The file " + ownFile() + " could not be written.";

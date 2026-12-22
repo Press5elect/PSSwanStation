@@ -43,9 +43,12 @@ uint64_t aliveCount = 0;
 std::vector<Watch> watchList;
 std::string watchSerial;
 
+// An address as games and guides write it, 80012345, is the memory's 012345.
+constexpr uint32_t AddressBits = 0x00FFFFFF;
+
 uint32_t readFrom(const uint8_t *memory, uint32_t limit, uint32_t address, int bytes)
 {
-	if (memory == nullptr || address + (uint32_t)bytes > limit)
+	if (memory == nullptr || address >= limit || limit - address < (uint32_t)bytes)
 		return 0;
 	uint32_t value = 0;
 	for (int i = bytes - 1; i >= 0; i--)
@@ -198,14 +201,15 @@ uint32_t read(uint32_t address, int bytes)
 {
 	uint32_t ramSize = 0;
 	const uint8_t *ram = host::coreRam(ramSize);
-	return readFrom(ram, ramSize, address, bytes);
+	return readFrom(ram, ramSize, address & AddressBits, bytes);
 }
 
 void write(uint32_t address, int bytes, uint32_t value)
 {
 	uint32_t ramSize = 0;
 	uint8_t *ram = host::coreRam(ramSize);
-	if (ram == nullptr || address + (uint32_t)bytes > ramSize)
+	address &= AddressBits;
+	if (ram == nullptr || address >= ramSize || ramSize - address < (uint32_t)bytes)
 		return;
 	for (int i = 0; i < bytes; i++)
 		ram[address + (uint32_t)i] = (uint8_t)(value >> (8 * i));

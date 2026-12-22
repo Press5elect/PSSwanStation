@@ -655,7 +655,7 @@ public:
 		cdb[6] = 0;						// from track 0
 		cdb[7] = (uint8_t)(toc.size() >> 8);
 		cdb[8] = (uint8_t)toc.size();
-		if (!command(cdb, 10, toc.data(), (uint32_t)toc.size(), true))
+		if (!command(cdb, 10, toc.data(), (uint32_t)toc.size(), true, true, true))
 		{
 			// No table of contents: one data track, sized by the capacity (a
 			// DVD, or a drive that keeps the TOC to itself).
@@ -827,7 +827,7 @@ public:
 		uint8_t cdb[6] = {};
 		cdb[0] = 0x12;
 		cdb[4] = sizeof(data);
-		if (!command(cdb, 6, data, sizeof(data), true))
+		if (!command(cdb, 6, data, sizeof(data), true, true, true))
 			return false;
 		type = (uint8_t)(data[0] & 0x1F);
 		name = trim(ascii(data + 8, 8) + " " + ascii(data + 16, 16));
@@ -842,6 +842,7 @@ private:
 	uint32_t tag = 1;
 	uint32_t maxTransfer = ChunkBytes;
 	bool shortTransfer = false;
+	uint32_t received = 0;		// of a short transfer
 	bool told = false, toldToc = false;
 	uint8_t senseKey = 0, senseAsc = 0, senseAscq = 0;
 	std::string lastFailure;
@@ -876,14 +877,17 @@ private:
 
 	// One command with its reply: false with the sense read when the drive
 	// refused it (a unit attention after a disc change is retried once).
-	bool command(const uint8_t *cdb, uint8_t length, uint8_t *data, uint32_t bytes, bool dataIn, bool tell = true)
+	// `less`: the answer may be shorter than there is room for (a table, a
+	// description): its length is in `received`.
+	bool command(const uint8_t *cdb, uint8_t length, uint8_t *data, uint32_t bytes, bool dataIn, bool tell = true,
+			bool less = false)
 	{
 		for (int attempt = 0; attempt < 2; attempt++)
 		{
 			senseKey = senseAsc = senseAscq = 0;
 			shortTransfer = false;
 			const int result = transactWithStatus(cdb, length, data, bytes, dataIn);
-			if (result == 0)
+			if (result == 0 || (less && shortTransfer && received > 0))
 				return true;
 			if (result == 1)
 			{
@@ -980,6 +984,7 @@ private:
 		if (moved != bytes)
 		{
 			shortTransfer = true;
+			received = moved;
 			lastFailure = format("%u of %u bytes came", moved, bytes);
 			return -1;
 		}

@@ -65,7 +65,9 @@ struct Playlist
 	std::vector<std::string> files;
 	size_t at = 0;					// which file `now` is
 	Frames now, next;
+	size_t nextAt = 0;				// which file `next` is
 	bool nextAsked = false;
+	unsigned serial = 0;			// a piece read for the list before is not this one's
 	unsigned rounds = 0;			// audio::musicRounds() when `now` began
 };
 Playlist list;
@@ -326,25 +328,43 @@ std::vector<std::string> musicFiles(const std::string& dir)
 	return files;
 }
 
-// Decodes file `index` of the playlist into its `next` (or `now`, when nothing plays).
-void decodeInto(size_t index, bool first)
+// Decodes file `index` of the playlist into its `next` (or `now`, when nothing
+// plays), or the one after it when that is not a sound file, once round at most.
+void decodeInto(size_t index, bool first, unsigned serial)
 {
-	std::string path, note;
+	for (size_t tried = 0;; tried++, index++)
 	{
+		std::string path, note;
+		{
+			std::lock_guard<std::mutex> lock(mutex);
+			const size_t count = list.files.size();
+			// The one that plays is not looked at again as the next.
+			if (list.serial != serial || tried >= (first ? count : count - 1))
+				return;
+			index %= count;
+			path = list.files[index];
+		}
+		Frames frames = decodeFile(path, note);
+		diag::mark("music: %s", note.c_str());
 		std::lock_guard<std::mutex> lock(mutex);
-		if (index >= list.files.size())
+		if (list.serial != serial)
 			return;
-		path = list.files[index];
+		fileNote = format("%zu piece%s, in an order shuffled at each start. Now: %s", list.files.size(),
+				list.files.size() == 1 ? "" : "s", note.c_str());
+		if (!frames)
+			continue;
+		if (first)
+		{
+			list.now = frames;
+			list.at = index;
+		}
+		else
+		{
+			list.next = frames;
+			list.nextAt = index;
+		}
+		return;
 	}
-	Frames frames = decodeFile(path, note);
-	diag::mark("music: %s", note.c_str());
-	std::lock_guard<std::mutex> lock(mutex);
-	fileNote = format("%zu piece%s, in an order shuffled at each start. Now: %s", list.files.size(),
-			list.files.size() == 1 ? "" : "s", note.c_str());
-	if (first)
-		list.now = frames;
-	else
-		list.next = frames;
 }
 
 void makePlaylist(int kind)
@@ -358,9 +378,12 @@ void makePlaylist(int kind)
 		seed = seed * 1664525u + 1013904223u;
 		std::swap(files[i - 1], files[(seed >> 8) % i]);
 	}
+	unsigned serial;
 	{
 		std::lock_guard<std::mutex> lock(mutex);
+		serial = list.serial + 1;
 		list = Playlist();
+		list.serial = serial;
 		list.kind = kind;
 		list.files = files;
 		if (files.empty())
@@ -370,8 +393,8 @@ void makePlaylist(int kind)
 	if (!files.empty())
 	{
 		fileBusy = true;
-		std::thread([] {
-			decodeInto(0, true);
+		std::thread([serial] {
+			decodeInto(0, true, serial);
 			fileBusy = false;
 		}).detach();
 	}
@@ -417,8 +440,8 @@ void music(bool wanted)
 				list.nextAsked = true;
 				const size_t index = (list.at + 1) % list.files.size();
 				fileBusy = true;
-				std::thread([index] {
-					decodeInto(index, false);
+				std::thread([index, serial = list.serial] {
+					decodeInto(index, false, serial);
 					fileBusy = false;
 				}).detach();
 			}
@@ -428,7 +451,7 @@ void music(bool wanted)
 				list.now = list.next;
 				list.next = nullptr;
 				list.nextAsked = false;
-				list.at = (list.at + 1) % list.files.size();
+				list.at = list.nextAt;
 				piece = list.now;
 			}
 		}

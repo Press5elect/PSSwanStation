@@ -1478,7 +1478,7 @@ void carouselElement(const esde::Element& e, const EsdeGames& games, int& cursor
 		h = H() * 0.2325f;
 	const Box box = place(e, w, h);
 	const int count = games.count;
-	const int maxItems = std::max((int)e.number("maxItemCount", 3), 1);
+	const int maxItems = (int)std::clamp((double)e.number("maxItemCount", 3), 1.0, 64.0);
 	if (active)
 	{
 		const uint32_t next = vertical ? Down : Right, previous = vertical ? Up : Left;
@@ -1977,6 +1977,9 @@ void collectOffers(const Json& j, std::vector<Offer>& out, std::set<std::string>
 			o.repo = j.string("reponame");
 			if (o.repo.empty())
 				o.repo = repoNameOf(url);
+			// It names the theme's folder: a name and nothing else.
+			if (o.repo.empty() || o.repo[0] == '.' || o.repo.find_first_of("/\\") != std::string::npos)
+				return;
 			if (seen.insert(lowerText(o.repo)).second)
 				out.push_back(o);
 			return;

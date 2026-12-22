@@ -743,10 +743,16 @@ int request(const std::string& start, unsigned seconds, bool wholeTime, uint64_t
 		if (!plainGet && outgoing.body != nullptr && !outgoing.body->empty() && !connection.write(*outgoing.body, why))
 			return -1;
 		std::string line;
+		int status;
+		bool chunked;
+		int64_t length;
+		std::string location;
+		int before = 0;
+	answer:
 		if (!connection.readLine(line, why))
 			return -1;
 		// "HTTP/1.1 200 OK"
-		int status = -1;
+		status = -1;
 		if (line.compare(0, 5, "HTTP/") == 0)
 		{
 			const size_t space = line.find(' ');
@@ -758,9 +764,9 @@ int request(const std::string& start, unsigned seconds, bool wholeTime, uint64_t
 			why = "not an HTTP answer";
 			return -1;
 		}
-		bool chunked = false;
-		int64_t length = -1;
-		std::string location;
+		chunked = false;
+		length = -1;
+		location.clear();
 		for (;;)
 		{
 			if (!connection.readLine(line, why))
@@ -781,11 +787,16 @@ int request(const std::string& start, unsigned seconds, bool wholeTime, uint64_t
 			else if (name == "location")
 				location = value;
 		}
-		// 1xx before the real answer (100 Continue): read on.
-		if (status >= 100 && status < 200)
+		// 1xx before the real answer (100 Continue, 103 Early Hints): that one
+		// follows on this connection.
+		if (status < 200)
 		{
-			hop--;
-			continue;
+			if (++before > 8)
+			{
+				why = "no answer after the ones that announce it";
+				return -1;
+			}
+			goto answer;
 		}
 		if ((status == 301 || status == 302 || status == 303 || status == 307 || status == 308) && !location.empty()
 				&& (outgoing.method == "GET" || status == 303))
@@ -809,6 +820,12 @@ int request(const std::string& start, unsigned seconds, bool wholeTime, uint64_t
 			{
 				if (!connection.readLine(line, why))
 					return -1;
+				if (line.empty() || !isxdigit((unsigned char)line[0]))
+				{
+					// Not the end of the answer (a size of 0), which it would pass for.
+					why = "the answer is damaged";
+					return -1;
+				}
 				const uint64_t size = strtoull(line.c_str(), nullptr, 16);
 				if (size == 0)
 				{

@@ -101,7 +101,7 @@ void earlyInit()
 		else
 		{
 			std::string folder = std::string(drive) + "/" + storage::UsbFolder + "/";
-			storage::migrate(appDir, folder);
+			storage::migrate(appDir, appDir, folder);
 			rootDir = folder;
 			outsideUsed = true;
 		}
@@ -120,13 +120,15 @@ void earlyInit()
 			outsideWhy = folder + " is not there (is its drive plugged in?)";
 		else
 		{
-			storage::migrate(appDir, folder);
+			storage::migrate(appDir, appDir, folder);
 			rootDir = folder;
 			outsideUsed = true;
 		}
 	}
 	else if (filesAt == 3)
 		outsideUsed = true;
+	else if (filesAt == 0 && !safeStart && getenv("SWANSTATION_ELEVATED") != nullptr)
+		storage::migrate(appDir, appDir, appDir);
 	else if (filesAt == 1)
 	{
 		const char *outside = getenv("SWANSTATION_OUTSIDE");
@@ -138,7 +140,7 @@ void earlyInit()
 			std::string folder = outside;
 			if (folder.back() != '/')
 				folder += '/';
-			storage::migrate(appDir, folder);
+			storage::migrate(appDir, appDir, folder);
 			rootDir = folder;
 			outsideUsed = true;
 		}

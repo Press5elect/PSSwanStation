@@ -57,4 +57,7 @@ void load();
 // /app0/...: the console's storage, a USB drive, the M.2 storage), so that
 // PSSwanStation leaves its sandbox to reach it. Read as the title starts.
 bool outsideSandbox();
+// Those taken off the list, for a start that stays in the sandbox; the list as
+// it was is kept in folders-before.cfg. False when there were none.
+bool stayInside();
 }

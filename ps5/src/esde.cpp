@@ -196,9 +196,11 @@ struct Reader
 	{
 		if (value.find("${") == std::string::npos || depth > 8)
 			return value;
+		// Variables made of others double at each step: no text is this long.
+		constexpr size_t Longest = 64 * 1024;
 		std::string result;
 		size_t i = 0;
-		while (i < value.size())
+		while (i < value.size() && result.size() < Longest)
 		{
 			const size_t start = value.find("${", i);
 			if (start == std::string::npos)
@@ -221,6 +223,8 @@ struct Reader
 				result += value.substr(start, end + 1 - start);
 			i = end + 1;
 		}
+		if (result.size() > Longest)
+			result.resize(Longest);
 		return result;
 	}
 
@@ -302,6 +306,12 @@ struct Reader
 
 	bool readFile(const std::string& file, int depth)
 	{
+		// Files that include each other in many ways are read over and over.
+		if (out.files >= 2000)
+		{
+			warn("too many files: " + file + " was not read");
+			return false;
+		}
 		pugi::xml_document doc;
 		const pugi::xml_parse_result parsed = doc.load_file(file.c_str(), pugi::parse_default | pugi::parse_trim_pcdata);
 		if (!parsed)
@@ -322,6 +332,8 @@ struct Reader
 
 	void process(const pugi::xml_node& node, const std::string& dir, int depth)
 	{
+		if (depth > 32)
+			return;
 		for (pugi::xml_node child : node.children("variables"))
 			readVariables(child);
 		for (pugi::xml_node child : node.children("colorScheme"))

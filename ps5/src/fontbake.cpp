@@ -190,6 +190,10 @@ bool pack(std::vector<Baked>& glyphs, int atlas, int& height)
 		if (g.bitmap != nullptr)
 			order.push_back(&g);
 	std::sort(order.begin(), order.end(), [](const Baked *a, const Baked *b) { return a->h > b->h; });
+	height = 0;
+	for (const Baked *g : order)
+		if (g->w + 2 > atlas || g->h + 2 > atlas)
+			return false;
 	int x = 1, y = 1, shelf = 0;
 	for (Baked *g : order)
 	{
@@ -210,16 +214,75 @@ bool pack(std::vector<Baked>& glyphs, int atlas, int& height)
 	return true;
 }
 
+// Whether the file's tables are in it, and its letters in their table.
+// stb_truetype does no range checking of its own, and a theme's font is a file
+// from anywhere: a damaged one is refused here.
+bool sound(const std::vector<uint8_t>& ttf, int offset)
+{
+	const size_t size = ttf.size();
+	const auto u16 = [&](size_t at) -> uint32_t { return at + 2 <= size ? (uint32_t)ttf[at] << 8 | ttf[at + 1] : 0; };
+	const auto u32 = [&](size_t at) -> uint32_t { return u16(at) << 16 | u16(at + 2); };
+	if (offset < 0 || (size_t)offset + 12 > size)
+		return false;
+	const uint32_t tables = u16((size_t)offset + 4);
+	if (tables == 0 || (size_t)offset + 12 + (size_t)tables * 16 > size)
+		return false;
+	size_t loca = 0, locaSize = 0, glyfSize = 0, head = 0, maxp = 0, hhea = 0, hmtxSize = 0;
+	for (uint32_t i = 0; i < tables; i++)
+	{
+		const size_t entry = (size_t)offset + 12 + (size_t)i * 16;
+		const size_t at = u32(entry + 8), bytes = u32(entry + 12);
+		if (at > size || bytes > size - at)
+			return false;
+		const auto is = [&](const char *tag) { return std::memcmp(&ttf[entry], tag, 4) == 0; };
+		if (is("loca"))
+			loca = at, locaSize = bytes;
+		else if (is("glyf"))
+			glyfSize = bytes;
+		else if (is("head") && bytes >= 54)
+			head = at;
+		else if (is("maxp") && bytes >= 6)
+			maxp = at;
+		else if (is("hhea") && bytes >= 36)
+			hhea = at;
+		else if (is("hmtx"))
+			hmtxSize = bytes;
+	}
+	if (head == 0 || maxp == 0 || hhea == 0)
+		return false;
+	const uint32_t glyphs = u16(maxp + 4), metrics = u16(hhea + 34);
+	if (metrics == 0 || metrics > glyphs || hmtxSize < (size_t)metrics * 4 + (size_t)(glyphs - metrics) * 2)
+		return false;
+	if (loca == 0)
+		return true;	// a CFF font: stb_truetype reads that table with its range checked
+	const bool wide = u16(head + 50) != 0;
+	if (locaSize < ((size_t)glyphs + 1) * (wide ? 4 : 2))
+		return false;
+	size_t before = 0;
+	for (uint32_t i = 0; i <= glyphs; i++)
+	{
+		const size_t at = wide ? u32(loca + (size_t)i * 4) : (size_t)u16(loca + (size_t)i * 2) * 2;
+		if (at < before || at > glyfSize)
+			return false;
+		before = at;
+	}
+	return true;
+}
+
 } // namespace
 
-bool bake(const std::vector<uint8_t>& ttf, std::string& out, std::string& why)
+bool bake(const std::vector<uint8_t>& file, std::string& out, std::string& why)
 {
+	// A letter whose own counts are wrong reads on past its end: into zeros,
+	// not into other memory. 65536 points of five bytes are the most it can.
+	std::vector<uint8_t> ttf(file);
+	ttf.resize(file.size() + (1u << 20));
 	out.clear();
 	const float pixelSize = 48.f;
 	const int range = 6;
 	stbtt_fontinfo font;
-	const int offset = ttf.empty() ? -1 : stbtt_GetFontOffsetForIndex(ttf.data(), 0);
-	if (offset < 0 || !stbtt_InitFont(&font, ttf.data(), offset))
+	const int offset = file.empty() ? -1 : stbtt_GetFontOffsetForIndex(ttf.data(), 0);
+	if (offset < 0 || !sound(file, offset) || !stbtt_InitFont(&font, ttf.data(), offset))
 	{
 		why = "not a TrueType or OpenType font stb_truetype can read";
 		return false;
