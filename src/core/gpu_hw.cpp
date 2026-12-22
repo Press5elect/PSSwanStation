@@ -159,6 +159,12 @@ void GPU_HW::Reset(bool clear_vram)
   SetFullVRAMDirtyRectangle();
 }
 
+void GPU_HW::UpdateScaleDependentSettings()
+{
+  m_using_uv_limits = ShouldUseUVLimits(m_resolution_scale);
+  m_close_gaps = ShouldCloseGaps(m_resolution_scale);
+}
+
 bool GPU_HW::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display)
 {
   if (!GPU::DoState(sw, host_texture, update_display))

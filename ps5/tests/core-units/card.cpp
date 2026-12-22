@@ -1,5 +1,5 @@
-// The memory card's file: a state loaded in the middle of a save, a long save,
-// and a card whose file appears after the game has started. The emulator's
+// The memory card's file: states loaded and run-ahead going back around a
+// save, rewinding through one, a long save, and a card whose file appears after the game has started. The emulator's
 // memory_card.cpp, with a clock of this test's own.
 //
 //   card FOLDER
@@ -112,11 +112,21 @@ static void check(const std::string& path, const char* what, uint8_t value)
 int main(int, char** argv)
 {
   const std::string path = std::string(argv[1]) + "/card_1.mcd";
-  const auto state = [](MemoryCard& card, ByteStream* stream, StateWrapper::Mode mode) {
+  // (With the time, and the flush when it is pending in both, as TimingEvents::DoState has them.)
+  const auto state = [](MemoryCard& card, ByteStream* stream, StateWrapper::Mode mode, bool run_ahead = false) {
     stream->SeekAbsolute(0);
     StateWrapper sw(stream, mode, SAVE_STATE_VERSION);
+    sw.SetMemoryState(run_ahead);
     card.DoState(sw);
+    bool active = card.m_save_event->m_active;
+    TickCount left = card.m_save_event->m_downcount;
+    sw.Do(&ticks);
+    sw.Do(&active);
+    sw.Do(&left);
+    if (active && card.m_save_event->m_active)
+      card.m_save_event->m_downcount = left;
   };
+  const auto stream_for_state = [] { return ByteStream_CreateGrowableMemoryStream(nullptr, 200000); };
   {
     auto card = MemoryCard::Open(path);
     save(*card, 0x11);
@@ -143,6 +153,85 @@ int main(int, char** argv)
     save(*card, 0x55);
     pass(1);
     check(path, "and at its end the new one", 0x55);
+  }
+  {
+    // Run-ahead goes back over the end of a save when a button is pressed: the save still reaches the file.
+    auto card = MemoryCard::Open(path);
+    auto before = stream_for_state();
+    save(*card, 0x81);
+    pass(0.03);
+    state(*card, before.get(), StateWrapper::Mode::Write, true);
+    pass(0.05);
+    state(*card, before.get(), StateWrapper::Mode::Read, true);
+    pass(6);
+    check(path, "run-ahead goes back just after a save: the save, in time", 0x81);
+    // And with a stick that never rests: every frame goes back two.
+    save(*card, 0x82);
+    for (int i = 0; i < 360; i++)
+    {
+      state(*card, before.get(), StateWrapper::Mode::Write, true);
+      pass(0.05);
+      state(*card, before.get(), StateWrapper::Mode::Read, true);
+      pass(0.02);
+    }
+    check(path, "and with a stick that never rests", 0x82);
+  }
+  {
+    // Rewinding through a save that the file has: it goes through half-written cards.
+    auto card = MemoryCard::Open(path);
+    std::vector<std::unique_ptr<GrowableMemoryByteStream>> tape;
+    for (int i = 0; i < 64; i++)
+    {
+      sector(*card, 64 + i, 0x91);
+      pass(0.03);
+      if (i % 8 == 0)
+      {
+        tape.push_back(stream_for_state());
+        state(*card, tape.back().get(), StateWrapper::Mode::Write);
+      }
+    }
+    pass(6);
+    check(path, "a save to rewind through", 0x91);
+    for (; !tape.empty(); tape.pop_back())
+    {
+      state(*card, tape.back().get(), StateWrapper::Mode::Read);
+      pass(0.02);
+    }
+    check(path, "after rewinding to its start: the whole save", 0x91);
+    pass(10);
+    check(path, "and ten seconds later", 0x91);
+    save(*card, 0x92);
+    pass(6);
+    check(path, "the game saves again from there", 0x92);
+  }
+  {
+    // A state whose card differs from the file, closed without a save; then with one that changes nothing.
+    auto old = stream_for_state();
+    {
+      auto card = MemoryCard::Open(path);
+      state(*card, old.get(), StateWrapper::Mode::Write);
+      save(*card, 0xA1);
+      pass(1);
+    }
+    {
+      auto card = MemoryCard::Open(path);
+      state(*card, old.get(), StateWrapper::Mode::Read);
+      pass(8);
+    }
+    check(path, "an old state loaded and closed: the file keeps its save", 0xA1);
+    auto card = MemoryCard::Open(path);
+    state(*card, old.get(), StateWrapper::Mode::Read);
+    save(*card, 0x92);
+    pass(6);
+    check(path, "the game saves in it what its card had: the file has it", 0x92);
+    // A state made and loaded in the half second after a save.
+    save(*card, 0xB1);
+    pass(0.05);
+    state(*card, old.get(), StateWrapper::Mode::Write);
+    pass(0.05);
+    state(*card, old.get(), StateWrapper::Mode::Read);
+    pass(7);
+    check(path, "a state made and loaded right after a save: the save", 0xB1);
   }
   {
     const std::string late = std::string(argv[1]) + "/late_1.mcd", there = std::string(argv[1]) + "/there_1.mcd";

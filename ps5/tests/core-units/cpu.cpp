@@ -168,6 +168,22 @@ int main()
 		from(mode, 0xbf900000, 300);
 		check("a jump to where nothing is: a bus error, with its address", mode,
 			g_state.cop0_regs.EPC == 0xbf900000 && g_state.cop0_regs.cause.Excode == Exception::IBE, g_state.cop0_regs.EPC);
+
+		// Blocks that end at a jump, with nothing to read behind it.
+		setup(mode);
+		put(0x1000, {0, jump(0x80f00000), jump(0x80002000), 0});
+		put(0x2000, {jump(0x80002000), 0});
+		put(0x80, {jump(0x80000080), 0});
+		g_state.cop0_regs.sr.BEV = false;
+		from(mode, here, 3000);
+		check("a jump in the delay slot of one to where nothing is", mode, true, 0);
+		setup(mode);
+		put(0x1ffffc, {jump(0x80002000)});
+		put(0x2000, {imm(addiu, 0, v0, 7), jump(0x80002004), 0});
+		put(0x80, {jump(0x80000080), 0});
+		g_state.cop0_regs.sr.BEV = false;
+		from(mode, 0x807ffffc, 3000);
+		check("a jump in memory's last word", mode, true, 0);
 	}
 
 	// The geometry engine works on while the processor reads; how long the read takes is part of the wait for it.

@@ -758,6 +758,10 @@ void GPU_HW_Vulkan::Reset(bool clear_vram)
 
 bool GPU_HW_Vulkan::DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display)
 {
+  // What was drawn since the picture's end is in the state too: video memory is copied or read next.
+  if (sw.IsWriting())
+    FlushRender();
+
   if (host_texture)
   {
     EndRenderPass();
@@ -904,7 +908,10 @@ void GPU_HW_Vulkan::UpdateSettings()
     m_multisamples = 1;
     m_per_sample_shading = false;
     m_downsample_mode = GPUDownsampleMode::Disabled;
+    UpdateScaleDependentSettings();
     UpdateShaderBlending();
+    // The images made before the one that failed are named by the commands recorded so far.
+    g_vulkan_context->ExecuteCommandBuffer(true);
     if (!CreateFramebuffer())
       Log_ErrorPrintf("Failed to create framebuffer");
     shaders_changed = true;
@@ -4087,14 +4094,16 @@ bool GPU_HW_Vulkan::UploadTextureAtlasRect(uint32_t x, uint32_t y, uint32_t widt
     // The atlas itself, the first time a pack has a picture to show: what was
     // recorded with the 1x1 stand-in goes to the GPU first, then the batch
     // descriptor names the atlas.
+    // (Bound again when it names the atlas: a set that is bound must not change.)
     FlushRender();
-    ExecuteCommandBuffer(true, true);
+    ExecuteCommandBuffer(true, false);
     Vulkan::Texture atlas;
     if (!atlas.Create(TEXTURE_BLOCK_ATLAS_SIZE, TEXTURE_BLOCK_ATLAS_SIZE, 1, 1, VK_FORMAT_R8G8B8A8_UNORM,
                       VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
                       VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT))
     {
       Log_ErrorPrintf("Could not make the %ux%u texture block atlas", TEXTURE_BLOCK_ATLAS_SIZE, TEXTURE_BLOCK_ATLAS_SIZE);
+      RestoreGraphicsAPIState();
       return false;
     }
     atlas.TransitionToLayout(g_vulkan_context->GetCurrentCommandBuffer(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -4104,6 +4113,7 @@ bool GPU_HW_Vulkan::UploadTextureAtlasRect(uint32_t x, uint32_t y, uint32_t widt
     dsubuilder.AddCombinedImageSamplerDescriptorWrite(m_batch_descriptor_set, 3, m_texture_block_atlas.GetView(),
                                                       m_linear_sampler, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     dsubuilder.Update(g_vulkan_context->GetDevice());
+    RestoreGraphicsAPIState();
   }
 
   if (!CreateTextureReplacementStreamBuffer())

@@ -783,6 +783,10 @@ bool CDImagePBP::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_i
   const uint32_t offset_in_block = offset_in_file % DECOMPRESSED_BLOCK_SIZE;
   const uint32_t requested_block = offset_in_file / DECOMPRESSED_BLOCK_SIZE;
 
+  // (The image's table of contents, which can be damaged, says how far.)
+  if (requested_block >= m_blockinfo_table.size())
+    return false;
+
   BlockInfo& bi = m_blockinfo_table[requested_block];
 
   if (bi.size == 0)

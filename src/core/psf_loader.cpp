@@ -43,7 +43,7 @@ int File::GetTagInt(const char* tag_name, int default_value) const
 bool File::Load(const char* path)
 {
   std::optional<std::vector<uint8_t>> file_data(FileSystem::ReadBinaryFile(path));
-  if (!file_data.has_value() || file_data->empty())
+  if (!file_data.has_value() || file_data->size() < sizeof(PSFHeader))
     return false;
 
   const uint8_t* file_pointer = file_data->data();

@@ -24,6 +24,8 @@ public:
   MemoryCardImage::DataArray& GetData() { return m_data; }
   const std::string& GetFilename() const { return m_filename; }
   void SetFilename(std::string filename) { m_filename = std::move(filename); }
+  /// The path the card was opened with; what is saved may go beside it (SaveIfChanged).
+  const std::string& GetOpenedPath() const { return m_opened_path; }
 
   void Reset();
   bool DoState(StateWrapper& sw);
@@ -89,11 +91,16 @@ private:
   uint8_t m_sector_offset = 0;
   uint8_t m_checksum = 0;
   uint8_t m_last_byte = 0;
-  bool m_changed = false;
+  bool m_changed = false;        // by the game, and not in the file yet
+  bool m_from_state = false;     // a loaded state's card, which the game has not saved to since: the file may differ
   bool m_file_was_absent = false; // when the card was opened, and nothing was saved to it since
   uint32_t m_last_write_tick = 0;
 
   MemoryCardImage::DataArray m_data{};
 
+  // What the game had just saved when a state was loaded over it, before the file had it.
+  std::unique_ptr<MemoryCardImage::DataArray> m_unwritten;
+
   std::string m_filename;
+  std::string m_opened_path;
 };

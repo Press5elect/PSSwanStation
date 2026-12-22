@@ -314,6 +314,8 @@ protected:
   // Disabled <-> Box transitions cost a couple of small VkPipeline
   // / texture / framebuffer creates rather than a full VRAM
   // round-trip.
+  // After the resolution scale was changed on its own.
+  void UpdateScaleDependentSettings();
   void UpdateHWSettings(bool* framebuffer_changed, bool* shaders_changed,
                         bool* only_dim_changed = nullptr,
                         bool* downsample_changed = nullptr,

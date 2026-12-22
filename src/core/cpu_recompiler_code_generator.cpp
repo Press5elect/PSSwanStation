@@ -2266,8 +2266,9 @@ bool CodeGenerator::Compile_Branch(const CodeBlockInstruction& cbi)
     // A syscall or break in the delay slot goes to the handler, and not to the branch's target.
     const CodeBlockInstruction* const delay_slot = m_current_instruction + 1;
     const bool delay_slot_raises = delay_slot != m_block_end && IsExitBlockInstruction(delay_slot->instruction);
-    const bool can_link_block =
-      cbi.is_direct_branch_instruction && g_settings.cpu_recompiler_block_linking && !delay_slot_raises;
+    // (A block can end at the branch itself, when nothing can be read behind it.)
+    const bool can_link_block = cbi.is_direct_branch_instruction && g_settings.cpu_recompiler_block_linking &&
+                                delay_slot != m_block_end && !delay_slot_raises;
 
     // ensure the lr register is flushed, since we want it's correct value after the branch
     // we don't want to invalidate it yet because of "jalr r0, r0", branch_target could be the lr_reg.

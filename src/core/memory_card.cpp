@@ -57,16 +57,17 @@ static constexpr uint8_t WRITE_BAD_CHECKSUM = 0x4E;
 
 bool MemoryCard::DoState(StateWrapper& sw)
 {
-  if (sw.IsReading())
+  // Run-ahead goes back a few frames and runs them again: what is to be written then, and when, is the state's.
+  const bool rolls_back = sw.IsReading() && sw.IsMemoryState();
+  if (sw.IsReading() && !rolls_back && m_changed)
   {
     // In the middle of a save the card is half the old one and half the new: the file keeps the whole one it has.
-    if (m_changed && IsBeingWritten())
-    {
-      m_save_event->Deactivate();
+    if (IsBeingWritten())
       Log_InfoPrintf("A state is loaded while the memory card is being written: the file stays as it was");
-    }
     else
       SaveIfChanged(true);
+    if (m_changed)
+      m_unwritten = std::make_unique<MemoryCardImage::DataArray>(m_data);
   }
 
   sw.Do(&m_state);
@@ -83,6 +84,21 @@ bool MemoryCard::DoState(StateWrapper& sw)
       (m_state == State::WriteACK1 || m_state == State::WriteACK2 || m_state == State::WriteEnd))
   {
     m_checksum = WRITE_GOOD;
+  }
+
+  if (sw.IsReading())
+  {
+    if (!rolls_back)
+    {
+      // A state's card is not written to the file for being loaded: it can be half a save (rewinding goes through
+      // those), or an old one. It is written when the game saves; or when it is what was to be written before.
+      m_from_state = true;
+      m_changed = m_unwritten && *m_unwritten == m_data;
+    }
+    // (TimingEvents::DoState gives the event the state's time, when it was pending there.)
+    m_save_event->Deactivate();
+    if (m_changed)
+      QueueFileSave();
   }
 
   if (sw.IsReading() && (m_address > 0x3FF || m_sector_offset >= MemoryCardImage::FRAME_SIZE))
@@ -203,6 +219,7 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
         m_state = State::WriteChecksum;
         m_sector_offset = 0;
         m_last_write_tick = TimingEvents::GetGlobalTickCounter();
+        m_changed |= m_from_state;
         if (m_changed)
           QueueFileSave();
       }
@@ -289,6 +306,7 @@ std::unique_ptr<MemoryCard> MemoryCard::Open(std::string_view filename)
 {
   std::unique_ptr<MemoryCard> mc = std::make_unique<MemoryCard>();
   mc->m_filename = filename;
+  mc->m_opened_path = filename;
   if (!mc->LoadFromFile() && !mc->LoadFromFile())
   {
     // PSSwanStation: a file that is there but is no memory card of 128 KB, or that cannot be read, is put
@@ -370,6 +388,8 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
   }
 
   m_changed = false;
+  m_from_state = false;
+  m_unwritten.reset();
   m_file_was_absent = false;
 
   return true;
@@ -378,7 +398,9 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
 bool MemoryCard::IsBeingWritten() const
 {
   // A save writes a sector every frame or two; half a second without one is its end.
-  return (TimingEvents::GetGlobalTickCounter() - m_last_write_tick) < static_cast<uint32_t>(System::g_ticks_per_second / 2);
+  // (Run-ahead's going back leaves the last write a little ahead of the time.)
+  const uint32_t half_second = static_cast<uint32_t>(System::g_ticks_per_second / 2);
+  return (TimingEvents::GetGlobalTickCounter() - m_last_write_tick + half_second) < half_second * 2;
 }
 
 void MemoryCard::SaveWhenWritten()

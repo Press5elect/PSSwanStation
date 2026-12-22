@@ -76,7 +76,7 @@ static bool ReadExecutableFromImage(CDImage* cdi, std::string* out_executable_na
 static bool ShouldCheckForImagePatches();
 static std::string GetGameHashCodeForImage(CDImage* cdi);
 static std::string GetExecutableNameForImage(CDImage* cdi);
-static void UpdatePerGameMemoryCards();
+static void UpdatePerGameMemoryCards(bool keep_same = false);
 
 static bool DoLoadState(ByteStream* stream, bool force_software_renderer, bool update_display, bool is_memory_state,
                         const char* media_path = nullptr, uint32_t media_subimage_index = 0);
@@ -1111,7 +1111,9 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
     }
   }
 
-  UpdateRunningGame(media_filename.c_str(), media.get());
+  // A state without a disc (a program's, or with the tray open) is the running game's: it keeps its name and card.
+  if (!media_filename.empty() || s_state == State::Starting)
+    UpdateRunningGame(media_filename.c_str(), media.get());
 
   if (media && header.version >= 51)
   {
@@ -1160,7 +1162,7 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
 
     // ensure the correct card is loaded
     if (g_settings.HasAnyPerGameMemoryCards())
-      UpdatePerGameMemoryCards();
+      UpdatePerGameMemoryCards(true);
   }
 
   if (header.data_compression_type != 0)
@@ -1500,6 +1502,52 @@ void ResetControllers()
   }
 }
 
+// The file of the slot's card; none for a card that is only kept in memory.
+static std::string GetMemoryCardPathForSlot(uint32_t slot, MemoryCardType type)
+{
+  switch (type)
+  {
+    case MemoryCardType::PerGame:
+    {
+      if (!s_running_game_code.empty())
+        return g_host_interface->GetGameMemoryCardPath(s_running_game_code.c_str(), slot);
+      Log_WarningPrintf("Per-game memory card cannot be used for slot %u as the running "
+                        "game has no code. Using shared card instead.", slot + 1u);
+      return g_host_interface->GetSharedMemoryCardPath(slot);
+    }
+
+    case MemoryCardType::PerGameTitle:
+    {
+      if (!s_running_game_title.empty())
+      {
+        return g_host_interface->GetGameMemoryCardPath(
+          MemoryCard::SanitizeGameTitleForFileName(s_running_game_title).c_str(), slot);
+      }
+      Log_WarningPrintf("Per-game memory card cannot be used for slot %u as the running "
+                        "game has no title. Using shared card instead.", slot + 1u);
+      return g_host_interface->GetSharedMemoryCardPath(slot);
+    }
+
+    case MemoryCardType::PerGameFileTitle:
+    {
+      const std::string display_name(FileSystem::GetDisplayNameFromPath(s_running_game_path));
+      const std::string_view file_title(FileSystem::GetFileTitleFromPath(display_name));
+      if (!file_title.empty())
+        return g_host_interface->GetGameMemoryCardPath(MemoryCard::SanitizeGameTitleForFileName(file_title).c_str(), slot);
+      Log_WarningPrintf("Per-game memory card cannot be used for slot %u as the running "
+                        "game has no path. Using shared card instead.", slot + 1u);
+      return g_host_interface->GetSharedMemoryCardPath(slot);
+    }
+
+    case MemoryCardType::Shared:
+      return g_settings.memory_card_paths[slot].empty() ? g_host_interface->GetSharedMemoryCardPath(slot) :
+                                                          g_settings.memory_card_paths[slot];
+
+    default:
+      return {};
+  }
+}
+
 static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(uint32_t slot, MemoryCardType type)
 {
   // Disable memory cards when running PSFs.
@@ -1510,58 +1558,10 @@ static std::unique_ptr<MemoryCard> GetMemoryCardForSlot(uint32_t slot, MemoryCar
   switch (type)
   {
     case MemoryCardType::PerGame:
-    {
-      if (s_running_game_code.empty())
-      {
-        Log_WarningPrintf("Per-game memory card cannot be used for slot %u as the running "
-                          "game has no code. Using shared card instead.", slot + 1u);
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
-      }
-      else
-      {
-        return MemoryCard::Open(g_host_interface->GetGameMemoryCardPath(s_running_game_code.c_str(), slot));
-      }
-    }
-
     case MemoryCardType::PerGameTitle:
-    {
-      if (s_running_game_title.empty())
-      {
-        Log_WarningPrintf("Per-game memory card cannot be used for slot %u as the running "
-                          "game has no title. Using shared card instead.", slot + 1u);
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
-      }
-      else
-      {
-        return MemoryCard::Open(g_host_interface->GetGameMemoryCardPath(
-          MemoryCard::SanitizeGameTitleForFileName(s_running_game_title).c_str(), slot));
-      }
-    }
-
     case MemoryCardType::PerGameFileTitle:
-    {
-      const std::string display_name(FileSystem::GetDisplayNameFromPath(s_running_game_path));
-      const std::string_view file_title(FileSystem::GetFileTitleFromPath(display_name));
-      if (file_title.empty())
-      {
-        Log_WarningPrintf("Per-game memory card cannot be used for slot %u as the running "
-                          "game has no path. Using shared card instead.", slot + 1u);
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
-      }
-      else
-      {
-        return MemoryCard::Open(
-          g_host_interface->GetGameMemoryCardPath(MemoryCard::SanitizeGameTitleForFileName(file_title).c_str(), slot));
-      }
-    }
-
     case MemoryCardType::Shared:
-    {
-      if (g_settings.memory_card_paths[slot].empty())
-        return MemoryCard::Open(g_host_interface->GetSharedMemoryCardPath(slot));
-      else
-        return MemoryCard::Open(g_settings.memory_card_paths[slot]);
-    }
+      return MemoryCard::Open(GetMemoryCardPathForSlot(slot, type));
 
     case MemoryCardType::NonPersistent:
       return MemoryCard::Create();
@@ -1588,13 +1588,21 @@ void UpdateMemoryCardTypes()
   }
 }
 
-static void UpdatePerGameMemoryCards()
+static void UpdatePerGameMemoryCards(bool keep_same)
 {
   for (uint32_t i = 0; i < NUM_CONTROLLER_AND_CARD_PORTS; i++)
   {
     const MemoryCardType type = g_settings.memory_card_types[i];
     if (!Settings::IsPerGameMemoryCardType(type))
       continue;
+
+    // For a state of the same game the card stays in: it knows what the game was writing when the state was loaded.
+    const MemoryCard* const current = g_pad.GetMemoryCard(i);
+    if (keep_same && current && !current->GetOpenedPath().empty() &&
+        current->GetOpenedPath() == GetMemoryCardPathForSlot(i, type))
+    {
+      continue;
+    }
 
     g_pad.SetMemoryCard(i, nullptr);
 

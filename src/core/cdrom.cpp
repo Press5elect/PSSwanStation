@@ -713,9 +713,17 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
   if (g_settings.cdrom_seek_speedup == 0)
     return MIN_TICKS;
 
+  // The times of events, and the spin-up's, are the overclocked processor's already; the sum is scaled at the end.
+  const auto unscaled = [](TickCount event_ticks) {
+    if (!g_settings.cpu_overclock_active || event_ticks <= 0)
+      return static_cast<uint32_t>(event_ticks);
+    return static_cast<uint32_t>((static_cast<uint64_t>(static_cast<uint32_t>(event_ticks)) *
+                                  g_settings.cpu_overclock_denominator) / g_settings.cpu_overclock_numerator);
+  };
+
   uint32_t ticks = static_cast<uint32_t>(MIN_TICKS);
   if (IsSeeking())
-    ticks += m_drive_event->GetTicksUntilNextExecution();
+    ticks += unscaled(m_drive_event->GetTicksUntilNextExecution());
   else
     UpdatePhysicalPosition(false);
 
@@ -728,8 +736,8 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
   // Motor spin-up time.
   if (!m_secondary_status.motor_on)
   {
-    ticks +=
-      (m_drive_state == DriveState::SpinningUp) ? m_drive_event->GetTicksUntilNextExecution() : GetTicksForSpinUp();
+    ticks += unscaled((m_drive_state == DriveState::SpinningUp) ? m_drive_event->GetTicksUntilNextExecution() :
+                                                                  GetTicksForSpinUp());
     if (m_drive_state == DriveState::ShellOpening || m_drive_state == DriveState::SpinningUp)
       ClearDriveState();
   }
@@ -770,7 +778,7 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
   {
     // we're still reading the TOC, so add that time in
     const TickCount remaining_change_ticks = m_drive_event->GetTicksUntilNextExecution();
-    ticks += remaining_change_ticks;
+    ticks += unscaled(remaining_change_ticks);
   }
 
   if (g_settings.cdrom_seek_speedup > 1)
