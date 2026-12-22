@@ -406,7 +406,7 @@ fg_neural *fg_neural_create(const fg_neural_info *info, const void *blob, size_t
 			.stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = module,
 				.pName = "main", .pSpecializationInfo = spec },
 			.layout = n->pipeline_layouts[kind] };
-		r = vkCreateComputePipelines(d, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, out);
+		r = vkCreateComputePipelines(d, info->pipeline_cache, 1, &pipelineInfo, nullptr, out);
 		vkDestroyShaderModule(d, module, nullptr);
 		return r;
 	};

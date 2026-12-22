@@ -487,7 +487,7 @@ Settings, System, Logging decides how (from the next start):
 
 To send a log of a problem that did not crash with "Only when something goes wrong", choose "Write Log Now" right after it. A game that gives no new frame for 15 seconds (PSSwanStation's menus and the console's own menu not counted) writes the log by itself, with a line saying so ("watchdog: no frame for 15 s"), and the rest of the session's lines are written as they come: the log is there even when the console then closes PSSwanStation.
 
-**Sparing the console's storage.** Settings are kept in memory as they change and written when PSSwanStation closes and when the console's menu opens (the console can close the title from there); a file is not written again when nothing in it changed. The graphics driver keeps the one shader cache (`radv-shader-cache`, written once for each new shader); the emulator's own pipeline cache file is gone. An update unpacks and replaces only the files that changed. Save states can go to a USB drive (Settings, Saving, "Save States On USB Drive"), and so can the logs.
+**Sparing the console's storage.** Settings are kept in memory as they change and written when PSSwanStation closes and when the console's menu opens (the console can close the title from there); a file is not written again when nothing in it changed. The graphics driver keeps the one shader cache (`radv-shader-cache`, written once for each new shader; frame generation's are in `frame-generation.bin` there); the emulator's own pipeline cache file is gone. An update unpacks and replaces only the files that changed. Save states can go to a USB drive (Settings, Saving, "Save States On USB Drive"), and so can the logs.
 
 | Problem | What to do |
 | --- | --- |

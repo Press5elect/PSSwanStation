@@ -15,6 +15,7 @@ struct fg_neural_info {
 	VkPhysicalDevice physical_device;
 	uint32_t width, height, slots;
 	uint32_t source_width, source_height; // pixel art: the frames in source pixels (0: no motion pass)
+	VkPipelineCache pipeline_cache; // PSSwanStation's addition: fg_create_info's
 };
 
 /* Parses the weight file (train/export.py's format) and builds the pipelines, images and

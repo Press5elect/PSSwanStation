@@ -12,11 +12,17 @@ normally; he asked for the release with its log. By the log: the resolution chan
 palette). Not told by the log or reported one by one: how movies look and sound, Adaptive Resolution
 Scale, Data Location's own folder, the button that closes the menu. Found in it, and in the logs of
 builds before: with frame generation on, 330 to 360 ms in "interface" each time the game's picture
-changes size ("frame generation (optical flow): pictures of ..."), with an underrun of the sound. Its
-cause in the code was not looked for yet.
+changes size ("frame generation (optical flow): pictures of ..."), with an underrun of the sound. The
+same at 1920x1344 and 5760x4032, so not the memory: the ten shaders were compiled again for each size.
 
 From build 32, checked on the PC only but for what is said above:
 
+- Frame generation's shaders kept in a pipeline cache of the title's (CHANGELOG): `ps5/tests/fg-resize/run.sh`
+  (the same pictures with and without it, on lavapipe). RADV without a GPU, its disk cache off, compiles
+  the optical flow's ten in 260 ms and takes them from the cache, or its file, in 2.5. To see on the
+  console: "pictures of ... (N ms: ...)" in the boot log at a change of video mode. The same freeze at
+  every start says that RADV's own disk cache gives nothing there, although the title counts on it
+  (SWANSTATION_NO_PIPELINE_FILE): "vulkan: the driver's shader cache" in the boot log says what it holds.
 - The software renderer's output (CHANGELOG; `gpu_sw.cpp`): `ps5/tests/display/run.sh`, now also with a
   movie across video memory's right edge and an odd number of columns cut off. The title takes 32-bit
   pictures from it; the libretro core still gives 16-bit ones, and there full green is full now too.

@@ -517,6 +517,19 @@ void earlyInit()
 	repairModes(rootDir, 0);
 	// RADV's shader cache, with the user's files (it is theirs to delete).
 	setenv("MESA_SHADER_CACHE_DIR", (rootDir + "radv-shader-cache").c_str(), 1);
+	// Whether the driver really keeps shaders there: its index, and how many
+	// of its 256 folders hold any.
+	{
+		const std::string kept = rootDir + "radv-shader-cache/mesa_shader_cache/";
+		struct stat index;
+		const bool indexed = stat((kept + "index").c_str(), &index) == 0;
+		int folders = 0;
+		if (indexed)
+			for (int i = 0; i < 256; i++)
+				folders += dirExists(kept + format("%02x", i));
+		diag::mark("vulkan: the driver's shader cache: %s, %d of 256 folders used",
+				indexed ? format("index of %lld bytes", (long long)index.st_size).c_str() : "no index", folders);
+	}
 
 	// The display mode: what param.json declares is what the console grants
 	// and what the driver asks for, so the setting is kept there. A start

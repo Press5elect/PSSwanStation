@@ -80,6 +80,13 @@ Build 32
     its frames when still held: build 30 kept it from the game only from
     the interface's next frame, and the game's frame runs before it. Now
     from the moment the menu closes (issue 11).
+  - Frame generation with the optical flow or MihawkGen stood still for a
+    third of a second, with a gap in the sound, each time a game changed its
+    video mode (into and out of some games' menus): all of its shaders were
+    compiled again for every size of picture. They are compiled once now and
+    kept, in memory and in radv-shader-cache/frame-generation.bin for the
+    next start. The boot log says how long each change took, and whether the
+    graphics driver keeps its own shaders on the storage.
   - Copies within video memory onto themselves (Vulkan renderer): a copy
     that moves down, or, wider than 128 pixels, to the right, reads what it
     has already written, as on the console. Those that move down match a

@@ -210,7 +210,7 @@ fg_splat *fg_splat_create(const fg_splat_info *info, char *error, size_t error_s
 		const VkComputePipelineCreateInfo pipelineInfo{ .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
 			.stage = { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = module, .pName = "main" },
 			.layout = s->pipeline_layout };
-		result = vkCreateComputePipelines(d, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &s->pipelines[k]);
+		result = vkCreateComputePipelines(d, info->pipeline_cache, 1, &pipelineInfo, nullptr, &s->pipelines[k]);
 		vkDestroyShaderModule(d, module, nullptr);
 		SP_CALL(result);
 	}

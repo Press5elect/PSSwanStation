@@ -71,9 +71,10 @@ namespace ps5::framegen
 		// The passes, images and buffers for frames of width x height (the size of the picture shown). false (and `error`) when
 		// the device lacks something or memory runs out. `frame_format` is the format of the game's frames (frame_image(),
 		// previous_image()): R8G8B8A8_UNORM, or B8G8R8A8_UNORM when the renderer's own pipelines draw into them in the swapchain's
-		// format (the passes only sample them). output_image() is always k_format.
+		// format (the passes only sample them). output_image() is always k_format. `pipeline_cache` (PSSwanStation's addition,
+		// Press5elect, 2026): what the passes are made through; without one each create() compiles them again.
 		bool create(VkPhysicalDevice physical, VkDevice device, std::uint32_t width, std::uint32_t height, std::string& error,
-			VkFormat frame_format = k_format);
+			VkFormat frame_format = k_format, VkPipelineCache pipeline_cache = VK_NULL_HANDLE);
 		void destroy();
 
 		bool ready() const { return m_device != VK_NULL_HANDLE; }
@@ -171,6 +172,7 @@ namespace ps5::framegen
 
 		VkPhysicalDevice m_physical = VK_NULL_HANDLE;
 		VkDevice m_device = VK_NULL_HANDLE;
+		VkPipelineCache m_pipeline_cache = VK_NULL_HANDLE; // the caller's
 		VkPhysicalDeviceMemoryProperties m_memory_props{};
 		std::uint32_t m_width = 0, m_height = 0;
 

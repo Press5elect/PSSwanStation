@@ -74,6 +74,9 @@ struct fg_create_info {
 	   equal pixels), and the method then also finds the motion of whole source pixels (fg_frame_pair::crisp). 0: not. */
 	uint32_t source_width;
 	uint32_t source_height;
+	/* PSSwanStation's addition (Press5elect, 2026): what the pipelines are made through, kept by the caller for as long
+	   as the context; without one (VK_NULL_HANDLE) each context compiles them again */
+	VkPipelineCache pipeline_cache;
 };
 
 struct fg_frame_pair {

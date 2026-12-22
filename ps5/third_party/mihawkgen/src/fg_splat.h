@@ -14,6 +14,7 @@ struct fg_splat_info {
 	VkDevice device;
 	VkPhysicalDevice physical_device;
 	uint32_t width, height, slots;
+	VkPipelineCache pipeline_cache; // PSSwanStation's addition: fg_create_info's
 };
 
 /* Builds the pipelines, the images (one set for each slot) and the descriptor sets. nullptr on failure, `error` says why. */

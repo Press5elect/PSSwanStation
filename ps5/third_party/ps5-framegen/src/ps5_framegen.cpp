@@ -278,7 +278,8 @@ namespace ps5::framegen
 		img = {};
 	}
 
-	bool interpolator::create(VkPhysicalDevice physical, VkDevice device, u32 width, u32 height, std::string& error, VkFormat frame_format)
+	bool interpolator::create(VkPhysicalDevice physical, VkDevice device, u32 width, u32 height, std::string& error, VkFormat frame_format,
+		VkPipelineCache pipeline_cache)
 	{
 		destroy();
 
@@ -290,6 +291,7 @@ namespace ps5::framegen
 
 		m_physical = physical;
 		m_device = device;
+		m_pipeline_cache = pipeline_cache;
 		m_width = width;
 		m_height = height;
 		vkGetPhysicalDeviceMemoryProperties(physical, &m_memory_props);
@@ -550,7 +552,7 @@ namespace ps5::framegen
 			info.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, p.module, "CS", nullptr};
 			info.layout = p.layout;
 
-			if (VkResult r = vkCreateComputePipelines(m_device, VK_NULL_HANDLE, 1, &info, nullptr, &p.pipeline); r != VK_SUCCESS)
+			if (VkResult r = vkCreateComputePipelines(m_device, m_pipeline_cache, 1, &info, nullptr, &p.pipeline); r != VK_SUCCESS)
 			{
 				error = std::string("vkCreateComputePipelines ") + sh.name + ": " + vk_error(r);
 				return false;

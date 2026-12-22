@@ -104,10 +104,12 @@ crt-guest-advanced           GPL-2.0-or-      GPL-3.0.txt              github.co
 AMD FSR3 optical flow (the   MIT (the         FSR3-LICENSE.txt,        AMD FidelityFX SDK 2.3.0's FSR3 optical
 second frame generation),    shaders);        GPL-3.0.txt              flow, run on Vulkan by
 through ps5-framegen         GPL-3.0-or-later                          github.com/Swordpdf/ps5-framegen at
-                             (ps5-framegen)                            64362101757c (swordpdf), unmodified
+                             (ps5-framegen)                            64362101757c (swordpdf), with a pipeline
+                                                                       cache added by PSSwanStation
                                                                        (ps5/third_party/ps5-framegen)
 MihawkGen (the third frame  GPL-3.0-or-later GPL-3.0.txt              github.com/mihawk-99/PS5_MihawkGen at bb45cf1c5369
-generation): Mihawk's                                                  (Mihawk): framegen/ unmodified, with its
+generation): Mihawk's                                                  (Mihawk): framegen/ with a pipeline cache
+                                                                       added by PSSwanStation, its
 trained network                                                        compute shaders and network.fgw
                                                                        (ps5/third_party/mihawkgen); the weights hold
                                                                        no image, clip or game

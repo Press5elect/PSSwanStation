@@ -84,6 +84,7 @@ struct fg_context {
 	VkDescriptorSet sets[kMaxSlots][kRing][FG_METHOD_COUNT]{};
 	uint32_t ring[kMaxSlots][FG_METHOD_COUNT]{};
 	VkPhysicalDevice physicalDevice{ VK_NULL_HANDLE };
+	VkPipelineCache pipelineCache{ VK_NULL_HANDLE };
 	fg_neural *neural{ nullptr };
 	fg_splat *splat{ nullptr };
 };
@@ -139,6 +140,7 @@ VkResult fg_context_create(const fg_create_info *info, fg_context **out, char *e
 	}
 	ctx->device = info->device;
 	ctx->physicalDevice = info->physical_device;
+	ctx->pipelineCache = info->pipeline_cache;
 	ctx->width = info->width;
 	ctx->source_width = info->source_width;
 	ctx->source_height = info->source_height;
@@ -217,7 +219,7 @@ VkResult fg_context_create(const fg_create_info *info, fg_context **out, char *e
 			},
 			.layout = ctx->pipelineLayout,
 		};
-		result = vkCreateComputePipelines(ctx->device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &ctx->pipelines[method]);
+		result = vkCreateComputePipelines(ctx->device, ctx->pipelineCache, 1, &pipelineInfo, nullptr, &ctx->pipelines[method]);
 		vkDestroyShaderModule(ctx->device, module, nullptr);
 		FG_CALL(result);
 	}
@@ -302,7 +304,7 @@ VkResult fg_context_load_network(fg_context *ctx, const void *blob, size_t size,
 		say_error(error, error_size, "fg_context_load_network: needs a context made with a physical_device, and weights");
 		return VK_ERROR_INITIALIZATION_FAILED;
 	}
-	const fg_neural_info info{ ctx->device, ctx->physicalDevice, ctx->width, ctx->height, ctx->slots, ctx->source_width, ctx->source_height };
+	const fg_neural_info info{ ctx->device, ctx->physicalDevice, ctx->width, ctx->height, ctx->slots, ctx->source_width, ctx->source_height, ctx->pipelineCache };
 	fg_neural *neural = fg_neural_create(&info, blob, size, error, error_size);
 	if (!neural) {
 		return VK_ERROR_INITIALIZATION_FAILED;
@@ -332,7 +334,7 @@ VkResult fg_context_enable_mvsplat(fg_context *ctx, char *error, size_t error_si
 	if (ctx->splat) {
 		return VK_SUCCESS;
 	}
-	const fg_splat_info info{ ctx->device, ctx->physicalDevice, ctx->width, ctx->height, ctx->slots };
+	const fg_splat_info info{ ctx->device, ctx->physicalDevice, ctx->width, ctx->height, ctx->slots, ctx->pipelineCache };
 	ctx->splat = fg_splat_create(&info, error, error_size);
 	return ctx->splat ? VK_SUCCESS : VK_ERROR_INITIALIZATION_FAILED;
 }

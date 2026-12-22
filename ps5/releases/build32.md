@@ -28,6 +28,8 @@ Picture:
 - **A display that is off** (between scenes, while a game loads) is a black picture, as on the console. The last picture stood still instead.
 - **Movies**: Chroma Smoothing (24-bit) no longer draws a coloured line down the right side and along the bottom. The software renderer shows all 8 bits of a colour (it showed 5 or 6), and white is fully white. A movie over video memory's right edge has the right colours with an odd number of columns cut off.
 
+- **Frame generation (optical flow, MihawkGen)** stood still for a third of a second, with a gap in the sound, each time a game changed its video mode (into and out of some games' menus). Its shaders are compiled once now, the first time it is used after installing, and kept.
+
 Sound:
 
 - **The sound chip**, from what is known of the console: the "exponential" fade in, the noise's pitch, volume slides to and from an inverted volume, the mute's effect on the reverb, the volumes read back, the time transfers take, and when a voice starts. Games that wait for a sound to end are told on time.
@@ -48,8 +50,6 @@ Emulation and the title:
 ### Tested
 
 The last test build ran on the author's console for 19 minutes and four games, and closed normally: the resolution changed while games ran, a change of renderer in a game, both renderers, Downsampling "Adaptive", a save state loaded, games from a network share, and `texpage-` pictures shown.
-
-Known, as in earlier builds: with frame generation on, the picture stands still for about a third of a second when a game changes its video mode (into and out of some games' menus).
 
 On a PC, the graphics, DMA, port and geometry engine changes were compared with recordings of a console published with JaCzekanski's ps1-tests, and with what psx-spx and PCSX-Redux say of it. In nine of its graphics programs the software renderer gives the console's video memory pixel for pixel; the Vulkan renderer at 1x differs by one step (of 31) of a colour in two of them.
 

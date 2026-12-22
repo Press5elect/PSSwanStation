@@ -368,10 +368,10 @@ file(GLOB hui_fonts ${CMAKE_CURRENT_SOURCE_DIR}/assets/hui/fonts/*.huifont)
 set_source_files_properties(src/ui_widgets.cpp PROPERTIES OBJECT_DEPENDS
 	"${hui_fonts};${CMAKE_CURRENT_SOURCE_DIR}/assets/logo-box.png")
 set_source_files_properties(${frontend_sources} PROPERTIES COMPILE_OPTIONS "-std=c++20")
-# ps5-framegen, as it is: C++17, its Vulkan calls through the core's function table.
+# ps5-framegen: C++17, its Vulkan calls through the core's function table.
 set_source_files_properties(third_party/ps5-framegen/src/ps5_framegen.cpp PROPERTIES COMPILE_OPTIONS
 	"-std=c++17;-w;-DPS5_FRAMEGEN_VULKAN_HEADER=\"vulkan_loader.h\"")
-# MihawkGen (Mihawk, GPL-3.0-or-later), as it is: its Vulkan calls through the core's function table.
+# MihawkGen (Mihawk, GPL-3.0-or-later): its Vulkan calls through the core's function table.
 set(mihawkgen_sources third_party/mihawkgen/src/fg_common.cpp third_party/mihawkgen/src/fg_vulkan.cpp
 	third_party/mihawkgen/src/fg_neural.cpp third_party/mihawkgen/src/fg_splat.cpp)
 set_source_files_properties(${mihawkgen_sources} PROPERTIES COMPILE_OPTIONS

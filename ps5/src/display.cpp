@@ -212,6 +212,7 @@ void flowShutdown();
 void flowForget();
 bool flowView(void *texture, VkImageView& view);
 void mihawkShutdown();
+void generationPipelinesDestroy();
 void mihawkForget();
 bool mihawkView(void *texture, VkImageView& view);
 void lookShutdown();
@@ -688,6 +689,7 @@ void shutdown()
 	generationShutdown();
 	flowShutdown();
 	mihawkShutdown();
+	generationPipelinesDestroy();
 	fsrShutdown();
 	hdrShutdown();
 	std::vector<Target *> targets = { &captureTarget, &ambientTarget };
@@ -1919,6 +1921,82 @@ void *generatedOwn(void *texture, int width, int height, float u, float v, bool 
 // arrives. n comes from how many refreshes the last frame of the game was
 // shown for; each refresh is then given the made frame nearest its phase.
 // A phase past 1 (ahead) it cannot make: the frame itself is shown then.
+// The shaders of the two methods below, compiled: about 0.3 s for the ten of
+// the optical flow, which both make again for every size of picture. The title
+// keeps them here through a game's changes of video mode, and in a file for
+// the next start. The driver refuses a file of another version of itself.
+struct GenerationCache
+{
+	VkPipelineCache cache = VK_NULL_HANDLE;
+	bool tried = false;
+	size_t saved = 0;			// the size of its data when it was last read or written
+} generationCache;
+
+std::string generationCacheFile()
+{
+	const char *folder = std::getenv("MESA_SHADER_CACHE_DIR");
+	return folder != nullptr ? std::string(folder) + "/frame-generation.bin" : std::string();
+}
+
+VkPipelineCache generationPipelines()
+{
+	GenerationCache& g = generationCache;
+	if (g.tried)
+		return g.cache;
+	g.tried = true;
+	std::vector<uint8_t> data;
+	const std::string path = generationCacheFile();
+	if (!path.empty())
+		readFile(path, data);
+	VkPipelineCacheCreateInfo info{ VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO };
+	info.initialDataSize = data.size();
+	info.pInitialData = data.empty() ? nullptr : data.data();
+	VkDevice device = g_vulkan_context->GetDevice();
+	if (vkCreatePipelineCache(device, &info, nullptr, &g.cache) != VK_SUCCESS)
+	{
+		// Without the file, then; without a cache the methods work as before.
+		info.initialDataSize = 0;
+		info.pInitialData = nullptr;
+		if (vkCreatePipelineCache(device, &info, nullptr, &g.cache) != VK_SUCCESS)
+			g.cache = VK_NULL_HANDLE;
+	}
+	// What the driver took of it (a refused file leaves its header alone); it
+	// may give it back some bytes shorter, so this is what a new one is told by.
+	size_t taken = 0;
+	if (g.cache != VK_NULL_HANDLE && vkGetPipelineCacheData(device, g.cache, &taken, nullptr) == VK_SUCCESS && taken > 1024)
+		g.saved = taken;
+	diag::mark("frame generation: %zu KB of compiled shaders in the file, %s", data.size() / 1024,
+			data.empty() ? "none yet" : g.saved != 0 ? "taken" : "not this driver's");
+	return g.cache;
+}
+
+// Written when something new was compiled, and only then.
+void generationPipelinesSave()
+{
+	GenerationCache& g = generationCache;
+	const std::string path = generationCacheFile();
+	if (g.cache == VK_NULL_HANDLE || path.empty())
+		return;
+	VkDevice device = g_vulkan_context->GetDevice();
+	size_t size = 0;
+	if (vkGetPipelineCacheData(device, g.cache, &size, nullptr) != VK_SUCCESS || size == g.saved)
+		return;
+	std::vector<uint8_t> data(size);
+	if (vkGetPipelineCacheData(device, g.cache, &size, data.data()) != VK_SUCCESS)
+		return;
+	makeDir(path.substr(0, path.find_last_of('/')));
+	if (!writeFile(path, data.data(), size))
+		diag::mark("frame generation: its compiled shaders could not be written to %s", path.c_str());
+	g.saved = size;				// not tried again for the same ones
+}
+
+void generationPipelinesDestroy()
+{
+	if (generationCache.cache != VK_NULL_HANDLE)
+		vkDestroyPipelineCache(g_vulkan_context->GetDevice(), generationCache.cache, nullptr);
+	generationCache = GenerationCache();
+}
+
 struct Flow
 {
 	ps5::framegen::interpolator fg;
@@ -1984,13 +2062,16 @@ void *generatedFlow(void *texture, int width, int height, float u, float v, bool
 		return nullptr;
 	if (f.width != width || f.height != height)
 	{
+		const double began = now();
 		if (f.fg.ready())
 		{
 			g_vulkan_context->WaitForGPUIdle();
 			flowShutdown();
 		}
+		const double released = now();
 		std::string error;
-		if (!f.fg.create(gpu, g_vulkan_context->GetDevice(), (uint32_t)width, (uint32_t)height, error, swapFormat))
+		if (!f.fg.create(gpu, g_vulkan_context->GetDevice(), (uint32_t)width, (uint32_t)height, error, swapFormat,
+					generationPipelines()))
 		{
 			diag::mark("frame generation (optical flow): %s; the title's own is used", error.c_str());
 			f.failed = true;
@@ -2011,7 +2092,11 @@ void *generatedFlow(void *texture, int width, int height, float u, float v, bool
 		f.output = makePicture(f.outputView, VK_IMAGE_LAYOUT_GENERAL);
 		f.width = width;
 		f.height = height;
-		diag::mark("frame generation (optical flow): pictures of %d x %d", width, height);
+		const double made = now();
+		generationPipelinesSave();
+		diag::mark("frame generation (optical flow): pictures of %d x %d (%.1f ms: the old ones %.1f, the new ones %.1f, "
+				"the file %.1f)", width, height, (now() - began) * 1000, (released - began) * 1000,
+				(made - released) * 1000, (now() - made) * 1000);
 	}
 	if (!ensureTarget(f.in, width, height, swapFormat, shaderPass))
 		return nullptr;
@@ -2206,11 +2291,13 @@ void *generatedMihawk(void *texture, int width, int height, float u, float v, bo
 	VkDevice device = g_vulkan_context->GetDevice();
 	if (m.width != width || m.height != height)
 	{
+		const double began = now();
 		if (m.ctx != nullptr)
 		{
 			g_vulkan_context->WaitForGPUIdle();
 			mihawkShutdown();
 		}
+		const double released = now();
 		fg_create_info info{};
 		info.device = device;
 		info.physical_device = gpu;
@@ -2218,6 +2305,7 @@ void *generatedMihawk(void *texture, int width, int height, float u, float v, bo
 		info.height = (uint32_t)height;
 		info.slots = Vulkan::Context::NUM_COMMAND_BUFFERS;
 		info.output_format = VK_FORMAT_R8G8B8A8_UNORM;
+		info.pipeline_cache = generationPipelines();
 		char error[256] = {};
 		VkResult result = fg_context_create(&info, &m.ctx, error, sizeof(error));
 		if (result == VK_SUCCESS)
@@ -2242,7 +2330,11 @@ void *generatedMihawk(void *texture, int width, int height, float u, float v, bo
 		m.outputSet = makePicture(m.output.GetView(), VK_IMAGE_LAYOUT_GENERAL);
 		m.width = width;
 		m.height = height;
-		diag::mark("frame generation (MihawkGen): pictures of %d x %d", width, height);
+		const double made = now();
+		generationPipelinesSave();
+		diag::mark("frame generation (MihawkGen): pictures of %d x %d (%.1f ms: the old ones %.1f, the new ones %.1f, "
+				"the file %.1f)", width, height, (now() - began) * 1000, (released - began) * 1000,
+				(made - released) * 1000, (now() - made) * 1000);
 	}
 	VkCommandBuffer cmd = g_vulkan_context->GetCurrentCommandBuffer();
 	if (fresh)
