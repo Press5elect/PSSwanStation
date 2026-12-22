@@ -197,7 +197,8 @@ bool safeRelative(const std::string& path)
 		if (end == std::string::npos)
 			end = path.size();
 		const std::string part = path.substr(start, end - start);
-		if (part == ".." || part == ".")
+		// (An empty part names the same file: "data//cloud.cfg" was given out.)
+		if (part == ".." || part == "." || part.empty())
 			return false;
 		start = end + 1;
 	}
@@ -212,7 +213,7 @@ bool secret(const std::string& path)
 	return lower == "network.cfg" || lower == "data/retroachievements.cfg" || lower == "data/web.cfg"
 			|| lower == "data/cloud.cfg" || lower == "cloud-keys.cfg"
 			|| lower == "data/achievements-unsent.txt"
-			|| lower.find(".tmp") == lower.size() - 4;
+			|| (lower.size() >= 4 && lower.compare(lower.size() - 4, 4, ".tmp") == 0);
 }
 
 // The folders the page may put files into, and take them out of.

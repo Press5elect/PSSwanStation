@@ -386,15 +386,13 @@ void saveState()
 		remove(file.c_str());
 		return;
 	}
-	FILE *f = fopen(file.c_str(), "w");
-	if (f == nullptr)
-		return;
+	std::string text;
 	for (const Cheat& cheat : entries)
 		// A mod's feature is kept either way: one on by default stays off when switched off.
 		if (cheat.enabled || !cheat.mod.empty() || !cheat.choices.empty() || cheat.hasRange)
-			fprintf(f, "%s\t%u\t%u\n", keyOf(cheat).c_str(), cheat.enabled ? 1u : 0u, cheat.value);
-	fclose(f);
-	chmod(file.c_str(), 0666);
+			text += keyOf(cheat) + format("\t%u\t%u\n", cheat.enabled ? 1u : 0u, cheat.value);
+	if (!writeFile(file, text.data(), text.size()))
+		diag::mark("cheats: %s could not be written", file.c_str());
 }
 
 // The code with the chosen value in place of its '?' digits: the value's

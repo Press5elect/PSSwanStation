@@ -84,6 +84,7 @@ namespace fe::netfiles
 namespace
 {
 constexpr const char *ManifestName = ".psswanstation-sync";
+constexpr const char *FolderMarkName = ".psswanstation-folder";
 constexpr int Depth = 8;
 
 // The user's folders kept on the share when everything is.
@@ -302,32 +303,57 @@ int64_t nanoTime(const struct stat& st)
 	return (int64_t)st.st_mtim.tv_sec * 1000000000ll + st.st_mtim.tv_nsec;
 }
 
-// Every file below `dir` on this console, by path relative to `top`.
-void walkLocal(const std::string& top, const std::string& rel, int depth, bool recurse, bool everything,
+// Every file below `dir` on this console, by path relative to `top`. False
+// when a folder or a file could not be looked at (a drive that fails): what
+// is missing then says nothing.
+bool walkLocal(const std::string& top, const std::string& rel, int depth, bool recurse, bool everything,
 		std::map<std::string, std::pair<uint64_t, int64_t>>& out)
 {
 	DIR *dir = opendir((top + rel).c_str());
 	if (dir == nullptr)
-		return;
+		return errno == ENOENT;
 	std::vector<std::string> names;
+	errno = 0;
 	while (const dirent *entry = readdir(dir))
+	{
 		if (!skipped(entry->d_name))
 			names.push_back(entry->d_name);
+		errno = 0;
+	}
+	const bool whole = errno == 0;
 	closedir(dir);
+	if (!whole)
+		return false;
 	for (const std::string& name : names)
 	{
 		const std::string child = rel + name;
 		struct stat st;
 		if (stat((top + child).c_str(), &st) != 0)
+		{
+			if (errno != ENOENT)
+				return false;
 			continue;
+		}
 		if (S_ISDIR(st.st_mode))
 		{
-			if (recurse && depth < Depth && !leftOut(child + "/", everything))
-				walkLocal(top, child + "/", depth + 1, recurse, everything, out);
+			if (recurse && depth < Depth && !leftOut(child + "/", everything)
+					&& !walkLocal(top, child + "/", depth + 1, recurse, everything, out))
+				return false;
 		}
 		else if (S_ISREG(st.st_mode) && !leftOut(child, everything) && name.find(".conflict-") == std::string::npos)
 			out[child] = { (uint64_t)st.st_size, nanoTime(st) };
 	}
+	return true;
+}
+
+// A file put elsewhere on this console, on another drive too (a rename does
+// not go from one to the other).
+bool moveFile(const std::string& from, const std::string& to)
+{
+	if (rename(from.c_str(), to.c_str()) == 0)
+		return true;
+	std::vector<uint8_t> bytes;
+	return readFile(from, bytes) && writeFile(to, bytes.data(), bytes.size()) && unlink(from.c_str()) == 0;
 }
 
 // Every file below `dir` on the share. False when a folder could not be
@@ -368,6 +394,30 @@ std::string stamp()
 	char text[32];
 	strftime(text, sizeof(text), "%Y%m%d-%H%M", &tm);
 	return text;
+}
+
+// Whether a folder is in the data folder, which holds what is remembered of it too.
+bool inside(const std::string& folder)
+{
+	return folder.compare(0, rootDir.size(), rootDir) == 0;
+}
+
+// A folder elsewhere may be on a drive. With the drive out, the same path is
+// an empty folder made anew on the console: a mark in the folder tells them
+// apart (it is written once, with letters by chance, and synced nowhere).
+std::string folderMark(const std::string& folder)
+{
+	if (inside(folder))
+		return "";
+	std::vector<uint8_t> bytes;
+	if (readFile(folder + FolderMarkName, bytes) && !bytes.empty())
+		return "\t" + hex(digest(bytes));
+	struct timespec now;
+	clock_gettime(CLOCK_REALTIME, &now);
+	const std::string text = "PSSwanStation: which folder this is, for keeping it with a share or a cloud.\n"
+			+ consoleName() + " " + hex((uint64_t)now.tv_sec * 1000000000ull + (uint64_t)now.tv_nsec) + "\n";
+	bytes.assign(text.begin(), text.end());
+	return writeFile(folder + FolderMarkName, text.data(), text.size()) ? "\t" + hex(digest(bytes)) : "\t-";
 }
 
 struct Report
@@ -424,6 +474,7 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 		report.stopped = true;
 		return;
 	}
+	const bool localThere = dirExists(local);
 	makeDir(local);
 	const std::string statePath = rootDir + "data/sync/" + name + ".state";
 	// What this console remembers is of one share folder or one account: of
@@ -431,12 +482,20 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 	// to), every file here unchanged since looked removed there, and went to
 	// data/sync/removed. Then it starts again, as a first sync does: nothing
 	// is removed on either side, what differs is a conflict, both kept.
-	const std::string where = store.where() + "\t" + remote;
+	// So too for another folder of this console's (one chosen anew, or in the
+	// place of a USB drive that is not plugged in), or one that is not there
+	// any more: it is empty, and every card went from the share with it.
+	// (Up to build 32's first tests the console's folder was not written.)
+	const std::string whereBefore = store.where() + "\t" + remote;
+	const std::string where = whereBefore + "\t" + local + folderMark(local);
 	std::string rememberedWhere;
 	std::map<std::string, Remembered> state = readState(statePath, &rememberedWhere);
-	if (!rememberedWhere.empty() && rememberedWhere != where && !state.empty())
+	const bool elsewhere = !rememberedWhere.empty() && rememberedWhere != where
+			&& (rememberedWhere != whereBefore || !inside(local));
+	if ((elsewhere || !localThere) && !state.empty())
 	{
-		diag::mark("files: %s: synced before with another place; started again (nothing removed)", name.c_str());
+		diag::mark("files: %s: %s; started again (nothing removed)", name.c_str(),
+				elsewhere ? "synced before with another place" : "its folder on this console was not there");
 		state.clear();
 	}
 	const auto inScope = [&only](const std::string& rel) {
@@ -481,11 +540,18 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 	}
 	// This console.
 	std::map<std::string, std::pair<uint64_t, int64_t>> localFiles;
+	bool lookedAtAll = true;
 	if (only.empty())
-		walkLocal(local, "", 0, recurse, dataFolder, localFiles);
+		lookedAtAll = walkLocal(local, "", 0, recurse, dataFolder, localFiles);
 	else
 		for (const std::string& under : only)
-			walkLocal(local, under, 1, recurse, dataFolder, localFiles);
+			lookedAtAll = lookedAtAll && walkLocal(local, under, 1, recurse, dataFolder, localFiles);
+	if (!lookedAtAll)
+	{
+		report.failed = true;
+		report.error = local + " could not be read on this console";
+		return;
+	}
 	const auto localHash = [&](const std::string& rel) -> std::string {
 		const auto it = localFiles.find(rel);
 		if (it == localFiles.end())
@@ -510,6 +576,38 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 		if (inScope(rel))
 			names.insert(rel);
 	bool manifestChanged = false;
+	// Before the first file is replaced over there, the list is written
+	// without those that will be: a sync that ends before its last list is
+	// written (the network, a power cut) else leaves the old digest beside a
+	// new card of the same size, and another console takes its own old card
+	// for the current one and sends it over the new. A file the list does not
+	// know is read to be known.
+	bool unsettled = false;
+	const auto unsettle = [&]() -> bool {
+		if (unsettled)
+			return true;
+		std::map<std::string, Listed> sure = listed;
+		for (const auto& [rel, info] : localFiles)
+		{
+			const auto l = sure.find(rel);
+			if (l != sure.end() && localHash(rel) != l->second.hash)
+				sure.erase(l);
+		}
+		if (sure.size() != listed.size())
+		{
+			const std::string text = manifestText(sure);
+			std::string error;
+			if (!store.write(remote + "/" + ManifestName, text.data(), text.size(), error))
+			{
+				report.failed = true;
+				report.error = "the list of " + store.name() + " could not be written: " + error;
+				return false;
+			}
+			manifestChanged = true;
+		}
+		unsettled = true;
+		return true;
+	};
 	int done = 0;
 	const int total = (int)names.size();
 	for (const std::string& rel : names)
@@ -532,6 +630,13 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 				statusText = format("%d of %d files", done, total);
 		}
 		const std::string lh = localHash(rel);
+		if (lh.empty() && localFiles.count(rel) != 0)
+		{
+			// There, but it cannot be read: not a file that was removed.
+			report.failed = true;
+			report.error = local + rel + " could not be read on this console";
+			break;
+		}
 		const auto onShare = remoteFiles.find(rel);
 		std::string rh;
 		bool unknown = false;
@@ -541,7 +646,21 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 			if (l != listed.end() && l->second.size == onShare->second)
 				rh = l->second.hash;
 			else
-				unknown = true;		// put there by hand, or changed by something else
+				unknown = true;		// put there by hand, or a sync that did not end
+			if (unknown && !lh.empty() && way != Way::Send)
+			{
+				copying(rel, onShare->second);
+				std::vector<uint8_t> theirs;
+				if (!store.read(remote + "/" + rel, theirs))
+				{
+					report.failed = true;
+					report.error = rel + " could not be read from " + store.name();
+					break;
+				}
+				rh = hex(digest(theirs));
+				listed[rel] = { rh, theirs.size(), (int64_t)time(nullptr) };
+				manifestChanged = manifestChanged || way == Way::Both;
+			}
 		}
 		const std::string base = state.count(rel) != 0 ? state[rel].base : "";
 		const auto pull = [&]() -> bool {
@@ -568,15 +687,18 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 			r.hash = r.base = hex(digest(bytes));
 			r.size = bytes.size();
 			r.mtime = nanoTime(st);
-			if (unknown)
+			if (unknown || rh != r.hash)
 			{
+				// Not known to the list, or it said something else.
 				listed[rel] = { r.hash, r.size, (int64_t)time(nullptr) };
-				manifestChanged = way == Way::Both;
+				manifestChanged = manifestChanged || way == Way::Both;
 			}
 			report.pulled++;
 			return true;
 		};
 		const auto push = [&]() -> bool {
+			if (!unsettle())
+				return false;
 			copying(rel, localFiles[rel].first);
 			std::vector<uint8_t> bytes;
 			std::string error;
@@ -623,22 +745,7 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 		}
 		else if (!lh.empty() && onShare != remoteFiles.end())
 		{
-			if (unknown)
-			{
-				// A file of the share's that no console's list knows.
-				if (localFiles[rel].first != onShare->second)
-					ok = lh == base || base.empty() ? pull() : push();
-				else
-				{
-					state[rel].base = lh;
-					if (way == Way::Both)
-					{
-						listed[rel] = { lh, onShare->second, (int64_t)time(nullptr) };
-						manifestChanged = true;
-					}
-				}
-			}
-			else if (lh == rh)
+			if (lh == rh)
 				state[rel].base = lh;
 			else if (lh == base)
 				ok = pull();
@@ -695,9 +802,17 @@ void syncPair(Store& store, const std::string& name, const std::string& local, c
 				// Removed from the share since: removed here too, into data/sync/removed.
 				const std::string away = rootDir + "data/sync/removed/" + name + "/" + rel;
 				makeDir(away.substr(0, away.find_last_of('/')));
-				rename((local + rel).c_str(), away.c_str());
-				state.erase(rel);
-				report.removed++;
+				if (moveFile(local + rel, away))
+				{
+					state.erase(rel);
+					report.removed++;
+				}
+				else
+				{
+					report.failed = true;
+					report.error = local + rel + " could not be moved to " + away;
+					ok = false;
+				}
 			}
 			else if (way == Way::Both)
 				ok = push();

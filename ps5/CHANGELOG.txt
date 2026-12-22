@@ -205,6 +205,37 @@ Build 32
     full green not quite full. Movies keep all 8 bits now, and white is
     white. A movie that goes on from the right edge of video memory to its
     left had wrong colours when an odd number of columns was cut off.
+  - Memory cards kept with a share or a cloud. With another, empty card
+    folder chosen, or with the drive of the card folder not plugged in, the
+    cards were removed from the share or the cloud. Now nothing is removed,
+    and the cards are brought to the new folder. A sync cut off half way could
+    let another console send its older card over the newer one. A game
+    started from the web panel while another runs waits until the cards are
+    up to date, and a card removed on one console goes on the others too
+    when their card folder is on another drive. A card folder elsewhere gets
+    a small hidden file, .psswanstation-folder, by which it is known again.
+  - A memory card file that cannot be used (not of 131072 bytes, or damaged
+    storage) was written over with an empty card. It is kept beside it as
+    <name>.unreadable now, and that is said. A card that could not be
+    written is tried again.
+  - Settings, a game's switched-on cheats and a cover chosen anew were lost
+    when the storage was full or taken out while they were written.
+  - The web panel gave out the cloud's sign-in file to someone who had the
+    panel's key and asked for it by an unusual path.
+  - The second disc of a set started on its own, or loaded with a saved
+    state, went without its own LibCrypt data.
+  - Disc images: a .pbp with several discs kept the first one's LibCrypt
+    data, lost memory at each change and unpacked the same block for every
+    sector; a .ppf patch with undo data was applied wrongly, and patched
+    discs said they had no length; damaged .pbp, .ecm, .mds and .cue files
+    and a playlist that names itself could end or stop the title. The last
+    2 KB of a .psf's program were missing.
+  - CD-ROM Seek Speedup's 2x to 10x were all as fast as "Infinite". They
+    are what they say now; choose "Infinite" for what they were.
+  - The disc drive acknowledged its Init command twice, and the movie
+    decoder stopped after a command word that does nothing.
+  - A reset with Internal Run-Ahead on was undone by the next button press.
+  - A cheat cut off in its middle no longer reads past its end.
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).

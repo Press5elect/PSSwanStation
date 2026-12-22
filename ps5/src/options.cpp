@@ -753,7 +753,13 @@ void flush()
 			if (slash != std::string::npos)
 				makeDir(path.substr(0, slash));
 			if (!writeFile(path, text->data(), text->size()))
+			{
+				// Kept for the next time (a full disk), unless changed again since.
 				diag::mark("options: %s could not be written", path.c_str());
+				std::lock_guard<std::mutex> lock(pendingMutex);
+				pendingFiles.emplace(path, text);
+				continue;
+			}
 		}
 		written++;
 	}

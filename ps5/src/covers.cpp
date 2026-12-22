@@ -663,10 +663,12 @@ int fetchKind(const std::string& base, int kind, std::vector<uint8_t>& data)
 	return -1;
 }
 
-void removeCoverFiles(const std::string& base)
+// All but `keep`.
+void removeCoverFiles(const std::string& base, const std::string& keep = "")
 {
 	for (const char *ext : { ".png", ".jpg", ".jpeg" })
-		unlink((coversDir() + base + ext).c_str());
+		if (keep != ext)
+			unlink((coversDir() + base + ext).c_str());
 }
 }
 
@@ -687,10 +689,13 @@ void choose(const library::Game& game, int kind)
 			const int status = platform::httpGet(SerialCoverUrl + serial + ".jpg", jpeg, 20);
 			if (status == 200 && isImage(jpeg))
 			{
-				removeCoverFiles(base);
+				// The new one first: when it cannot be written, the old one stays.
 				const bool saved = writeFile(coversDir() + base + ".jpg", jpeg.data(), jpeg.size());
 				if (saved)
+				{
+					removeCoverFiles(base, ".jpg");
 					currentGeneration++;
+				}
 				chooseNow = saved ? ChooseDone : ChooseFailed;
 				diag::mark("covers: a box art was asked for: %s (psx-covers, %s)", saved ? "saved" : "not saved",
 						serial.c_str());
@@ -701,9 +706,9 @@ void choose(const library::Game& game, int kind)
 		}
 		if (result == 1)
 		{
-			removeCoverFiles(base);
 			if (writeFile(coversDir() + base + ".png", data.data(), data.size()))
 			{
+				removeCoverFiles(base, ".png");
 				currentGeneration++;
 				chooseNow = ChooseDone;
 			}

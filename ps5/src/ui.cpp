@@ -280,9 +280,55 @@ void launchNow(const library::Game& game, int slot, int disc)
 		begin(game, slot, disc);
 }
 
+// A game chosen while another ran, with the files kept on a share or in the
+// cloud: started when the sync the other one's end begins is done.
+struct NextGame
+{
+	bool waiting = false;
+	library::Game game;
+	int slot = -1, disc = -1;
+};
+NextGame nextGame;
+
+void nextGameFrame()
+{
+	if (!nextGame.waiting)
+		return;
+	// The message closed: not wanted any more.
+	if (stack.empty())
+	{
+		nextGame = NextGame();
+		return;
+	}
+	if (netfiles::working())
+		return;
+	const NextGame next = nextGame;
+	nextGame = NextGame();
+	stack.clear();
+	launch(next.game, next.slot, next.disc);
+}
+
 // `disc`: the one in the tray at the start; -1 for the one last played.
 void launch(const library::Game& game, int slot, int disc)
 {
+	nextGame.waiting = false;
+	// The other game's cards go to the share when it ends, and this one's may
+	// come from there: not while it plays on them.
+	if (host::running() && netfiles::wanted())
+	{
+		NextGame next;
+		next.game = game;
+		next.slot = slot;
+		next.disc = disc;
+		host::stop();
+		stack.clear();
+		inform("Your files are being brought up to date", "The game that ran is closed, and its memory card is being "
+				"kept with your files. " + next.game.name + " starts when that is done. Closing this message leaves it "
+				"at that.");
+		nextGame = next;
+		nextGame.waiting = true;
+		return;
+	}
 	// The memory cards (or all the files) are being brought from the share:
 	// a game started now would play on the old ones.
 	if (netfiles::working())
@@ -5523,6 +5569,7 @@ void frame()
 	}
 
 	forwardedFrame();
+	nextGameFrame();
 	const bool game = host::running();
 	// L1 and R1 held as the title starts: the safe start page, before anything else.
 	static bool safeAsked;

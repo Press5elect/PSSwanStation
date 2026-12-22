@@ -477,6 +477,23 @@ SIGSEGV) and with VK_LAYER_KHRONOS_validation:
 - To see on the console: how long Adaptive Resolution's step stands still, now that it takes
   effect (the pipelines are made again for each new scale).
 
+Bug hunt of 2026-12-22 (PC only; two readers, one of the front end, one of `src/core` and
+`src/common`; what they found was read again and made to happen before it was changed). The
+changelog lists what was fixed; `files-sync`, `disc-images` and `core-programs` fail on the code
+before it and pass now. Beside them:
+- A folder chosen for the cards outside the data folder is known by a mark
+  (`.psswanstation-folder`, `netfiles.cpp` `folderMark`): a drive taken out leaves the same path,
+  empty and made anew. A state file from before it starts such a folder again, once: nothing is
+  removed, and a card that differs on both sides is kept twice.
+- `cd_image_pbp.cpp` never set `m_current_block`, so each sector unpacked its block again.
+- To see on the console: a sync with the cards on a USB drive, taken out and put back.
+- Not made to happen, only read: a failed write of the settings, a cover or a game's cheats, a
+  card file on storage that cannot be read, and the bounds of cheats cut short.
+- Not looked through: the renderers' code (the hunts before did), netplay, achievements, the
+  Sinden and disc drive code, video and frame generation.
+- ASan with the recompiler and `tests/run_tests.sh` ends in the recompiler's own SIGSEGV, before
+  these changes too: `FE_CPU=Interpreter` there.
+
 ## Ideas not taken up yet
 
 Offered to the owner and not asked for, or found in OGBox and not ported:

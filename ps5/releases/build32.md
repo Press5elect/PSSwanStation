@@ -49,6 +49,17 @@ Emulation and the title:
 - **Hardware ports** used at other sizes than their own answer as on the console, a game that wrote just past the memory control ports no longer writes over the emulator's memory, and a command the geometry engine does not have no longer ends the title.
 - **A controller port's settings**: whether they are shown was decided by a name read from memory already given back.
 
+Saves, discs and files:
+
+- **Memory cards kept with a share or a cloud** went from there when another, empty card folder was chosen, or when the card folder's drive was not plugged in. Nothing is removed then now, and the cards are brought to the new folder. A sync that was cut off could let another console send its older card over a newer one, and a game started from the web panel while another runs now waits for its newest card.
+- **A memory card file that cannot be used** was written over with an empty card. It is kept beside it as `<name>.unreadable`, and you are told.
+- **Settings, switched-on cheats and covers** are no longer lost when the storage is full while they are written.
+- **The web panel** could give out the cloud's sign-in file to someone who had the panel's key.
+- **The second disc of a set**, started on its own or with a saved state, has its own LibCrypt data.
+- **Disc images**: several faults with `.pbp` sets, `.ppf` patches with undo data and `.psf` files, and damaged images no longer end the title.
+- **CD-ROM Seek Speedup**: 2x to 10x were all as fast as "Infinite". They are what they say now.
+- **A reset with Internal Run-Ahead on** stays a reset, the disc drive answers Init once, and the movie decoder goes on after an empty command.
+
 ### Tested
 
 The last test build ran on the author's console for 19 minutes and four games, and closed normally: the resolution changed while games ran, a change of renderer in a game, both renderers, Downsampling "Adaptive", a save state loaded, games from a network share, and `texpage-` pictures shown.
