@@ -55,9 +55,9 @@
 // present in the UBO but unused in the untextured path.
 
 #version 450 core
+#extension GL_GOOGLE_include_directive : require
 #if defined(SHADER_BLEND)
 #extension GL_ARB_fragment_shader_interlock : require
-#extension GL_GOOGLE_include_directive : require
 #endif
 
 // ---- Specialisation constants --------------------------------------
@@ -108,6 +108,8 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
 
 
 // ---- Inputs from the batch VS --------------------------------------
+#include "batch_interpolation.glslinc"
+
 layout(location = 0) in VertexData {
   COLOR_INTERP vec4 v_col0;
 };
@@ -149,7 +151,7 @@ uvec3 ApplyDithering(uvec2 coord, uvec3 icol)
 
 void main()
 {
-  uvec3 vertcol = uvec3(v_col0.rgb * vec3(255.0, 255.0, 255.0));
+  uvec3 vertcol = uvec3(v_col0.rgb * 255.0 + INTERPOLATION_ROUND);
 
   // INTERLACING discard (untextured can still hit a field-strobed draw).
   // fixYCoord on Vulkan is the identity function so we use gl_FragCoord.y

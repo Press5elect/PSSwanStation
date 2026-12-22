@@ -60,6 +60,8 @@ layout(std140, set = 0, binding = 0) uniform BatchUBOData {
 
 layout(set = 0, binding = 1) uniform sampler2D samp0;
 
+#include "batch_interpolation.glslinc"
+
 layout(location = 0) in VertexData {
   COLOR_INTERP vec4  v_col0;
   INTERP       vec2  v_tex0;
@@ -110,7 +112,7 @@ uvec2 ApplyUpscaledTextureWindow(uvec2 coords)
 
 uvec2 FloatToIntegerCoords(vec2 coords)
 {
-  return uvec2((RESOLUTION_SCALE == 1u) ? roundEven(coords) : floor(coords));
+  return uvec2((RESOLUTION_SCALE == 1u) ? floor(coords + INTERPOLATION_ROUND) : floor(coords));
 }
 
 uint RGBA8ToRGBA5551(vec4 v)
@@ -213,7 +215,7 @@ void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
                                     dist2d(pc, tc        + dx + 2.0 * dy),
                                     dist2d(pc, tc + 2.0 * dx + 2.0 * dy)));
 
-  #define SAMP(c) SampleFromVRAMBase(texpage, clamp((c), uv_limits.xy, uv_limits.zw))
+  #define SAMP(c) SampleFromVRAMBase(texpage, clamp((c) - FilterCentre(), uv_limits.xy, uv_limits.zw))
   vec4 c00 = SAMP(tc         - dx        - dy); float a00 = any(notEqual(c00, vec4(0.0))) ? 1.0 : 0.0;
   vec4 c10 = SAMP(tc                     - dy); float a10 = any(notEqual(c10, vec4(0.0))) ? 1.0 : 0.0;
   vec4 c20 = SAMP(tc         + dx        - dy); float a20 = any(notEqual(c20, vec4(0.0))) ? 1.0 : 0.0;
@@ -286,7 +288,7 @@ void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
 
 void main()
 {
-  uvec3 vertcol = uvec3(v_col0.rgb * vec3(255.0, 255.0, 255.0));
+  uvec3 vertcol = uvec3(v_col0.rgb * 255.0 + INTERPOLATION_ROUND);
 
   if (INTERLACING)
   {
@@ -314,7 +316,7 @@ void main()
   if (SamplePicture(v_texpage, coords, uv_limits, true, dcoords, texcol))
     ialpha = all(equal(texcol, vec4(0.0))) ? 0.0 : 1.0;
   else
-    FilteredSampleFromVRAM(v_texpage, coords, uv_limits, texcol, ialpha);
+    FilteredSampleFromVRAM(v_texpage, coords + FilterCentre(), uv_limits, texcol, ialpha);
   if (ialpha < 0.5)
     discard;
 

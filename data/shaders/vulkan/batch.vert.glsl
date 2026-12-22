@@ -97,6 +97,8 @@ layout(location = 4) in vec4 a_uv_limits;
 // HD texture blocks' places in the replacement atlas, 0 for none
 // (batch_texture_blocks.glslinc).
 layout(location = 5) in uvec2 a_replacement;
+// In 4096ths of a texel, 0 above 1x (SetTexcoordDrift, gpu_hw.cpp).
+layout(location = 6) in ivec2 a_drift;
 #endif
 
 // ---- Vertex outputs (interpolation + perspective axis) -------------
@@ -171,6 +173,8 @@ void main()
   // atlas.
   // In sixteenths of a texel (GPU_HW::AddPolygonTriangle).
   v_tex0 = vec2(float(a_texcoord & 0xFFFFu), float(a_texcoord >> 16)) * (float(RESOLUTION_SCALE) / 16.0);
+  if (RESOLUTION_SCALE == 1u)
+    v_tex0 += vec2(a_drift) / 4096.0;
 
   // a_texpage is similarly packed:
   //   bits  0..3   page base X  (in 64-texel native units)

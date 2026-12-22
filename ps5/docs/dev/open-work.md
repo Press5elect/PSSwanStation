@@ -16,8 +16,7 @@ From build 32 (not yet in a test build), checked on the PC only:
   behaviour, no console picture of one wider than 16 pixels was at hand. Rectangles textured from
   where they draw are left out (the console's texture cache is not emulated). With MSAA colours
   still drift by a step at each copy (as before), with the PGXP depth buffer the mask test is not
-  made (as before), and a polygon's texture and colour steps differ from the console's
-  (uv-interpolation: 283 and 3927 pixels at 1x; the software renderer has none). The OpenGL and
+  made (as before). The OpenGL and
   Direct3D renderers, not in the title, still copy overlapping rectangles in one go.
 - The palette cache (CHANGELOG): the same test, mode 3 (ps1-tests' clut-cache, the console's picture)
   and random runs 50, 51 and 55. By the console, a palette read for 8-bit textures serves 4-bit
@@ -27,6 +26,17 @@ From build 32 (not yet in a test build), checked on the PC only:
   cached one; the OpenGL and Direct3D renderers have no such cache.
 - Texture pages and palettes over video memory's right edge (CHANGELOG): random runs 82, 83 and 114 of
   the same test, 1537 pixels wrong in 82 before.
+- Polygons' colours and texture coordinates (CHANGELOG; `batch_interpolation.glslinc`,
+  `GPU_HW::SetTexcoordDrift`): uv-interpolation (mode 2) has no wrong texel at 1x (283 before) and
+  133 and 81 wrong colours (3927 and 4018 before), a step of 1 in 31 each: the console's colour
+  steps are cut off too, which would take 8 bytes more in every vertex. Random run 146 is textured
+  polygons, 0 at 1x. Above 1x both differ by design (more pixels are drawn than the console has);
+  there the mean colour error went from -0.02 to under 0.001. The OpenGL and Direct3D renderers
+  still cut off.
+- Texture filters at 1x (CHANGELOG): texture-flip (mode 1) with Bilinear and xBR has no wrong pixel in
+  the unflipped parts (65415 and 48895 of 65536 before); one column is off with Bilinear and a
+  sprite flipped left to right down to texel 0. JINC2 softens at any scale. Above 1x: byte for byte
+  as before.
 - `ps5/tests/gpu/blocks.sh` fails, as before these changes: textured cells hang over into the
   "lines" cell by a few rows of the picture. The test's cells need moving, not the renderer.
 

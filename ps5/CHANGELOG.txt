@@ -58,6 +58,14 @@ Build 32 (not yet released)
   - Textures and palettes that go on from the right edge of the PlayStation's
     video memory to its left were drawn as they had been before a change to
     the part at the left (Vulkan).
+  - Shaded and lit surfaces were a little too dark with the Vulkan renderer,
+    at every resolution: it cut colours off where the console rounds them.
+  - Textures on polygons at 1x with the Vulkan renderer take the console's
+    texel at every pixel (JaCzekanski's ps1-tests, uv-interpolation); some
+    were one off.
+  - Texture filters at 1x with the Vulkan renderer blurred or moved sprites
+    that are drawn at their own size; Bilinear and xBR leave those as they
+    are now.
   - The internal resolution scale changed while a game runs is drawn at. The
     emulator waited for the front end to make its hardware context anew,
     which ours does not, and went on at the old scale until the next start;

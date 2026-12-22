@@ -118,6 +118,8 @@ layout(set = 0, binding = 1) uniform sampler2D samp0;
 // v_uv_limits is always declared - the batch VS always emits it when
 // textured (post-UV_LIMITS-collapse, see batch.vert.glsl). Whether to
 // consume it for clamping is a runtime branch on u_uv_limits below.
+#include "batch_interpolation.glslinc"
+
 layout(location = 0) in VertexData {
   COLOR_INTERP vec4 v_col0;
   INTERP       vec2 v_tex0;
@@ -175,7 +177,7 @@ uvec2 FloatToIntegerCoords(vec2 coords)
   // from the batch VS aligned us on a texel centre). >1x: floor, since
   // the vertex offset is pre-applied CPU-side and we want the bottom-
   // left of the upscaled cell.
-  return uvec2((RESOLUTION_SCALE == 1u) ? roundEven(coords) : floor(coords));
+  return uvec2((RESOLUTION_SCALE == 1u) ? floor(coords + INTERPOLATION_ROUND) : floor(coords));
 }
 
 uint RGBA8ToRGBA5551(vec4 v)
@@ -244,7 +246,7 @@ vec4 SampleFromVRAMBase(uvec4 texpage, vec2 coords)
 
 void main()
 {
-  uvec3 vertcol = uvec3(v_col0.rgb * vec3(255.0, 255.0, 255.0));
+  uvec3 vertcol = uvec3(v_col0.rgb * 255.0 + INTERPOLATION_ROUND);
 
   // INTERLACING field discard (fixYCoord is identity on Vulkan).
   if (INTERLACING)

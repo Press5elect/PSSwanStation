@@ -66,12 +66,17 @@ protected:
     // batch_texture_blocks.glslinc); 0 for none.
     uint32_t replacement;
     uint32_t replacement_slots;
+    // How far the console's texture coordinates have drifted here, in 4096ths of a texel (SetTexcoordDrift).
+    int16_t u_drift;
+    int16_t v_drift;
 
     ALWAYS_INLINE void Set(float x_, float y_, float z_, float w_, uint32_t color_, uint32_t texpage_, uint16_t packed_texcoord,
                            uint32_t uv_limits_)
     {
       replacement = 0;
       replacement_slots = 0;
+      u_drift = 0;
+      v_drift = 0;
       x         = x_;
       y         = y_;
       z         = z_;
@@ -88,6 +93,8 @@ protected:
     {
       replacement = 0;
       replacement_slots = 0;
+      u_drift = 0;
+      v_drift = 0;
       x = x_;
       y = y_;
       z = z_;
@@ -536,6 +543,7 @@ protected:
   static void ComputePolygonUVLimits(BatchVertex* vertices, uint32_t num_vertices);
   // Writes one triangle of a polygon to the batch, its texture coordinates in
   // sixteenths of a texel; with expand, a quarter of a native pixel larger.
+  static void SetTexcoordDrift(BatchVertex* v);
   void AddPolygonTriangle(const BatchVertex& a, const BatchVertex& b, const BatchVertex& c, bool expand);
 
   /// Sets the depth test flag for PGXP depth buffering.

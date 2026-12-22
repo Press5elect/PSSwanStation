@@ -26,6 +26,7 @@ __attribute__((section(".params"))) const volatile u32 param_mode = 0;
 #define STRESS_WRAP 4u /* transfers over the edges of video memory */
 #define STRESS_NEAR 8u /* copies onto or beside themselves */
 #define STRESS_PALETTE 32u /* with DRAW: 4- and 8-bit textures, their palettes written over */
+#define STRESS_POLYGON 128u /* with DRAW: textured triangles and quads for the rectangles */
 #define STRESS_EDGE 64u /* with DRAW: texture pages that go on at the left edge, which is written over */
 
 static u32 rng_state;
@@ -341,6 +342,24 @@ static void stress(u32 what)
 			if ((what & STRESS_PALETTE) && (rng() & 7u) == 0)
 				GP0(0x01000000u);
 			GP0(0xE1000400u | (u32)page | (((what & STRESS_PALETTE) ? rng() % 3u : 2u) << 7) | ((rng() & 3u) << 12));
+			if (what & STRESS_POLYGON)
+			{
+				const int corners = 3 + (int)(rng() & 1u);
+				int i;
+				GP0(corners == 4 ? 0x2D000000u : 0x25000000u); /* raw texture */
+				for (i = 0; i < corners; i++)
+				{
+					/* A quad's corners each near one of the box's own, so that its halves do not overlap. */
+					const u32 cx = (corners == 4) ? (u32)(x + ((i & 1) ? w - 1 - (int)(rng() % (u32)(1 + w / 3)) : (int)(rng() % (u32)(1 + w / 3))))
+					                              : (u32)x + rng() % (u32)w;
+					const u32 cy = (corners == 4) ? (u32)(y + ((i & 2) ? h - 1 - (int)(rng() % (u32)(1 + h / 3)) : (int)(rng() % (u32)(1 + h / 3))))
+					                              : (u32)y + rng() % (u32)h;
+					GP0(xy((int)cx, (int)cy));
+					GP0((rng() & 0xFFFFu) | (i == 1 ? ((u32)page | (2u << 7)) << 16 : 0u));
+				}
+				wait_gpu();
+				continue;
+			}
 			if (rng() & 1u)
 			{
 				GP0(0x65000000u); /* raw texture */
@@ -388,7 +407,7 @@ void test_main(void)
 		clut_cache();
 	else
 	{
-		stress(param_mode & 111u);
+		stress(param_mode & 239u);
 		/* Drawn to the end: console.py looks for these two. */
 		GP0(0xE6000000u);
 		put(1023, 511, 0x2ABCu);

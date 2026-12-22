@@ -1,0 +1,18 @@
+// PSSwanStation: rounding of what is stepped across a polygon.
+//
+// SPDX-FileCopyrightText: 2026 Press5elect
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The console adds a half to a texture coordinate or colour and cuts off the
+// fraction. It steps in 4096ths, so half a step more keeps the GPU's own
+// rounding from losing one.
+
+const float INTERPOLATION_ROUND = 0.5 + 0.5 / 4096.0;
+
+// A texture filter works from texels' centres. At 1x a coordinate is the texel's own number
+// (batch.vert.glsl), not a place within it as above 1x: this much is added for the filter, and taken
+// off again where it reads a texel.
+float FilterCentre()
+{
+  return (RESOLUTION_SCALE == 1u) ? 0.5 : 0.0;
+}

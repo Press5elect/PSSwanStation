@@ -1318,6 +1318,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchBlendPipeline(GPUTextureFilter filter, bool tr
     gpbuilder.AddVertexAttribute(3, 0, VK_FORMAT_R32_UINT, offsetof(BatchVertex, texpage));
     gpbuilder.AddVertexAttribute(4, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(BatchVertex, uv_limits));
     gpbuilder.AddVertexAttribute(5, 0, VK_FORMAT_R32G32_UINT, offsetof(BatchVertex, replacement));
+    gpbuilder.AddVertexAttribute(6, 0, VK_FORMAT_R16G16_SINT, offsetof(BatchVertex, u_drift));
   }
   gpbuilder.SetPrimitiveTopology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
   Vulkan::SpecConstants vs_spec;
@@ -2588,6 +2589,7 @@ VkPipeline GPU_HW_Vulkan::GetBatchPipeline(GPUTextureFilter filter, bool true_co
     // ComputePolygonUVLimits ran on the vertex.
     gpbuilder.AddVertexAttribute(4, 0, VK_FORMAT_R8G8B8A8_UNORM, offsetof(BatchVertex, uv_limits));
     gpbuilder.AddVertexAttribute(5, 0, VK_FORMAT_R32G32_UINT, offsetof(BatchVertex, replacement));
+    gpbuilder.AddVertexAttribute(6, 0, VK_FORMAT_R16G16_SINT, offsetof(BatchVertex, u_drift));
   }
 
   gpbuilder.SetPrimitiveTopology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);

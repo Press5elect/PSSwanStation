@@ -22,7 +22,7 @@ host=${HOST:-$src/build-host}
 out=${OUT:-$host/gpu-console}
 scales=("$@")
 [[ ${#scales[@]} -gt 0 ]] || scales=(1 4)
-modes=(${MODES:-0 1 2 3 16 17 18 19 20 21 22 23 24 25 28 29 30 31 50 51 55 82 83 114})
+modes=(${MODES:-0 1 2 3 16 17 18 19 20 21 22 23 24 25 28 29 30 31 50 51 55 82 83 114 146})
 mkdir -p "$out"
 
 flags="--target=mipsel-unknown-none -march=mips1 -mno-abicalls -fno-pic -G0 -O2 -ffreestanding -fno-builtin -nostdlib -mno-check-zero-division"

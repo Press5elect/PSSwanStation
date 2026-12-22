@@ -534,6 +534,36 @@ void GPU_HW::ComputePolygonUVLimits(BatchVertex* vertices, uint32_t num_vertices
     vertices[i].uv_limits = BatchVertex::PackUVLimits(min_u, max_u, min_v, max_v);
 }
 
+// The console steps texture coordinates across a triangle from its leftmost corner, by steps cut off to
+// 4096ths of a texel (GPU_SW_Backend::CalcIDeltas), so at the other corners they are not quite the ones the
+// game gave. At 1x that decides between two texels at some pixels.
+void GPU_HW::SetTexcoordDrift(BatchVertex* v)
+{
+  int32_t x[3], y[3];
+  for (int i = 0; i < 3; i++)
+  {
+    x[i] = static_cast<int32_t>(v[i].x);
+    y[i] = static_cast<int32_t>(v[i].y);
+    // Not with PGXP's positions: the console's steps are between whole pixels.
+    if (static_cast<float>(x[i]) != v[i].x || static_cast<float>(y[i]) != v[i].y || v[i].w != v[0].w)
+      return;
+  }
+  const int32_t area = (x[1] - x[0]) * (y[2] - y[1]) - (x[2] - x[1]) * (y[1] - y[0]);
+  if (area == 0)
+    return;
+
+  const int first = (x[1] <= x[0]) ? ((x[2] <= x[1]) ? 2 : 1) : ((x[2] < x[0]) ? 2 : 0);
+  const auto drift = [&](uint16_t BatchVertex::*coord, int16_t BatchVertex::*out) {
+    const int32_t t[3] = {v[0].*coord, v[1].*coord, v[2].*coord};
+    const int32_t dx = ((t[1] - t[0]) * (y[2] - y[1]) - (t[2] - t[1]) * (y[1] - y[0])) * 4096 / area;
+    const int32_t dy = ((x[1] - x[0]) * (t[2] - t[1]) - (x[2] - x[1]) * (t[1] - t[0])) * 4096 / area;
+    for (int i = 0; i < 3; i++)
+      v[i].*out = static_cast<int16_t>((x[i] - x[first]) * dx + (y[i] - y[first]) * dy - (t[i] - t[first]) * 4096);
+  };
+  drift(&BatchVertex::u, &BatchVertex::u_drift);
+  drift(&BatchVertex::v, &BatchVertex::v_drift);
+}
+
 // PSSwanStation: closing the gaps between polygons.
 //
 // Where a game's polygons meet at a T-junction (a corner of one lying on the edge of another, as where
@@ -603,6 +633,8 @@ void GPU_HW::AddPolygonTriangle(const BatchVertex& a, const BatchVertex& b, cons
   }
   else
   {
+    if (m_resolution_scale == 1 && m_batch.texture_mode != GPUTextureMode::Disabled)
+      SetTexcoordDrift(out);
     for (BatchVertex& v : out)
     {
       v.u = static_cast<uint16_t>(v.u << 4);
