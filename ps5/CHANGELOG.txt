@@ -236,6 +236,8 @@ Build 32
     decoder stopped after a command word that does nothing.
   - A reset with Internal Run-Ahead on was undone by the next button press.
   - A cheat cut off in its middle no longer reads past its end.
+  - A damaged save state (with a line of several pieces half drawn) ended
+    the title when it was loaded. It is refused now (from SwanStation).
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).

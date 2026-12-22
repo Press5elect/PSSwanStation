@@ -27,9 +27,9 @@ Picture:
 - **The graphics chip's palette cache** is there now, with the Vulkan and software renderers: a game that writes over a palette and goes on drawing gets the old colours until it uses another one, as on the console.
 - **The mask bit** (pixels a game protects) in copies and replaced uploads (Vulkan), and uploads onto protected pixels (software renderer).
 - **Copies within video memory onto themselves**, textures and palettes that go on from video memory's right edge to its left, and fills over that edge (Vulkan).
+- **Texture block packs at 1x**: a block's picture went half a texel into the block beside it (Vulkan).
 - **A display that is off** (between scenes, while a game loads) is a black picture, as on the console. The last picture stood still instead.
 - **Movies**: Chroma Smoothing (24-bit) no longer draws a coloured line down the right side and along the bottom. The software renderer shows all 8 bits of a colour (it showed 5 or 6), and white is fully white. A movie over video memory's right edge has the right colours with an odd number of columns cut off.
-
 - **Frame generation (optical flow, MihawkGen)** stood still for a third of a second, with a gap in the sound, each time a game changed its video mode (into and out of some games' menus). Its shaders are compiled once now, the first time it is used after installing, and kept.
 
 Sound:
@@ -52,14 +52,15 @@ Emulation and the title:
 
 Saves, discs and files:
 
-- **Memory cards kept with a share or a cloud** went from there when another, empty card folder was chosen, or when the card folder's drive was not plugged in. Nothing is removed then now, and the cards are brought to the new folder. A sync that was cut off could let another console send its older card over a newer one, and a game started from the web panel while another runs now waits for its newest card.
-- **A memory card file that cannot be used** was written over with an empty card. It is kept beside it as `<name>.unreadable`, and you are told.
+- **Memory cards kept with a share or a cloud** went from there when another, empty card folder was chosen, or when the card folder's drive was not plugged in. Nothing is removed then now, and the cards are brought to the new folder. A sync that was cut off could let another console send its older card over a newer one, and a game started from the web panel while another runs now waits for its newest card. A card removed on one console goes on the others too when their card folder is on another drive.
+- **A memory card file that cannot be used** was written over with an empty card. It is kept beside it as `<name>.unreadable`, and you are told. A card that could not be written is tried again.
 - **Settings, switched-on cheats and covers** are no longer lost when the storage is full while they are written.
 - **The web panel** could give out the cloud's sign-in file to someone who had the panel's key.
 - **The second disc of a set**, started on its own or with a saved state, has its own LibCrypt data.
 - **Disc images**: several faults with `.pbp` sets, `.ppf` patches with undo data and `.psf` files, and damaged images no longer end the title.
 - **CD-ROM Seek Speedup**: 2x to 10x were all as fast as "Infinite". They are what they say now.
 - **A reset with Internal Run-Ahead on** stays a reset, the disc drive answers Init once, and the movie decoder goes on after an empty command.
+- **A damaged save state** (with a line half drawn) is refused, and a cheat cut off in its middle no longer reads past its end. The first could end the title (fix from SwanStation).
 
 ### Tested
 
