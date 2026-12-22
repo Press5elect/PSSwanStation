@@ -45,6 +45,8 @@ void Shutdown()
 void Reset()
 {
   g_state.pending_ticks = 0;
+  g_state.gte_completion_tick = 0;
+  g_state.muldiv_completion_tick = 0;
   g_state.downcount = 0;
 
   g_state.regs = {};
@@ -70,6 +72,9 @@ void Reset()
 
   SetPC(RESET_VECTOR);
 }
+
+// The GTE's longest command is busy for 44 ticks.
+static constexpr TickCount MAX_BUSY_TICKS = 64;
 
 bool DoState(StateWrapper& sw)
 {
@@ -114,8 +119,21 @@ bool DoState(StateWrapper& sw)
     sw.Do(&g_state.icache_data);
   }
 
+  // What is left to wait for the GTE and for a multiplication or division, in ticks from now.
+  const auto ticks_left = [](TickCount completion_tick) {
+    return static_cast<uint8_t>(
+      std::clamp<TickCount>(completion_tick - g_state.pending_ticks, 0, MAX_BUSY_TICKS));
+  };
+  uint8_t gte_ticks_left = ticks_left(g_state.gte_completion_tick);
+  uint8_t muldiv_ticks_left = ticks_left(g_state.muldiv_completion_tick);
+  sw.DoEx(&gte_ticks_left, 58, static_cast<uint8_t>(0));
+  sw.DoEx(&muldiv_ticks_left, 58, static_cast<uint8_t>(0));
+
   if (sw.IsReading())
   {
+    if (gte_ticks_left > MAX_BUSY_TICKS || muldiv_ticks_left > MAX_BUSY_TICKS)
+      return false;
+
     /* Execution never leaves the PC unaligned (a jump there raises an address error first); the
      * recompiler's block lookup relies on it. Pending ticks are consumed at every event, so they
      * never go negative or reach a second of cycles; the run loop would otherwise spin to catch up. */
@@ -127,7 +145,8 @@ bool DoState(StateWrapper& sw)
     }
 
     UpdateFastmemBase();
-    g_state.gte_completion_tick = 0;
+    g_state.gte_completion_tick = g_state.pending_ticks + gte_ticks_left;
+    g_state.muldiv_completion_tick = g_state.pending_ticks + muldiv_ticks_left;
   }
 
   return !sw.HasError();
@@ -699,6 +718,7 @@ restart_instruction:
 
         case InstructionFunct::mfhi:
         {
+          StallUntilMulDivComplete();
           if constexpr (pgxp_mode >= PGXPMode::CPU)
             PGXP::CPU_MFHI(inst.bits, g_state.regs.hi);
 
@@ -718,6 +738,7 @@ restart_instruction:
 
         case InstructionFunct::mflo:
         {
+          StallUntilMulDivComplete();
           if constexpr (pgxp_mode >= PGXPMode::CPU)
             PGXP::CPU_MFLO(inst.bits, g_state.regs.lo);
 
@@ -747,6 +768,8 @@ restart_instruction:
 
           if constexpr (pgxp_mode >= PGXPMode::CPU)
             PGXP::CPU_MULT(inst.bits, lhs, rhs);
+
+          AddMulDivTicks(GetMultiplyTicks(lhs, true));
         }
         break;
 
@@ -755,6 +778,7 @@ restart_instruction:
           const uint32_t lhs = ReadReg(inst.r.rs);
           const uint32_t rhs = ReadReg(inst.r.rt);
           const uint64_t result = static_cast<uint64_t>(lhs) * static_cast<uint64_t>(rhs);
+          AddMulDivTicks(GetMultiplyTicks(lhs, false));
 
           if constexpr (pgxp_mode >= PGXPMode::CPU)
             PGXP::CPU_MULTU(inst.bits, lhs, rhs);
@@ -789,6 +813,8 @@ restart_instruction:
 
           if constexpr (pgxp_mode >= PGXPMode::CPU)
             PGXP::CPU_DIV(inst.bits, num, denom);
+
+          AddMulDivTicks(DIVIDE_TICKS);
         }
         break;
 
@@ -811,6 +837,8 @@ restart_instruction:
 
           if constexpr (pgxp_mode >= PGXPMode::CPU)
             PGXP::CPU_DIVU(inst.bits, num, denom);
+
+          AddMulDivTicks(DIVIDE_TICKS);
         }
         break;
 

@@ -141,15 +141,12 @@ From build 32, checked on the PC only but for what is said above:
   drawn (fewer copies), how many words the FIFO holds during a quad's first half (measured on a console there; here
   it would change every game's timing), PGXP through more of the CPU's packing tricks.
 
-- Read in the same source's other files (2026-12-22) and compared with `src/core`; nothing of it is begun. Our
-  code was read, no test made yet. Against psx-spx:
-  - CD Pause: the two times are the wrong way round (2,000,000 cycles at double speed, 1,000,000 at single; the
-    console: 1,097,107 and 2,168,860), and Pause while seeking is accepted where the console gives an error.
-  - Timers: a free-running one has a period of 65535 (the console 65536); one with target 0 asks for its interrupt
-    at every update; the ticks a counter is held after a write or a reset are missing.
-  - The CPU does not wait for a multiplication (6, 9 or 13 cycles) or division (36) when it reads the result.
-  - Memory card: a write with a wrong checksum is answered "good" (the console: 4Eh), and the checksum byte sent
-    is not looked at.
+- Read in the same source's other files (2026-12-22) and compared with `src/core`. Fixed for build 33 against
+  psx-spx's numbers, with tests (`tests/guest/timing.c`, `core-programs`): the CD's Pause, the root counters, the wait
+  for a multiplication or division, a memory card's answer to a wrong checksum. Checked on a PC with one game (from its
+  boot and from an old save state) and the recompiler on x64 only; the ARM back ends were compiled for syntax. Not on a
+  console yet. As before: a sector sent with a wrong checksum is still written to the card (psx-spx does not say), and a
+  second multiplication while one runs, or a write to hi or lo, does not wait (neither).
   - CD Stop is acknowledged with the reading bit still set, and the motor stops at once (that source, from its
     tests on a console; not in psx-spx).
   From that source alone, so to be proven another way first: speed changes of 0.55 s and 0.83 s (here 0.8 and 1.0)

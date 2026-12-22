@@ -13,6 +13,21 @@ Build 33
     with dark gaps between polygons (Vulkan).
   - With PGXP's depth buffer, in games of 480 interlaced lines, something
     that had stood near went on hiding what is behind it after it was gone.
+  - Pausing the CD drive takes the console's time. The times at normal and
+    at double speed were the wrong way round, so most games waited nearly
+    twice as long as they should. A pause sent while the drive still seeks
+    is refused, as on the console.
+  - The console's timers: one that runs freely takes 65536 steps and not
+    65535, one with a target takes the console's two steps more, one with a
+    target of 0 no longer asks for the processor's attention all the time,
+    and one that is set to count screen lines no longer counts lines that
+    had passed before.
+  - The processor waits for the result of a multiplication or division as
+    long as the console's does. It never waited before.
+  - A memory card says so when a game sends it a wrong checksum.
+  Note
+  - Save states of earlier builds load. Those made with this build do not
+    load in earlier ones.
 
 Build 32
   Added

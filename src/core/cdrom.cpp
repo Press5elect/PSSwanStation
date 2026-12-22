@@ -781,6 +781,13 @@ TickCount CDROM::GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change)
   return System::ScaleTicksToOverclock(static_cast<TickCount>(ticks));
 }
 
+TickCount CDROM::GetTicksForPause()
+{
+  // The averages psx-spx measured, about five sectors' time: half of it at double speed.
+  const bool was_reading = (m_drive_state == DriveState::Reading || m_drive_state == DriveState::Playing);
+  return System::ScaleTicksToOverclock(was_reading ? (m_mode.double_speed ? 0x10BD93 : 0x21181C) : 0x1DF2);
+}
+
 TickCount CDROM::GetTicksForStop(bool motor_was_on)
 {
   return System::ScaleTicksToOverclock(motor_was_on ? (m_mode.double_speed ? 25000000 : 13000000) : 7000);
@@ -1155,26 +1162,23 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
 
     case Command::Pause:
     {
-      SendACKAndStat();
-
-      const bool was_reading = (m_drive_state == DriveState::Reading || m_drive_state == DriveState::Playing);
-      const TickCount pause_time = was_reading ? (m_mode.double_speed ? 2000000 : 1000000) : 7000;
-
+      // Refused while the drive seeks, for SeekL and SeekP as for the seek a read or play begins with; the seek goes on
+      // (psx-spx, "Pause - Command 09h"). Programs send it again until it is taken.
       if (m_drive_state == DriveState::SeekingLogical || m_drive_state == DriveState::SeekingPhysical)
       {
-        // TODO: On console, this returns an error. But perhaps only during the coarse/fine seek part? Needs more
-        // hardware tests.
-        m_read_after_seek = false;
-        m_play_after_seek = false;
-        CompleteSeek();
+        SendErrorResponse(STAT_ERROR, ERROR_REASON_NOT_READY);
+        EndCommand();
+        return;
       }
-      else
-      {
-        // Stop reading.
-        m_drive_state = DriveState::Idle;
-        m_drive_event->Deactivate();
-        m_secondary_status.ClearActiveBits();
-      }
+
+      SendACKAndStat();
+
+      const TickCount pause_time = GetTicksForPause();
+
+      // Stop reading.
+      m_drive_state = DriveState::Idle;
+      m_drive_event->Deactivate();
+      m_secondary_status.ClearActiveBits();
 
       // Reset audio buffer here - control room cutscene audio repeats in Dino Crisis otherwise.
       ResetAudioDecoder();

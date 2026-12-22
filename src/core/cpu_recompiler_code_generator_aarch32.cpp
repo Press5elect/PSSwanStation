@@ -1648,10 +1648,10 @@ void CodeGenerator::EmitICacheCheckAndUpdate()
   }
 }
 
-void CodeGenerator::EmitStallUntilGTEComplete()
+void CodeGenerator::EmitStallUntilTick(uint32_t completion_tick_offset)
 {
   m_emit->ldr(GetHostReg32(RARG1), a32::MemOperand(GetCPUPtrReg(), offsetof(State, pending_ticks)));
-  m_emit->ldr(GetHostReg32(RARG2), a32::MemOperand(GetCPUPtrReg(), offsetof(State, gte_completion_tick)));
+  m_emit->ldr(GetHostReg32(RARG2), a32::MemOperand(GetCPUPtrReg(), completion_tick_offset));
 
   if (m_delayed_cycles_add > 0)
   {

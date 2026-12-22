@@ -108,6 +108,39 @@ ALWAYS_INLINE void AddGTETicks(TickCount ticks)
   g_state.gte_completion_tick = g_state.pending_ticks + ticks + 1;
 }
 
+// The CPU goes on while it multiplies or divides, and waits when hi or lo is read before that is done. The ticks between
+// the two instructions that it does not wait for (psx-spx, "CPU Specifications", execution time). A multiplication's
+// depend on how large rs is, or how far below zero.
+enum : uint32_t
+{
+  MULTIPLY_TICKS_SMALL = 6,   // rs below MULTIPLY_SMALL_END
+  MULTIPLY_TICKS_MEDIUM = 9,  // below MULTIPLY_MEDIUM_END
+  MULTIPLY_TICKS_LARGE = 13,
+  MULTIPLY_SMALL_END = 0x800,
+  MULTIPLY_MEDIUM_END = 0x100000,
+  DIVIDE_TICKS = 36
+};
+
+ALWAYS_INLINE constexpr uint32_t GetMultiplyTicks(uint32_t rs, bool is_signed)
+{
+  if (is_signed && (rs & UINT32_C(0x80000000)) != 0)
+    rs = ~rs;
+  return (rs < MULTIPLY_SMALL_END) ? MULTIPLY_TICKS_SMALL :
+                                     ((rs < MULTIPLY_MEDIUM_END) ? MULTIPLY_TICKS_MEDIUM : MULTIPLY_TICKS_LARGE);
+}
+
+// For the interpreters, which count an instruction's own tick before they run it: hence the one more when waiting.
+ALWAYS_INLINE void AddMulDivTicks(uint32_t ticks)
+{
+  g_state.muldiv_completion_tick = g_state.pending_ticks + static_cast<TickCount>(ticks);
+}
+
+ALWAYS_INLINE void StallUntilMulDivComplete()
+{
+  if (g_state.muldiv_completion_tick >= g_state.pending_ticks)
+    g_state.pending_ticks = g_state.muldiv_completion_tick + 1;
+}
+
 ALWAYS_INLINE void StallUntilGTEComplete()
 {
   g_state.pending_ticks =

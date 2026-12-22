@@ -951,6 +951,7 @@ void CodeGenerator::BlockPrologue()
   m_current_instruction_was_branch_taken_dirty = false;
   m_load_delay_dirty = true;
   m_gte_busy_cycles_dirty = true;
+  m_muldiv_max_ticks_left = DIVIDE_TICKS;
 }
 
 void CodeGenerator::BlockEpilogue()
@@ -976,6 +977,8 @@ void CodeGenerator::InstructionPrologue(const CodeBlockInstruction& cbi, TickCou
   // move instruction offsets forward
   if (m_pc_valid)
     m_pc += 4;
+
+  m_muldiv_max_ticks_left = std::max<TickCount>(m_muldiv_max_ticks_left - cycles, 0);
 
   // reset dirty flags
   if (m_branch_was_taken_dirty)
@@ -1096,9 +1099,83 @@ void CodeGenerator::StallUntilGTEComplete()
   }
 
   // switch to in block scheduling
-  EmitStallUntilGTEComplete();
+  EmitStallUntilTick(offsetof(State, gte_completion_tick));
   m_gte_done_cycle = 0;
   m_gte_busy_cycles_dirty = false;
+}
+
+void CodeGenerator::AddMulDivTicks(const Value& ticks, TickCount max_ticks)
+{
+  // The instruction's own tick is among the delayed ones already.
+  Value temp = m_register_cache.AllocateScratch(RegSize_32);
+  EmitLoadCPUStructField(temp.GetHostRegister(), RegSize_32, offsetof(State, pending_ticks));
+  if (ticks.IsConstant())
+  {
+    EmitAdd(temp.GetHostRegister(), temp.GetHostRegister(),
+            Value::FromConstantU32(static_cast<uint32_t>(ticks.constant_value) + static_cast<uint32_t>(m_delayed_cycles_add)),
+            false);
+  }
+  else
+  {
+    EmitAdd(temp.GetHostRegister(), temp.GetHostRegister(), ticks, false);
+    if (m_delayed_cycles_add > 0)
+      EmitAdd(temp.GetHostRegister(), temp.GetHostRegister(), Value::FromConstantU32(m_delayed_cycles_add), false);
+  }
+  EmitStoreCPUStructField(offsetof(State, muldiv_completion_tick), temp);
+  m_muldiv_max_ticks_left = max_ticks;
+}
+
+void CodeGenerator::AddMultiplyTicks(const Value& rs, bool is_signed)
+{
+  if (rs.IsConstant())
+  {
+    const uint32_t ticks = GetMultiplyTicks(static_cast<uint32_t>(rs.constant_value), is_signed);
+    AddMulDivTicks(Value::FromConstantU32(ticks), static_cast<TickCount>(ticks));
+    return;
+  }
+
+  // GetMultiplyTicks() without a branch: each limit reached adds what the next step takes more.
+  static_assert(MULTIPLY_TICKS_MEDIUM - MULTIPLY_TICKS_SMALL == 3 && MULTIPLY_TICKS_LARGE - MULTIPLY_TICKS_MEDIUM == 4);
+  Value size = m_register_cache.AllocateScratch(RegSize_32);
+  Value ticks = m_register_cache.AllocateScratch(RegSize_32);
+  EmitCopyValue(size.GetHostRegister(), rs);
+  if (is_signed)
+  {
+    EmitSar(ticks.GetHostRegister(), size.GetHostRegister(), RegSize_32, Value::FromConstantU32(31));
+    EmitXor(size.GetHostRegister(), size.GetHostRegister(), ticks);
+  }
+
+  Value reached = m_register_cache.AllocateScratch(RegSize_32);
+  EmitCmp(size.GetHostRegister(), Value::FromConstantU32(MULTIPLY_SMALL_END));
+  EmitSetConditionResult(ticks.GetHostRegister(), RegSize_32, Condition::AboveEqual);
+  EmitShl(reached.GetHostRegister(), ticks.GetHostRegister(), RegSize_32, Value::FromConstantU32(1));
+  EmitAdd(ticks.GetHostRegister(), ticks.GetHostRegister(), reached, false);
+  EmitCmp(size.GetHostRegister(), Value::FromConstantU32(MULTIPLY_MEDIUM_END));
+  EmitSetConditionResult(reached.GetHostRegister(), RegSize_32, Condition::AboveEqual);
+  EmitShl(reached.GetHostRegister(), reached.GetHostRegister(), RegSize_32, Value::FromConstantU32(2));
+  EmitAdd(ticks.GetHostRegister(), ticks.GetHostRegister(), reached, false);
+  EmitAdd(ticks.GetHostRegister(), ticks.GetHostRegister(), Value::FromConstantU32(MULTIPLY_TICKS_SMALL), false);
+  size.ReleaseAndClear();
+  reached.ReleaseAndClear();
+  AddMulDivTicks(ticks, MULTIPLY_TICKS_LARGE);
+}
+
+void CodeGenerator::StallUntilMulDivComplete()
+{
+  if (m_muldiv_max_ticks_left == 0)
+    return;
+
+  // How long it waits is only known when it runs. What the GTE still has to do is written out before, as a tick in the
+  // state, and looked at there from now on.
+  AddPendingCycles(true);
+  if (m_gte_done_cycle > 0)
+  {
+    m_gte_done_cycle = 0;
+    m_gte_busy_cycles_dirty = true;
+  }
+
+  EmitStallUntilTick(offsetof(State, muldiv_completion_tick));
+  m_muldiv_max_ticks_left = 0;
 }
 
 Value CodeGenerator::CalculatePC(uint32_t offset /* = 0 */)
@@ -1720,6 +1797,9 @@ bool CodeGenerator::Compile_StoreLeftRight(const CodeBlockInstruction& cbi)
 
 bool CodeGenerator::Compile_MoveHiLo(const CodeBlockInstruction& cbi)
 {
+  if (cbi.instruction.r.funct == InstructionFunct::mfhi || cbi.instruction.r.funct == InstructionFunct::mflo)
+    StallUntilMulDivComplete();
+
   InstructionPrologue(cbi, 1);
 
   switch (cbi.instruction.r.funct)
@@ -1897,6 +1977,8 @@ bool CodeGenerator::Compile_Multiply(const CodeBlockInstruction& cbi)
                      Value::FromConstantU32(cbi.instruction.bits), rs, rt);
   }
 
+  AddMultiplyTicks(rs, signed_multiply);
+
   std::pair<Value, Value> result = MulValues(rs, rt, signed_multiply);
   rs.ReleaseAndClear();
   rt.ReleaseAndClear();
@@ -1960,6 +2042,8 @@ bool CodeGenerator::Compile_Divide(const CodeBlockInstruction& cbi)
   if (g_settings.UsingPGXPCPUMode())
     EmitFunctionCall(nullptr, &PGXP::CPU_DIVU, Value::FromConstantU32(cbi.instruction.bits), num, denom);
 
+  AddMulDivTicks(Value::FromConstantU32(DIVIDE_TICKS), DIVIDE_TICKS);
+
   if (num.IsConstant() && denom.IsConstant())
   {
     const auto [lo, hi] = MIPSDivide(static_cast<uint32_t>(num.constant_value), static_cast<uint32_t>(denom.constant_value));
@@ -2020,6 +2104,8 @@ bool CodeGenerator::Compile_SignedDivide(const CodeBlockInstruction& cbi)
 
   if (g_settings.UsingPGXPCPUMode())
     EmitFunctionCall(nullptr, &PGXP::CPU_DIV, Value::FromConstantU32(cbi.instruction.bits), num, denom);
+
+  AddMulDivTicks(Value::FromConstantU32(DIVIDE_TICKS), DIVIDE_TICKS);
 
   if (num.IsConstant() && denom.IsConstant())
   {

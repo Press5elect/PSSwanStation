@@ -71,7 +71,7 @@ public:
   void EmitMoveNextInterpreterLoadDelay();
   void EmitCancelInterpreterLoadDelayForReg(Reg reg);
   void EmitICacheCheckAndUpdate();
-  void EmitStallUntilGTEComplete();
+  void EmitStallUntilTick(uint32_t completion_tick_offset);
   void EmitLoadCPUStructField(HostReg host_reg, RegSize size, uint32_t offset);
   void EmitStoreCPUStructField(uint32_t offset, const Value& value);
   void EmitAddCPUStructField(uint32_t offset, const Value& value);
@@ -204,6 +204,9 @@ private:
   void AddPendingCycles(bool commit);
   void AddGTETicks(TickCount ticks);
   void StallUntilGTEComplete();
+  void AddMultiplyTicks(const Value& rs, bool is_signed);
+  void AddMulDivTicks(const Value& ticks, TickCount max_ticks);
+  void StallUntilMulDivComplete();
 
   Value CalculatePC(uint32_t offset = 0);
   Value GetCurrentInstructionPC(uint32_t offset = 0);
@@ -248,6 +251,7 @@ private:
 
   TickCount m_delayed_cycles_add = 0;
   TickCount m_gte_done_cycle = 0;
+  TickCount m_muldiv_max_ticks_left = 0; // the most that a multiplication or division can still take
 
   uint32_t m_pc = 0;
   bool m_pc_valid = false;

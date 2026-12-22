@@ -51,6 +51,10 @@ void MemoryCard::Reset()
   m_FLAG.no_write_yet = true;
 }
 
+// The last byte a card answers a write with.
+static constexpr uint8_t WRITE_GOOD = 0x47;
+static constexpr uint8_t WRITE_BAD_CHECKSUM = 0x4E;
+
 bool MemoryCard::DoState(StateWrapper& sw)
 {
   if (sw.IsReading())
@@ -64,6 +68,13 @@ bool MemoryCard::DoState(StateWrapper& sw)
   sw.Do(&m_last_byte);
   sw.Do(&m_data);
   sw.Do(&m_changed);
+
+  // Up to version 57 the answer to a write was not kept: it was always the good one.
+  if (sw.IsReading() && sw.GetVersion() < 58 &&
+      (m_state == State::WriteACK1 || m_state == State::WriteACK2 || m_state == State::WriteEnd))
+  {
+    m_checksum = WRITE_GOOD;
+  }
 
   if (sw.IsReading() && (m_address > 0x3FF || m_sector_offset >= MemoryCardImage::FRAME_SIZE))
     return false;
@@ -188,10 +199,19 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
     }
     break;
 
-      FIXED_REPLY_STATE(State::WriteChecksum, m_checksum, true, State::WriteACK1);
+    case State::WriteChecksum:
+    {
+      // Answered after the two acknowledges: 47h ("G") when the checksum is the data's, 4Eh ("N") when it is not.
+      m_checksum = (data_in == m_checksum) ? WRITE_GOOD : WRITE_BAD_CHECKSUM;
+      *data_out = m_last_byte;
+      ack = true;
+      m_state = State::WriteACK1;
+    }
+    break;
+
       FIXED_REPLY_STATE(State::WriteACK1, 0x5C, true, State::WriteACK2);
       FIXED_REPLY_STATE(State::WriteACK2, 0x5D, true, State::WriteEnd);
-      FIXED_REPLY_STATE(State::WriteEnd, 0x47, false, State::Idle);
+      FIXED_REPLY_STATE(State::WriteEnd, m_checksum, false, State::Idle);
 
       // new command
     case State::Idle:

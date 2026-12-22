@@ -80,10 +80,14 @@ private:
     bool external_counting_enabled;
     bool counting_enabled;
     bool irq_done;
+    uint8_t held_ticks; // system clock ticks the counter stays where it is, after a write or a reset
   };
 
   void UpdateCountingEnabled(CounterState& cs);
-  void CheckForIRQ(uint32_t index, uint32_t old_counter);
+  void RaiseIRQ(uint32_t index, bool reached_target, bool reached_overflow);
+  void CheckWrittenCounter(uint32_t index);
+  static TickCount GetTicksUntilTarget(const CounterState& cs);
+  static TickCount GetTicksUntilOverflow(const CounterState& cs);
   void UpdateIRQ(uint32_t index);
 
   void AddSysClkTicks(TickCount sysclk_ticks);

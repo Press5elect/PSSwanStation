@@ -5,6 +5,8 @@
 #   mdec                              MDEC decode, compared with tests/mdec_decode.expected
 #   polyline                          long GPU poly-lines, compared with tests/gpu_polyline.expected
 #   icache                            the instruction cache's line fills timed, physical tags
+#   timing                            the root counters' turns, and what the CPU waits for a multiplication
+#                                     or division, against psx-spx's numbers
 #   regfuzz [first] [last] [frames]   register fuzzer, one run per seed (default 1 20 120)
 #   statefuzz [first] [last] [iters]  corrupted save states loaded into a fuzzed system (default 1 3 150)
 #   mdecstate                         MDEC states with table commands short of parameters, unknown
@@ -167,6 +169,16 @@ if problems:
 PY
     done
     echo "icache: passed"
+    ;;
+
+  timing)
+    build_rom timing
+    failed=0
+    for cpu in Interpreter CachedInterpreter Recompiler; do
+      if ! RAMDUMP=0:1500 FE_CPU=$cpu run_rom timing 1 0 400; then exit 1; fi
+      python3 "$TESTS/check_timing.py" "$WORK/run.log" "$cpu" || failed=1
+    done
+    exit $failed
     ;;
 
   regfuzz)

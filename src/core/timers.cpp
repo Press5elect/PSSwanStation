@@ -3,6 +3,7 @@
 #include "gpu.h"
 #include "interrupt_controller.h"
 #include "system.h"
+#include <algorithm>
 #include <limits>
 
 Timers g_timers;
@@ -37,6 +38,7 @@ void Timers::Reset()
     cs.external_counting_enabled = false;
     cs.counting_enabled = true;
     cs.irq_done = false;
+    cs.held_ticks = 0;
   }
 
   m_syclk_ticks_carry = 0;
@@ -56,6 +58,7 @@ bool Timers::DoState(StateWrapper& sw)
     sw.Do(&cs.external_counting_enabled);
     sw.Do(&cs.counting_enabled);
     sw.Do(&cs.irq_done);
+    sw.DoEx(&cs.held_ticks, 58, static_cast<uint8_t>(0));
   }
 
   sw.Do(&m_syclk_ticks_carry);
@@ -67,7 +70,7 @@ bool Timers::DoState(StateWrapper& sw)
      * that the GPU's CRTC scheduling would read before the timers are loaded again. */
     bool valid = (m_syclk_ticks_carry >= 0 && m_sysclk_div_8_carry < 8);
     for (const CounterState& cs : m_states)
-      valid = valid && cs.counter <= 0xFFFFu && cs.target <= 0xFFFFu;
+      valid = valid && cs.counter <= 0xFFFFu && cs.target <= 0xFFFFu && cs.held_ticks <= 1;
     if (!valid)
     {
       Reset();
@@ -106,6 +109,7 @@ void Timers::SetGate(uint32_t timer, bool state)
       case SyncMode::ResetOnGate:
       case SyncMode::ResetAndRunOnGate:
         cs.counter = 0;
+        cs.held_ticks = 0;
         break;
 
       case SyncMode::FreeRunOnGate:
@@ -118,17 +122,47 @@ void Timers::SetGate(uint32_t timer, bool state)
   UpdateSysClkEvent();
 }
 
+// A counter runs from 0 to FFFFh, a turn of 65536 ticks, or from 0 to its target. On the system clock it stays where it
+// is for one tick more after it was written, and at 0 after it was reset by its target (psx-spx, "Timers", Reset and
+// Wrap), so that a turn takes the target and two ticks. The other clocks tick far slower than that: the counter is back
+// at 0 long before their next tick, and a turn takes the target.
+static constexpr uint32_t COUNTER_TURN = 0x10000;
+static constexpr uint32_t COUNTER_MAX = 0xFFFF;
+static constexpr TickCount NEVER = std::numeric_limits<TickCount>::max();
+
+TickCount Timers::GetTicksUntilTarget(const CounterState& cs)
+{
+  uint32_t ticks;
+  if (cs.counter < cs.target)
+    ticks = cs.target - cs.counter;
+  else if (cs.counter == cs.target && cs.mode.reset_at_target && cs.target > 0)
+    ticks = cs.target + (cs.use_external_clock ? 0 : 2);
+  else
+    ticks = COUNTER_TURN - cs.counter + cs.target;
+
+  return static_cast<TickCount>(ticks + cs.held_ticks);
+}
+
+TickCount Timers::GetTicksUntilOverflow(const CounterState& cs)
+{
+  if (cs.mode.reset_at_target && cs.target > 0 && cs.counter <= cs.target)
+    return (cs.target == COUNTER_MAX) ? GetTicksUntilTarget(cs) : NEVER;
+
+  const uint32_t ticks = (cs.counter < COUNTER_MAX) ? (COUNTER_MAX - cs.counter) : COUNTER_TURN;
+  return static_cast<TickCount>(ticks + cs.held_ticks);
+}
+
 TickCount Timers::GetTicksUntilIRQ(uint32_t timer) const
 {
   const CounterState& cs = m_states[timer];
   if (!cs.counting_enabled)
-    return std::numeric_limits<TickCount>::max();
+    return NEVER;
 
-  TickCount ticks_until_irq = std::numeric_limits<TickCount>::max();
-  if (cs.mode.irq_at_target && cs.counter < cs.target)
-    ticks_until_irq = static_cast<TickCount>(cs.target - cs.counter);
+  TickCount ticks_until_irq = NEVER;
+  if (cs.mode.irq_at_target)
+    ticks_until_irq = GetTicksUntilTarget(cs);
   if (cs.mode.irq_on_overflow)
-    ticks_until_irq = std::min(ticks_until_irq, static_cast<TickCount>(0xFFFFu - cs.counter));
+    ticks_until_irq = std::min(ticks_until_irq, GetTicksUntilOverflow(cs));
 
   return ticks_until_irq;
 }
@@ -136,30 +170,86 @@ TickCount Timers::GetTicksUntilIRQ(uint32_t timer) const
 void Timers::AddTicks(uint32_t timer, TickCount count)
 {
   CounterState& cs = m_states[timer];
-  const uint32_t old_counter = cs.counter;
-  cs.counter += static_cast<uint32_t>(count);
-  CheckForIRQ(timer, old_counter);
+  uint32_t ticks = static_cast<uint32_t>(count);
+  const uint32_t held = std::min<uint32_t>(cs.held_ticks, ticks);
+  cs.held_ticks -= static_cast<uint8_t>(held);
+  ticks -= held;
+  if (ticks == 0)
+    return;
+
+  const bool resets = (cs.mode.reset_at_target && cs.target > 0);
+  bool reached_target = false;
+  bool reached_overflow = false;
+
+  if (resets && cs.counter > cs.target)
+  {
+    // Past the target already: on to the end first, the target counts from then on.
+    const uint32_t ticks_to_wrap = COUNTER_TURN - cs.counter;
+    reached_overflow = (cs.counter < COUNTER_MAX && ticks >= ticks_to_wrap - 1u);
+    if (ticks < ticks_to_wrap)
+    {
+      cs.counter += ticks;
+      ticks = 0;
+    }
+    else
+    {
+      cs.counter = 0;
+      ticks -= ticks_to_wrap;
+    }
+  }
+
+  if (ticks > 0)
+  {
+    const uint32_t old_counter = cs.counter;
+    const uint32_t end = old_counter + ticks;
+    if (!resets)
+    {
+      reached_target |= (old_counter < cs.target && end >= cs.target) || (end >= COUNTER_TURN + cs.target);
+      reached_overflow |= (old_counter < COUNTER_MAX && end >= COUNTER_MAX) || (end >= COUNTER_TURN + COUNTER_MAX);
+      cs.counter = end % COUNTER_TURN;
+    }
+    else
+    {
+      const uint32_t held_at_zero = cs.use_external_clock ? 0 : 2;
+      reached_target = (old_counter < cs.target && end >= cs.target) || (end >= cs.target * 2 + held_at_zero);
+      reached_overflow |= (reached_target && cs.target == COUNTER_MAX);
+      if (cs.use_external_clock)
+      {
+        cs.counter = end % cs.target;
+      }
+      else if (end <= cs.target)
+      {
+        cs.counter = end;
+      }
+      else
+      {
+        // The turn's first two ticks are both 0.
+        const uint32_t position = (end - cs.target - 1u) % (cs.target + 2u);
+        cs.counter = (position > 0) ? (position - 1u) : 0;
+        cs.held_ticks = (position == 0) ? 1 : 0;
+      }
+    }
+  }
+
+  RaiseIRQ(timer, reached_target, reached_overflow);
 }
 
-void Timers::CheckForIRQ(uint32_t timer, uint32_t old_counter)
+void Timers::CheckWrittenCounter(uint32_t timer)
+{
+  // Strictly speaking these checks should probably happen on the next tick.
+  const CounterState& cs = m_states[timer];
+  RaiseIRQ(timer, cs.counter == cs.target, cs.counter == COUNTER_MAX);
+}
+
+void Timers::RaiseIRQ(uint32_t timer, bool reached_target, bool reached_overflow)
 {
   CounterState& cs = m_states[timer];
-
-  bool interrupt_request = false;
-  if (cs.counter >= cs.target && (old_counter < cs.target || cs.target == 0))
-  {
-    interrupt_request |= cs.mode.irq_at_target;
+  const bool interrupt_request =
+    (reached_target && cs.mode.irq_at_target) || (reached_overflow && cs.mode.irq_on_overflow);
+  if (reached_target)
     cs.mode.reached_target = true;
-
-    if (cs.mode.reset_at_target && cs.target > 0)
-      cs.counter %= cs.target;
-  }
-  if (cs.counter >= 0xFFFF)
-  {
-    interrupt_request |= cs.mode.irq_on_overflow;
+  if (reached_overflow)
     cs.mode.reached_overflow = true;
-    cs.counter %= 0xFFFFu;
-  }
 
   if (interrupt_request)
   {
@@ -269,23 +359,22 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
 
   CounterState& cs = m_states[timer_index];
 
-  if (timer_index < 2 && cs.external_counting_enabled)
+  // Timers 0/1 depend on the GPU. One that is only now given its clock must not count what has passed before.
+  if (timer_index < 2 && (cs.external_counting_enabled || port_offset == 0x04))
   {
-    // timers 0/1 depend on the GPU
     if (timer_index == 0 || g_gpu->IsCRTCScanlinePending())
       g_gpu->SynchronizeCRTC();
   }
 
   m_sysclk_event->InvokeEarly();
 
-  // Strictly speaking these IRQ checks should probably happen on the next tick.
   switch (port_offset)
   {
     case 0x00:
     {
-      const uint32_t old_counter = cs.counter;
       cs.counter = value & uint32_t(0xFFFF);
-      CheckForIRQ(timer_index, old_counter);
+      cs.held_ticks = cs.use_external_clock ? 0 : 1;
+      CheckWrittenCounter(timer_index);
       if (timer_index == 2 || !cs.external_counting_enabled)
         UpdateSysClkEvent();
     }
@@ -298,10 +387,11 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
       cs.mode.bits = (value & WRITE_MASK) | (cs.mode.bits & ~WRITE_MASK);
       cs.use_external_clock = (cs.mode.clock_source & (timer_index == 2 ? 2 : 1)) != 0;
       cs.counter = 0;
+      cs.held_ticks = cs.use_external_clock ? 0 : 1;
       cs.irq_done = false;
 
       UpdateCountingEnabled(cs);
-      CheckForIRQ(timer_index, cs.counter);
+      CheckWrittenCounter(timer_index);
       UpdateIRQ(timer_index);
       UpdateSysClkEvent();
     }
@@ -310,7 +400,7 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
     case 0x08:
     {
       cs.target = value & uint32_t(0xFFFF);
-      CheckForIRQ(timer_index, cs.counter);
+      CheckWrittenCounter(timer_index);
       if (timer_index == 2 || !cs.external_counting_enabled)
         UpdateSysClkEvent();
     }
@@ -364,29 +454,14 @@ TickCount Timers::GetTicksUntilNextInterrupt() const
   for (uint32_t i = 0; i < NUM_TIMERS; i++)
   {
     const CounterState& cs = m_states[i];
-    if (!cs.counting_enabled || (i < 2 && cs.external_counting_enabled) ||
-        (!cs.mode.irq_at_target && !cs.mode.irq_on_overflow && (cs.mode.irq_repeat || !cs.irq_done)))
-    {
+    if (!cs.counting_enabled || (i < 2 && cs.external_counting_enabled))
       continue;
-    }
 
-    if (cs.mode.irq_at_target)
-    {
-      TickCount ticks = (cs.counter <= cs.target) ? static_cast<TickCount>(cs.target - cs.counter) :
-                                                    static_cast<TickCount>((0xFFFFu - cs.counter) + cs.target);
-      if (cs.external_counting_enabled) // sysclk/8 for timer 2
-        ticks *= 8;
+    TickCount ticks = GetTicksUntilIRQ(i);
+    if (ticks != NEVER && cs.external_counting_enabled) // sysclk/8 for timer 2
+      ticks = ticks * 8 - static_cast<TickCount>(m_sysclk_div_8_carry);
 
-      min_ticks = std::min(min_ticks, ticks);
-    }
-    if (cs.mode.irq_on_overflow)
-    {
-      TickCount ticks = static_cast<TickCount>(0xFFFFu - cs.counter);
-      if (cs.external_counting_enabled) // sysclk/8 for timer 2
-        ticks *= 8;
-
-      min_ticks = std::min(min_ticks, ticks);
-    }
+    min_ticks = std::min(min_ticks, ticks);
   }
 
   return System::ScaleTicksToOverclock(std::max<TickCount>(1, min_ticks));

@@ -258,6 +258,7 @@ private:
   TickCount GetTicksForIDRead();
   TickCount GetTicksForRead();
   TickCount GetTicksForSeek(CDImage::LBA new_lba, bool ignore_speed_change = false);
+  TickCount GetTicksForPause();
   TickCount GetTicksForStop(bool motor_was_on);
   TickCount GetTicksForSpeedChange();
   TickCount GetTicksForTOCRead();

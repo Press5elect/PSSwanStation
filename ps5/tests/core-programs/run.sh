@@ -2,6 +2,9 @@
 # PSSwanStation - small programs of our own on the emulator's core (built with
 # the sanitizers), and what the core does with the files it is given:
 #   - the drive acknowledges Init once, then says it is done
+#   - the drive takes the console's time to pause at either speed, and refuses
+#     to while it seeks
+#   - a memory card says when a sector's checksum was wrong
 #   - the MDEC takes a table after a command word of zero
 #   - a .psf's program is loaded to its last word
 #   - a reset with runahead on, and a button pressed right after it, stays one
@@ -52,6 +55,24 @@ rom "$here/cd_init.c"
 run "$work/cd" 0 60 0:20 "$work/disc.cue"
 kinds=""; for i in 0 1 2; do w=$(word $((4 + i * 8))); kinds+="$((0x${w:-0} & 7)) "; done
 check "$kinds" "3 2 0 " "Init: acknowledged once (INT3), then done (INT2)"
+
+rom "$here/cd_pause.c"
+run "$work/pause" 0 900 0:16 "$work/disc.cue"
+check "$(word 0)" "00c0ffee" "(the pause program ran to its end)"
+# psx-spx: 2168860 and 1097107 cycles, 7666 when paused already; a line is 2152.9 of them
+near() { local got=$((0x$(word "$1"))); (( got >= $2 - 3 && got <= $2 + 3 )) && echo ok || echo "$got lines"; }
+check "$(near 4 1007)" ok "Pause at single speed: 1007 lines"
+check "$(near 8 510)" ok "Pause at double speed: 510 lines"
+check "$(near 12 4)" ok "Pause when paused: 4 lines"
+check "$(( 0x$(word 44) & 7 )) $(( (0x$(word 44) >> 16) & 255 ))" "5 128" "Pause during a seek: refused (INT5, 80h)"
+check "$(( 0x$(word 48) & 7 ))" 2 "and the seek ends as it would have"
+check "$(( 0x$(word 52) & 7 )) $(( 0x$(word 56) > 0 )) $(( 0x$(word 60) & 7 ))" "3 1 2" "Pause sent again until it is taken"
+
+rom "$here/card_write.c"
+FE_CARD=Shared run "$work/cardwrite" 0 120 0:12
+check "$(word 0)" "00c0ffee" "(the card program ran to its end)"
+check "$(( 0x$(word 32) )) $(( 0x$(word 36) ))" "92 93" "a card acknowledges a sector (5Ch, 5Dh)"
+check "$(( 0x$(word 4) )) $(( 0x$(word 8) )) $(( 0x$(word 12) ))" "71 78 71" "and says 47h, 4Eh for a wrong checksum, 47h again"
 
 rom "$here/mdec_nop.c"
 run "$work/mdec" 0 60 0:8
