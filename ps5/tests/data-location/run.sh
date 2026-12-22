@@ -81,6 +81,28 @@ run
 check "files-folder.txt is gone" "$( [[ ! -e $work/app/files-folder.txt ]] && echo 1 || echo 0)"
 check "frontend.cfg says files_at = 0" "$(has "$work/app/frontend.cfg" "^files_at = 0$")"
 
+echo "3b from one place to another, and back"
+fresh
+mkdir -p "$work/ext1/one" "$work/ext1/two"
+: > "$work/script.txt"
+echo "$work/ext1/one" > "$work/app/files-folder.txt"; run
+echo later > "$work/ext1/one/bios/later.bin"
+echo "$work/ext1/two" > "$work/app/files-folder.txt"; run
+check "what the first place got since is in the second" "$(cmp -s "$work/ext1/one/bios/later.bin" "$work/ext1/two/bios/later.bin" && echo 1 || echo 0)"
+echo changed > "$work/ext1/two/bios/later.bin"; echo new > "$work/ext1/two/bios/new.bin"; rm "$work/ext1/two/bios/test.bin"
+run
+check "a file removed there is not brought back by the next start" "$( [[ ! -e $work/ext1/two/bios/test.bin ]] && echo 1 || echo 0)"
+echo "$work/ext1/one" > "$work/app/files-folder.txt"; run
+check "back in the first: what is new comes along" "$(has "$work/ext1/one/bios/new.bin" new)"
+check "and nothing there is written over" "$(has "$work/ext1/one/bios/later.bin" later)"
+mv "$work/ext1/one" "$work/ext1/away"; run
+echo "$work/ext1/two" > "$work/app/files-folder.txt"; mv "$work/ext1/away" "$work/ext1/one"
+echo more > "$work/ext1/one/bios/more.bin"; run
+check "a start that could not use its place changes none of it" "$(has "$work/ext1/two/bios/more.bin" more)"
+rm "$work/app/files-folder.txt"
+SWANSTATION_ELEVATED=1 run
+check "the title's folder again: the same" "$(has "$work/app/bios/more.bin" more)"
+
 echo "4 folders refused"
 fresh
 mkdir -p "$work/app/inside" "$work/ext1/locked" "$work/ext1/fine"
@@ -145,6 +167,14 @@ counts "looked in as a USB drive's folder" "$files/psswanstation-boot.log" 2 1
 drive
 SWANSTATION_USB="$files" run
 counts "a data folder not in use" "$work/app/psswanstation-boot.log" 0 3
+drive
+mkdir -p "$work/ext1/psx"
+echo h > "$work/ext1/psx/Two (Disc 1).chd"
+echo i > "$work/ext1/psx/Two (Disc 2).chd"
+echo "$files" > "$work/app/files-folder.txt"
+SWANSTATION_USB="$work/ext1/psx" run; SWANSTATION_USB="$work/ext1/psx" run
+counts "a game of two discs in two places" "$files/psswanstation-boot.log" 2 1
+check "each has a playlist of its own discs" "$( [[ $(grep -l "$files/games/Two Discs/" "$files"/data/cache/playlists/{,*/}Two.m3u | wc -l) == 1 && $(grep -l "$work/ext1/psx/" "$files"/data/cache/playlists/{,*/}Two.m3u | wc -l) == 1 ]] && echo 1 || echo 0)"
 drive
 mv "$files" "$work/ext1/psx"
 echo "$work/ext1/psx" > "$work/app/files-folder.txt"

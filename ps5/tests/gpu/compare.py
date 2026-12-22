@@ -90,6 +90,9 @@ def blocks(out):
     print("cell                changed (share of the cell)")
     for cell in range(16):
         x0, y0, x1, y1 = cell_box(base, cell)
+        # The picture stands up to 4 of its 240 lines lower than the cells say:
+        # the first ones belong to the cell above.
+        y0 += (y1 - y0) // 15
         total = changed = 0
         for y in range(y0, y1):
             for x in range(x0, x1):

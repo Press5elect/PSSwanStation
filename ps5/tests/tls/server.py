@@ -30,6 +30,12 @@ class H(http.server.BaseHTTPRequestHandler):
             for i in range(0,len(big),70000):
                 part=big[i:i+70000]; self.wfile.write(b'%x\r\n'%len(part)+part+b'\r\n')
             self.wfile.write(b'0\r\n\r\n')
+        elif p=='/early':       # two answers that announce the real one
+            self.wfile.write(b'HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 103 Early Hints\r\nLink: </x>\r\n\r\n')
+            H.asked=getattr(H,'asked',0)+1; self.send_body(200,b'asked %d'%H.asked)
+        elif p=='/badchunk':
+            self.send_response(200); self.send_header('Transfer-Encoding','chunked'); self.end_headers()
+            self.wfile.write(b'5\r\nhello\r\nzz\r\nlost\r\n0\r\n\r\n')
         elif p=='/close':
             self.send_response(200); self.send_header('Connection','close'); self.end_headers(); self.wfile.write(b'until-close'); self.close_connection=True
 class S(socketserver.ThreadingMixIn, http.server.HTTPServer): daemon_threads=True

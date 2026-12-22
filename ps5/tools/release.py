@@ -83,7 +83,7 @@ LOCAL = {
 # Folders of the title that are the user's: a release has them empty.
 USER_FOLDERS = ("games", "bios", "covers", "cheats", "textures", "layouts", "borders", "music", "memcards", "mods", "themes",
                 "media", "data", "logs", "screenshots", ".update")
-NEVER_NAMES = ("network.cfg", "frontend.cfg", "files-folder.txt", "themes.cfg", ".env", "klog.txt", "psswanstation-boot.log", "cheats.zip", "patches.zip")
+NEVER_NAMES = ("network.cfg", "frontend.cfg", "files-folder.txt", "files-last.txt", "folders-before.cfg", "themes.cfg", ".env", "klog.txt", "psswanstation-boot.log", "cheats.zip", "patches.zip")
 NEVER_ENDINGS = (".cue", ".chd", ".iso", ".img", ".pbp", ".ecm", ".mds", ".m3u", ".exe", ".psexe", ".mcd", ".mcr",
                  ".srm", ".sav", ".state", ".rap", ".pup", ".cht", ".log")
 
@@ -130,7 +130,7 @@ def check_folder(folder, parts):
     if any(p["id"].startswith("chtdb") for p in parts):
         problems.append("the chtdb files are in the folder (build with RELEASE=1)")
     head = git(SRC, "rev-parse", "HEAD")
-    if git(SRC, "status", "--porcelain", "--untracked-files=no"):
+    if git(SRC, "status", "--porcelain", "--untracked-files=normal"):
         problems.append("the repository has uncommitted changes")
     built = re.search(r"^SwanStation: ([0-9a-f]{40})", (folder / "BUILD.txt").read_text(), re.M)
     if not built or built.group(1) != head:
@@ -158,7 +158,8 @@ def check_folder(folder, parts):
             problems.append("licenses/README.txt names %s, which is not in licenses/" % name)
     for name in ("LEGAL.txt", "README.txt", "CHANGELOG.txt", "PRIVACY.md", "BUILD.txt", "eboot.bin", "sce_sys/param.json",
                  "sce_module/libc.prx", "sandbox-elevator.elf", "notify-relay.elf", "licenses/GPL-3.0.txt",
-                 "licenses/ADDITIONAL-TERMS.txt"):
+                 "licenses/ADDITIONAL-TERMS.txt", "assets/gamedb.zip", "assets/libretro-cheats.zip", "assets/cacert.pem",
+                 "assets/shaders/crt-guest-advanced/chain.txt"):
         if not (folder / name).is_file():
             problems.append(name + " is missing")
     if problems:

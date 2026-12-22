@@ -45,6 +45,8 @@ for port in 18743 18744; do
     expect "$port /missing gives 404 with its body" bash -c "'$test' ca.pem https://localhost:$port/missing | grep -q 'not here'"
     expect "$port 3 MB download" bash -c "'$test' ca.pem https://localhost:$port/big o.bin && cmp o.bin big$port.bin"
     expect "$port 3 MB chunked download" bash -c "'$test' ca.pem https://localhost:$port/bigchunked c.bin && cmp c.bin big$port.bin"
+    expect "$port 100 and 103 before the answer, asked once" bash -c "'$test' ca.pem https://localhost:$port/early | grep -q 'asked 1'"
+    refuse "$port a chunk without a size" "$test" ca.pem https://localhost:$port/badchunk
 done
 expect "DER certificate list" "$test" list.der https://localhost:18743/ok
 refuse "another authority" "$test" other.pem https://localhost:18743/ok

@@ -1002,6 +1002,8 @@ void testInterrupted(const char *release, bool twice)
 				break;
 			}
 			CHECK(exists(title + ".update/journal"));
+			// At no moment is the program gone: without it nothing recovers.
+			CHECK(exists(title + "eboot.bin"));
 			cases++;
 			bool cut = false;
 			if (j >= 0)
@@ -1010,6 +1012,7 @@ void testInterrupted(const char *release, bool twice)
 				CHECK(update::recover(title));
 				unsetenv("PSSWAN_UPDATE_TEST_UNDO_STOP_AFTER");
 				cut = exists(title + ".update/journal");
+				CHECK(exists(title + "eboot.bin"));
 			}
 			if (j < 0 || cut)
 				CHECK(update::recover(title));
@@ -1603,6 +1606,8 @@ void testGoBackInterrupted(const char *release, bool twice)
 				break;
 			}
 			CHECK(exists(title + ".update/journal"));
+			// At no moment is the program gone: without it nothing recovers.
+			CHECK(exists(title + "eboot.bin"));
 			cases++;
 			bool cut = false;
 			if (j >= 0)
@@ -1611,6 +1616,7 @@ void testGoBackInterrupted(const char *release, bool twice)
 				CHECK(update::recover(title));
 				unsetenv("PSSWAN_UPDATE_TEST_UNDO_STOP_AFTER");
 				cut = exists(title + ".update/journal");
+				CHECK(exists(title + "eboot.bin"));
 			}
 			if (j < 0 || cut)
 				CHECK(update::recover(title));

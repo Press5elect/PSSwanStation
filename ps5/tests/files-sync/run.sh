@@ -10,6 +10,8 @@
 #     console does not send its old card over the newer one
 #   - a card removed on one console goes (into data/sync/removed) on the
 #     other, on another drive too, and one removed here goes from the cloud
+#   - the cloud's folder emptied, its list too: nothing is removed here, and
+#     the cards are sent again
 #   - changed on both: both are kept
 #   - a game started from the web panel while another runs waits for the sync
 #   - the panel does not give out a secret file by another spelling
@@ -97,6 +99,11 @@ drives() {
     rm "$w/a/data/saves/Game.mcd"; start a; start b; start b
     check "$(is . "$other/Game.mcd") $(is . "$cards/Game.mcd") $(is . "$w/b/data/sync/removed/cloud-memory-cards/Game.mcd")" \
         "none none v0" "a card removed elsewhere goes from another drive too, and is kept in removed"
+    card v1 "$w/a/data/saves/Game.mcd"; start a; start b
+    rm -rf -- "${cards:?}"
+    start a; start b
+    check "$(is . "$w/a/data/saves/Game.mcd") $(is . "$other/Game.mcd") $(is . "$cards/Game.mcd")" "v1 v1 v1" \
+        "the cloud's folder emptied: no card is removed here, and they are sent again"
     rm -rf -- "${other:?}"
     end
 }
@@ -111,7 +118,8 @@ panel() {
     sleep 4
     card newer "$cards/Two_1.mcd"; sed -i 's/^[0-9a-f]*\(\t.*Two_1.mcd\)/2222222222222222\1/' "$cards/.psswanstation-sync"
     get() { curl -s --noproxy '*' -o /dev/null -w '%{http_code}' "http://127.0.0.1:3311/download?key=abcdefgh&path=$1"; }
-    check "$(get CHANGELOG.txt) $(get data/cloud.cfg) $(get data//cloud.cfg) $(get data/./cloud.cfg)" "200 403 403 403" \
+    check "$(get CHANGELOG.txt) $(get data/cloud.cfg) $(get data//cloud.cfg) $(get data/./cloud.cfg) $(get data/sync/removed/all-data/web.cfg) $(get data/cloud.cfg.conflict-1)" \
+        "200 403 403 403 403 403" \
         "the panel gives out a file, and no secret one by any spelling"
     curl -s --noproxy '*' -X POST --data-binary "$w/a/games/Two.cue" "http://127.0.0.1:3311/api/start?key=abcdefgh" > "$w/started.txt"
     wait "$game"

@@ -25,11 +25,11 @@ def git(repo, *args):
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def at(repo, remote=None):
+def at(repo, remote=None, untracked="no"):
     """Where a checkout is: its address, its revision, and whether it differs from it."""
     address = remote or git(repo, "remote", "get-url", "origin")
     return dict(kind="git", remote=address.removesuffix(".git"), revision=git(repo, "rev-parse", "HEAD") or "unknown",
-                dirty=bool(git(repo, "status", "--porcelain", "--untracked-files=no")))
+                dirty=bool(git(repo, "status", "--porcelain", "--untracked-files=" + untracked)))
 
 
 def patched(source, folder, src):
@@ -50,7 +50,7 @@ def main():
     mbedtls = Path(sys.argv[13]) if len(sys.argv) > 13 else src.parent / "deps-src/mbedtls-3.6.8"
     ffmpeg = Path(sys.argv[14]) if len(sys.argv) > 14 else src.parent / "deps-src/ffmpeg-n9.1"
     parts = []
-    title = at(src, "https://github.com/Press5elect/PSSwanStation")
+    title = at(src, "https://github.com/Press5elect/PSSwanStation", "normal")
     parts.append(dict(
         id="psswanstation",
         name="PSSwanStation: SwanStation (the emulator, with the libraries in its tree: libchdr with LZMA and zstd, "

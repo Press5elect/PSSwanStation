@@ -60,9 +60,15 @@ libsmb2=${LIBSMB2_DIR:-$src/../deps-src/libsmb2}
 rcheevos=${RCHEEVOS_DIR:-$src/../deps-src/rcheevos}
 chtdb=${CHTDB_DIR:-$src/../deps-src}
 release=${RELEASE:-0}
+# A part that is not there: said, and refused in a release.
+absent() {
+    echo "$1" >&2
+    [[ $release != 1 ]] || { echo "build.sh: a release has every part" >&2; exit 2; }
+}
 if [[ $release == 1 ]]; then
     [[ -z ${NETWORK_PATH:-} ]] || { echo "build.sh: a release carries no network.cfg (NETWORK_PATH is set)" >&2; exit 2; }
-    [[ -z $(git -C "$src" status --porcelain --untracked-files=no) ]] \
+    # A file nobody added too: the build takes some folders in whole.
+    [[ -z $(git -C "$src" status --porcelain --untracked-files=normal) ]] \
         || { echo "build.sh: a release is built from committed source; commit first" >&2; exit 2; }
 fi
 # The kit must be the pinned revision: its code and its sounds are in the title.
@@ -96,7 +102,7 @@ mkdir -p "$build"
 cmake -S "$ps5" -B "$build" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$ps5/toolchain.cmake" -DCMAKE_BUILD_TYPE=Release \
     -DHUI_DIR="$hui" -DLIBSMB2_DIR="$libsmb2" -DRCHEEVOS_DIR="$rcheevos" \
-    ${GLSLANG_DIR:+-DGLSLANG_DIR="$GLSLANG_DIR"} ${MBEDTLS_DIR:+-DMBEDTLS_DIR="$MBEDTLS_DIR"} > "$build/configure.log" 2>&1 \
+    ${LIBNFS_DIR:+-DLIBNFS_DIR="$LIBNFS_DIR"} ${GLSLANG_DIR:+-DGLSLANG_DIR="$GLSLANG_DIR"} ${MBEDTLS_DIR:+-DMBEDTLS_DIR="$MBEDTLS_DIR"} > "$build/configure.log" 2>&1 \
     || { cat "$build/configure.log" >&2; exit 2; }
 cmake --build "$build" --target swanstation --parallel "${JOBS:-$(nproc)}"
 
@@ -173,10 +179,10 @@ if [[ -f "$database/metadat/Sony - PlayStation.dat" || -f "$database/metadat/dev
     if [[ -d "$database/cht/Sony - PlayStation" ]]; then
         python3 "$ps5/tools/make-libretro-cheats.py" "$database" "$app/assets/libretro-cheats.zip"
     else
-        echo "No libretro cheats staged: $database has no cht/Sony - PlayStation" >&2
+        absent "No libretro cheats staged: $database has no cht/Sony - PlayStation"
     fi
 else
-    echo "No game database staged: $database is not a libretro-database checkout" >&2
+    absent "No game database staged: $database is not a libretro-database checkout"
 fi
 # The interface kit's sounds and songs (GPL-3.0-or-later): its two recorded
 # sets of the menus' sounds and its three songs. Its fonts are in eboot.bin.
@@ -192,7 +198,7 @@ slang=${SLANG_SHADERS_DIR:-$src/../deps-src/slang-shaders}
 if [[ -f "$slang/crt/crt-guest-advanced.slangp" ]]; then
     python3 "$ps5/tools/make-chains.py" "$slang" "$app/assets/shaders"
 else
-    echo "No CRT shaders staged: $slang is not a slang-shaders checkout" >&2
+    absent "No CRT shaders staged: $slang is not a slang-shaders checkout"
 fi
 if [[ -n ${NETWORK_PATH:-} ]]; then
     {
