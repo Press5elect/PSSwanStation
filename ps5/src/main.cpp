@@ -258,9 +258,11 @@ int main(int argc, char **argv)
 	platform::earlyInit();
 	// Before the graphics driver is started: its own settings.
 	tuning::applyDriverSettings();
-	// One shader cache on the disk, the driver's: the emulator's pipeline cache
-	// stays in memory (src/common/vulkan/shader_cache.cpp).
-	setenv("SWANSTATION_NO_PIPELINE_FILE", "1", 1);
+	// One shader cache on the disk, the driver's, once it is seen to hold
+	// something: the emulator's pipeline cache then stays in memory
+	// (src/common/vulkan/shader_cache.cpp).
+	if (platform::driverKeepsShaders())
+		setenv("SWANSTATION_NO_PIPELINE_FILE", "1", 1);
 	// A home-screen forwarder starts the title with --rom <game> (and
 	// --exit-after-game): PS5 Forwarder Format, section 10.
 	std::string launchRom;

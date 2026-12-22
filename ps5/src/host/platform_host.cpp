@@ -73,6 +73,12 @@ uint32_t buttonByName(const std::string& name)
 }
 }
 
+bool driverKeepsShaders()
+{
+	// SWANSTATION_NO_DRIVER_CACHE: as on a console whose driver keeps none.
+	return std::getenv("SWANSTATION_NO_DRIVER_CACHE") == nullptr;
+}
+
 void earlyInit()
 {
 	diag::installCrashHandler();

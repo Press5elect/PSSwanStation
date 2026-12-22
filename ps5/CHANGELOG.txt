@@ -101,6 +101,12 @@ Build 32
     kept, in memory and in radv-shader-cache/frame-generation.bin for the
     next start. The boot log says how long each change took, and whether the
     graphics driver keeps its own shaders on the storage.
+  - The graphics driver kept none of the shaders it compiled, so games
+    compiled theirs again at every start, with short stops while playing:
+    outside the sandbox the title's effective group is not its real one, and
+    the driver's cache switches itself off then. The group is set back (from
+    Crux2), and until the cache is seen to hold something the emulator keeps
+    its own file of them.
   - Copies within video memory onto themselves (Vulkan renderer): a copy
     that moves down, or, wider than 128 pixels, to the right, reads what it
     has already written, as on the console. Those that move down match a

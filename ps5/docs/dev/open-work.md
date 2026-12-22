@@ -581,7 +581,11 @@ a and b (player 2: c and d) and binds the pump to "Fire Offscreen".
 - **The old "destroyed buffer waits" Mesa patch is not carried**: PS5_Mesa main's fix (f5610fe)
   covers it.
 - **No pipeline cache file of the emulator's** (`SWANSTATION_NO_PIPELINE_FILE`): RADV's shader
-  cache is the only one, sparing the console's storage.
+  cache is the only one, sparing the console's storage. Not until it holds something, though: on the
+  console it never did (an owner's log, 2026-12-22: no index after months of use), for Mesa's
+  `__normal_user()` wants the real and effective ids the same, and leaving the sandbox leaves the
+  groups apart. `platform::earlyInit` sets the group back (Crux2's finding and fix) and logs the ids.
+  To see on the console: "vulkan: ids:", then at the second start folders used above 0.
 - **No session links in commits**: from build 27 on, the commits carry only the Co-Authored-By
   trailer (the unpushed build 27 commits were rewritten on the owner's word).
 - **A close waits for the file the sync is copying; Circle does not cut it short** (OGBox lets

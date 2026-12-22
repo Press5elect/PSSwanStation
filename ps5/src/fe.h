@@ -134,6 +134,9 @@ constexpr int MaxPads = 4;
 
 // Before anything else: the folders, the sandbox, the log.
 void earlyInit();
+// Whether the graphics driver was seen to keep compiled shaders on the disk
+// (by an earlier start). If not, the emulator keeps a file of its own.
+bool driverKeepsShaders();
 // After the display is up: dismiss the splash, open the pads.
 void lateInit();
 // Ends the title. Does not return.

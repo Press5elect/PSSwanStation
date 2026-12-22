@@ -326,6 +326,13 @@ std::string usbDataDir()
 	return folder;
 }
 
+bool shadersKept = false;
+
+bool driverKeepsShaders()
+{
+	return shadersKept;
+}
+
 void earlyInit()
 {
 	diag::installCrashHandler();
@@ -517,6 +524,17 @@ void earlyInit()
 	repairModes(rootDir, 0);
 	// RADV's shader cache, with the user's files (it is theirs to delete).
 	setenv("MESA_SHADER_CACHE_DIR", (rootDir + "radv-shader-cache").c_str(), 1);
+	// Mesa keeps nothing in a process whose effective user or group is not the
+	// real one, and says nothing. Leaving the sandbox leaves the two groups
+	// apart, so the effective one is set to the real one (as Crux2 does).
+	{
+		const unsigned gid = (unsigned)getgid(), egid = (unsigned)getegid();
+		const bool set = gid != egid && setegid(getgid()) == 0;
+		diag::mark("vulkan: ids: user %u, effective %u, group %u, effective %u%s; the driver's shader cache is %s",
+				(unsigned)getuid(), (unsigned)geteuid(), gid, egid,
+				gid == egid ? "" : set ? " (set to the real one)" : " (could not be set to the real one)",
+				geteuid() == getuid() && getegid() == getgid() ? "allowed" : "off (they differ)");
+	}
 	// Whether the driver really keeps shaders there: its index, and how many
 	// of its 256 folders hold any.
 	{
@@ -527,6 +545,7 @@ void earlyInit()
 		if (indexed)
 			for (int i = 0; i < 256; i++)
 				folders += dirExists(kept + format("%02x", i));
+		shadersKept = folders > 0 && geteuid() == getuid() && getegid() == getgid();
 		diag::mark("vulkan: the driver's shader cache: %s, %d of 256 folders used",
 				indexed ? format("index of %lld bytes", (long long)index.st_size).c_str() : "no index", folders);
 	}
