@@ -117,6 +117,12 @@ GPUBackendDrawPolygonCommand* GPUBackend::NewDrawPolygonCommand(uint32_t num_ver
   return cmd;
 }
 
+GPUBackendCommand* GPUBackend::NewClearPaletteCacheCommand()
+{
+  return static_cast<GPUBackendCommand*>(
+    AllocateCommand(GPUBackendCommandType::ClearPaletteCache, sizeof(GPUBackendCommand)));
+}
+
 GPUBackendDrawRectangleCommand* GPUBackend::NewDrawRectangleCommand()
 {
   return static_cast<GPUBackendDrawRectangleCommand*>(
@@ -404,6 +410,12 @@ void GPUBackend::HandleCommand(const GPUBackendCommand* cmd)
     {
       FlushRender();
       m_drawing_area = static_cast<const GPUBackendSetDrawingAreaCommand*>(cmd)->new_area;
+    }
+    break;
+
+    case GPUBackendCommandType::ClearPaletteCache:
+    {
+      ClearPaletteCache();
     }
     break;
 

@@ -19,6 +19,12 @@ From build 32 (not yet in a test build), checked on the PC only:
   made (as before), and a polygon's texture and colour steps differ from the console's
   (uv-interpolation: 283 and 3927 pixels at 1x; the software renderer has none). The OpenGL and
   Direct3D renderers, not in the title, still copy overlapping rectangles in one go.
+- The palette cache (CHANGELOG): the same test, mode 3 (ps1-tests' clut-cache, the console's picture)
+  and random runs 50, 51 and 55. By the console, a palette read for 8-bit textures serves 4-bit
+  ones too (Mednafen reads it again). GP1(01h) clears it by psx-spx (Mednafen does not; no console
+  picture). Known: the cache is not in save states, a loaded state reads the palette anew (so do
+  rewind and netplay's); texture packs look a picture up by the palette in video memory, not the
+  cached one; the OpenGL and Direct3D renderers have no such cache.
 - `ps5/tests/gpu/blocks.sh` fails, as before these changes: textured cells hang over into the
   "lines" cell by a few rows of the picture. The test's cells need moving, not the renderer.
 

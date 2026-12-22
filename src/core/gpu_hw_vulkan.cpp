@@ -1132,6 +1132,7 @@ void GPU_HW_Vulkan::SetCapabilities()
   m_supports_shader_blend = g_vulkan_context->SupportsFragmentShaderInterlock();
   Log_InfoPrintf("Accurate blending (fragment shader interlock): %s",
                  m_supports_shader_blend ? "supported" : "not supported");
+  m_supports_palette_cache = true;
   m_supports_per_sample_shading = g_vulkan_context->GetDeviceFeatures().sampleRateShading;
   m_supports_adaptive_downsampling = true;
   m_supports_disable_color_perspective = true;
@@ -1490,6 +1491,10 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
 {
   DestroyFramebuffer();
 
+  // The palette cache goes with the read texture.
+  m_palette_entries = 0;
+  m_palette_kept = false;
+
   // scale vram size to internal resolution
   const uint32_t texture_width = VRAM_WIDTH * m_resolution_scale;
   const uint32_t texture_height = VRAM_HEIGHT * m_resolution_scale;
@@ -1519,9 +1524,11 @@ bool GPU_HW_Vulkan::CreateFramebuffer()
       !m_vram_depth_texture.Create(texture_width, texture_height, 1, 1, depth_format, samples, VK_IMAGE_VIEW_TYPE_2D,
                                    VK_IMAGE_TILING_OPTIMAL,
                                    VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-      !m_vram_read_texture.Create(texture_width, texture_height, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT,
-                                  VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
-                                  VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
+      // One row more, for the palette the cache holds (GPU_HW::KeepPalette).
+      !m_vram_read_texture.Create(texture_width, texture_height + m_resolution_scale, 1, 1, texture_format,
+                                  VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
+                                  VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                    VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
       !m_display_texture.Create(
         ((m_downsample_mode == GPUDownsampleMode::Adaptive) ? VRAM_WIDTH : GPU_MAX_DISPLAY_WIDTH) * m_resolution_scale,
         GPU_MAX_DISPLAY_HEIGHT * m_resolution_scale, 1, 1, texture_format, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D,
@@ -3725,6 +3732,25 @@ void GPU_HW_Vulkan::UpdateVRAMReadTexture()
   EndRenderPass();
 
   VkCommandBuffer cmdbuf = g_vulkan_context->GetCurrentCommandBuffer();
+  if (KeepPalette())
+  {
+    const GPUTexturePaletteReg reg{m_palette_reg};
+    const uint32_t x = reg.GetXBase(), first = std::min(m_palette_entries, VRAM_WIDTH - x);
+    const auto region = [this, y = reg.GetYBase()](uint32_t src_x, uint32_t dst_x, uint32_t count) {
+      const uint32_t scale = m_resolution_scale;
+      return VkImageCopy{{VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u},
+                         {static_cast<int32_t>(src_x * scale), static_cast<int32_t>(y * scale), 0},
+                         {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u},
+                         {static_cast<int32_t>(dst_x * scale), static_cast<int32_t>(VRAM_HEIGHT * scale), 0},
+                         {count * scale, scale, 1u}};
+    };
+    // Over the right edge it goes on at the left.
+    const std::array<VkImageCopy, 2> regions = {region(x, 0, first), region(0, first, m_palette_entries - first)};
+    m_vram_read_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_GENERAL);
+    vkCmdCopyImage(cmdbuf, m_vram_read_texture.GetImage(), VK_IMAGE_LAYOUT_GENERAL, m_vram_read_texture.GetImage(),
+                   VK_IMAGE_LAYOUT_GENERAL, (first < m_palette_entries) ? 2u : 1u, regions.data());
+  }
+
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
   m_vram_read_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
 

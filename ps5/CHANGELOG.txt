@@ -81,6 +81,12 @@ Build 32 (not yet released)
   - Sprites drawn flipped left to right or upside down by the graphics
     chip's own setting were drawn unflipped, by every renderer. They match
     a console's video memory pixel for pixel now.
+  - The graphics chip keeps the palette it last read: a game that writes
+    over the palette's place in video memory and goes on drawing with it
+    gets the old colours until it uses another one or clears the cache.
+    Every renderer read the new colours at once. The Vulkan and software
+    renderers match a console's video memory pixel for pixel now (ps1-tests'
+    clut-cache).
   - A fill over the edge of video memory was not seen by textures read from
     its other side (Vulkan renderer).
   Changed

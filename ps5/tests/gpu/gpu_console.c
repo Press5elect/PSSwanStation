@@ -1,8 +1,8 @@
 /* PSSwanStation - renderer tests against pictures of a console's video memory.
  *
- * MODE 0..2 draw what three programs of JaCzekanski's ps1-tests draw
+ * MODE 0..3 draw what four programs of JaCzekanski's ps1-tests draw
  * (github.com/JaCzekanski/ps1-tests, MIT): gpu/vram-to-vram-overlap,
- * gpu/texture-flip and gpu/uv-interpolation, whose authors published the
+ * gpu/texture-flip, gpu/uv-interpolation and gpu/clut-cache, whose authors published the
  * console's own video memory after each. console.sh compares ours with it.
  *
  * MODE 16 and up is a random run of fills, uploads, copies and rectangles all
@@ -25,6 +25,7 @@ __attribute__((section(".params"))) const volatile u32 param_mode = 0;
 #define STRESS_DRAW 2u /* rectangles, some textured from anywhere */
 #define STRESS_WRAP 4u /* transfers over the edges of video memory */
 #define STRESS_NEAR 8u /* copies onto or beside themselves */
+#define STRESS_PALETTE 32u /* with DRAW: 4- and 8-bit textures, their palettes written over */
 
 static u32 rng_state;
 
@@ -198,6 +199,52 @@ static void upload_random(int x, int y, int w, int h)
 	wait_gpu();
 }
 
+/* 256 halfwords in a row: the numbers from 0 (a palette), or a texture of 8-bit texels made of them. */
+static void ramp(int x, int y, int texture)
+{
+	u32 i;
+	GP0(0xA0000000u);
+	GP0(xy(x, y));
+	GP0(xy(texture ? 128 : 256, 1));
+	for (i = 0; i < 256u; i += texture ? 4u : 2u)
+		GP0(texture ? (i | ((i + 1u) << 8) | ((i + 2u) << 16) | ((i + 3u) << 24)) : (i | ((i + 1u) << 16)));
+	wait_gpu();
+}
+
+/* A row of texture 0,1 at 0,y through the palette at clut_x,clut_y; bits 0: 4, 1: 8, 2 and 3: 16. */
+static void row(int bits, int y, int clut_x, int clut_y)
+{
+	GP0(0xE1000400u | ((u32)bits << 7));
+	GP0(0x64808080u);
+	GP0(xy(0, y));
+	GP0(((u32)clut_y << 22) | ((u32)(clut_x / 16) << 16) | (1u << 8));
+	GP0(xy(256, 1));
+	wait_gpu();
+}
+
+static void clut_cache(void)
+{
+	/* First draw's bits, second's, and what comes between: 1 clear the cache, 2 another palette, 4 other bits set. */
+	static const unsigned char t[8][3] = {{1, 1, 0}, {1, 1, 1}, {1, 1, 2}, {0, 1, 0}, {1, 0, 0}, {2, 0, 0}, {3, 1, 0}, {0, 0, 4}};
+	int i;
+	ramp(0, 1, 1);
+	for (i = 0; i < 8; i++)
+	{
+		const int y = 84 + i * 16;
+		ramp(0, y, 0);
+		row(t[i][0], y + 2, 0, y);
+		fill(0, y, 256, 1, 0xFFFFFFu);
+		if (t[i][2] == 1)
+			GP0(0x01000000u);
+		if (t[i][2] == 4)
+			GP0(0xE1000480u);
+		row(t[i][1], y + 4, t[i][2] == 2 ? 16 : 0, y);
+	}
+	/* A palette over the right edge goes on at the left. */
+	ramp(960, 244, 0);
+	row(1, 246, 960, 244);
+}
+
 static void stress(u32 what)
 {
 	const int wrap = (what & STRESS_WRAP) != 0;
@@ -220,12 +267,24 @@ static void stress(u32 what)
 		if (op == 0)
 		{
 			x &= ~15;
+			if ((what & STRESS_PALETTE) && (rng() & 1u))
+			{
+				x = (int)(rng() & 15u) * 16;
+				y = 479 + (int)(rng() & 3u);
+				h = 1;
+			}
 			fill(x, y, w, h, rng() & 0xFFFFFFu);
 		}
 		else if (op <= 2)
 		{
 			w = 1 + w / 8;
 			h = 1 + h / 4;
+			if ((what & STRESS_PALETTE) && (rng() & 1u))
+			{
+				x = (int)(rng() & 127u);
+				y = 479 + (int)(rng() & 3u);
+				h = 1;
+			}
 			upload_random(x, y, w, h);
 		}
 		else if (op <= 5 || !(what & STRESS_DRAW))
@@ -264,12 +323,16 @@ static void stress(u32 what)
 			/* Not from where it draws: that shows the console's texture cache. */
 			if ((px < x + w && x < px + 256) || px + 256 > 1024 || x + w > 1024 || (py < y + h && y < py + 256) || y + h > 512)
 				continue;
-			GP0(0xE1000400u | (u32)page | (2u << 7) | ((rng() & 3u) << 12));
+			if ((what & STRESS_PALETTE) && (rng() & 7u) == 0)
+				GP0(0x01000000u);
+			GP0(0xE1000400u | (u32)page | (((what & STRESS_PALETTE) ? rng() % 3u : 2u) << 7) | ((rng() & 3u) << 12));
 			if (rng() & 1u)
 			{
 				GP0(0x65000000u); /* raw texture */
 				GP0(xy(x, y));
-				GP0(rng() & 0xFFFFu);
+				/* One of a few palettes, two of them over the right edge, kept for some draws. */
+				GP0((rng() & 0xFFFFu) |
+				    ((what & STRESS_PALETTE) ? ((((rng() & 7u) ? 0u : 56u) + ((n >> 3) & 1u)) | ((480u + ((n >> 4) & 1u)) << 6)) << 16 : 0u));
 			}
 			else
 			{
@@ -306,9 +369,11 @@ void test_main(void)
 		texture_flip();
 	else if (param_mode == 2)
 		uv_interpolation();
+	else if (param_mode == 3)
+		clut_cache();
 	else
 	{
-		stress(param_mode & 15u);
+		stress(param_mode & 47u);
 		/* Drawn to the end: console.py looks for these two. */
 		GP0(0xE6000000u);
 		put(1023, 511, 0x2ABCu);

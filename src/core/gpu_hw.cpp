@@ -890,7 +890,7 @@ void GPU_HW::LoadVertices()
     m_current_depth++;
 
   const GPURenderCommand rc{m_render_command.bits};
-  const uint32_t texpage = static_cast<uint32_t>(m_draw_mode.mode_reg.bits) | (static_cast<uint32_t>(m_draw_mode.palette_reg) << 16);
+  const uint32_t texpage = static_cast<uint32_t>(m_draw_mode.mode_reg.bits) | (GetBatchPalette() << 16);
   const float depth = GetCurrentNormalizedVertexDepth();
 
   switch (rc.primitive)
@@ -1660,6 +1660,34 @@ void GPU_HW::CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t d
   }
 }
 
+void GPU_HW::ClearPaletteCache()
+{
+  m_palette_entries = 0;
+  m_palette_kept = false;
+  if (m_sw_renderer)
+    m_sw_renderer->PushCommand(m_sw_renderer->NewClearPaletteCacheCommand());
+}
+
+bool GPU_HW::IsPaletteDirty(uint16_t palette_reg, uint32_t entries) const
+{
+  const GPUTexturePaletteReg reg{palette_reg};
+  const uint32_t x = reg.GetXBase(), y = reg.GetYBase();
+  if (!m_vram_dirty_rect.Valid())
+    return false;
+  // over the right edge it goes on at the left
+  return m_vram_dirty_rect.Intersects(Common::Rectangle<uint32_t>::FromExtents(x, y, std::min(entries, VRAM_WIDTH - x), 1)) ||
+         ((x + entries) > VRAM_WIDTH &&
+          m_vram_dirty_rect.Intersects(Common::Rectangle<uint32_t>::FromExtents(0, y, x + entries - VRAM_WIDTH, 1)));
+}
+
+bool GPU_HW::KeepPalette()
+{
+  if (m_palette_entries == 0 || m_palette_kept || !IsPaletteDirty(m_palette_reg, m_palette_entries))
+    return false;
+  m_palette_kept = true;
+  return true;
+}
+
 void GPU_HW::DispatchRenderCommand()
 {
   const GPURenderCommand rc{m_render_command.bits};
@@ -1671,18 +1699,33 @@ void GPU_HW::DispatchRenderCommand()
   if (rc.IsTexturingEnabled())
   {
     // texture page changed - check that the new page doesn't intersect the drawing area
-    if (m_draw_mode.IsTexturePageChanged())
+    // a palette the cache does not have is read from video memory as it is now
+    const uint32_t palette_entries = GetPaletteEntries(m_draw_mode.mode_reg.texture_mode);
+    const bool load_palette = palette_entries != 0 && (!m_supports_palette_cache || palette_entries > m_palette_entries ||
+                                                       m_palette_reg != m_draw_mode.palette_reg);
+    if (load_palette && m_supports_palette_cache)
+    {
+      m_palette_entries = 0;
+      m_palette_kept = false;
+    }
+
+    if (m_draw_mode.IsTexturePageChanged() || (load_palette && m_supports_palette_cache))
     {
       m_draw_mode.ClearTexturePageChangedFlag();
       if (m_vram_dirty_rect.Valid() && (m_draw_mode.mode_reg.GetTexturePageRectangle().Intersects(m_vram_dirty_rect) ||
-                                        (m_draw_mode.mode_reg.IsUsingPalette() &&
-                                         m_draw_mode.GetTexturePaletteRectangle().Intersects(m_vram_dirty_rect))))
+                                        (load_palette && IsPaletteDirty(m_draw_mode.palette_reg, palette_entries))))
       {
         if (m_batch_current_vertex_ptr != m_batch_start_vertex_ptr)
           FlushRender();
 
         UpdateVRAMReadTexture();
       }
+    }
+
+    if (load_palette && m_supports_palette_cache)
+    {
+      m_palette_entries = palette_entries;
+      m_palette_reg = m_draw_mode.palette_reg;
     }
 
     texture_mode = m_draw_mode.mode_reg.texture_mode;

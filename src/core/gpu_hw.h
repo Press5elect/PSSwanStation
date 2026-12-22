@@ -491,6 +491,19 @@ protected:
   void UpdateVRAM(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data, bool set_mask, bool check_mask) override;
   void CopyVRAM(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width, uint32_t height) override;
   void DispatchRenderCommand() override;
+  void ClearPaletteCache() override;
+
+  /// Whether a part of the palette's place was drawn or written to since the read texture was last brought up to date.
+  bool IsPaletteDirty(uint16_t palette_reg, uint32_t entries) const;
+
+  /// True once if the loaded palette must be copied to its own row before the read texture is brought up to date.
+  bool KeepPalette();
+
+  /// The palette for the vertices: where it lies in video memory, or the row below.
+  ALWAYS_INLINE uint32_t GetBatchPalette() const
+  {
+    return m_palette_kept ? (VRAM_HEIGHT << 6) : m_draw_mode.palette_reg;
+  }
   void FlushRender() override;
 
   void CalcScissorRect(int* left, int* top, int* right, int* bottom);
@@ -600,6 +613,14 @@ protected:
 
   // Bounding box of VRAM area that the GPU has drawn into.
   Common::Rectangle<uint32_t> m_vram_dirty_rect;
+
+  // The palette cache (GPU_SW_Backend::LoadPalette has its rules), for renderers that can keep a palette
+  // (m_supports_palette_cache). The cached palette is the read texture's, where it lies in video memory; before
+  // that part is brought up to date it is copied to a row of its own below video memory, and used from there.
+  uint32_t m_palette_entries = 0; // 0: none loaded
+  uint16_t m_palette_reg = 0;
+  bool m_palette_kept = false; // in the row below video memory
+  bool m_supports_palette_cache = false;
 
   // PSSwanStation: HD texture packs by the texture cache's blocks
   // (gpu_hw_texture_blocks.cpp). The replacement atlas is 16 x 16 slots of

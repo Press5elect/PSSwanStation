@@ -219,6 +219,7 @@ bool GPU::HandleNOPCommand()
 bool GPU::HandleClearCacheCommand()
 {
   m_fifo.RemoveOne();
+  ClearPaletteCache();
   AddCommandTicks(1);
   EndCommand();
   return true;

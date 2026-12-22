@@ -68,6 +68,7 @@ protected:
   void DrawLine(const GPUBackendDrawLineCommand* cmd) override;
   void DrawRectangle(const GPUBackendDrawRectangleCommand* cmd) override;
   void FlushRender() override;
+  void ClearPaletteCache() override;
 
   //////////////////////////////////////////////////////////////////////////
   // Rasterization
@@ -137,5 +138,12 @@ protected:
                                                     const GPUBackendDrawLineCommand::Vertex* p1);
   DrawLineFunction GetDrawLineFunction(bool shading_enable, bool transparency_enable, bool dithering_enable);
 
+  void LoadPalette(const GPUBackendDrawCommand* cmd);
+
   std::array<uint16_t, VRAM_WIDTH * VRAM_HEIGHT> m_vram;
+
+  // The palette as it was read: kept until another one, or more of it, is needed, or the cache is cleared.
+  std::array<uint16_t, PALETTE_CACHE_SIZE> m_palette{};
+  uint32_t m_palette_entries = 0;
+  uint16_t m_palette_reg = 0;
 };

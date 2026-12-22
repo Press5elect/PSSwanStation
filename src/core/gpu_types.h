@@ -51,6 +51,13 @@ enum class GPUTextureMode : uint8_t
   Disabled = 8 // Not a register value
 };
 
+// The palette cache: the entries it holds, and those a primitive of a texture mode needs in it (0: none).
+inline constexpr uint32_t PALETTE_CACHE_SIZE = 256;
+ALWAYS_INLINE constexpr uint32_t GetPaletteEntries(GPUTextureMode mode)
+{
+  return (mode == GPUTextureMode::Palette4Bit) ? 16u : ((mode == GPUTextureMode::Palette8Bit) ? PALETTE_CACHE_SIZE : 0u);
+}
+
 IMPLEMENT_ENUM_CLASS_BITWISE_OPERATORS(GPUTextureMode);
 
 enum class GPUTransparencyMode : uint8_t
@@ -227,7 +234,8 @@ enum class GPUBackendCommandType : uint8_t
   SetDrawingArea,
   DrawPolygon,
   DrawRectangle,
-  DrawLine
+  DrawLine,
+  ClearPaletteCache
 };
 
 union GPUBackendCommandParameters

@@ -176,11 +176,11 @@ void main()
   //   bits  0..3   page base X  (in 64-texel native units)
   //   bit   4      page base Y  (256-texel native unit, 0 or 1)
   //   bits 16..21  CLUT X       (in 16-texel native units)
-  //   bits 22..30  CLUT Y       (native rows)
+  //   bits 22..31  CLUT Y       (native rows; 512: the row below video memory)
   v_texpage.x = ( a_texpage        & 15u ) * 64u  * RESOLUTION_SCALE;
   v_texpage.y = ((a_texpage >>  4) &  1u ) * 256u * RESOLUTION_SCALE;
   v_texpage.z = ((a_texpage >> 16) & 63u ) * 16u  * RESOLUTION_SCALE;
-  v_texpage.w = ((a_texpage >> 22) & 511u)        * RESOLUTION_SCALE;
+  v_texpage.w = ((a_texpage >> 22) & 1023u)       * RESOLUTION_SCALE;
 
   // UV limits are sent normalised; expand to 0..255 PSX-native here.
   // Always written when textured (UV_LIMITS guard dropped at the

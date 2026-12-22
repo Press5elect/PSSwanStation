@@ -160,7 +160,8 @@ uint RGBA8ToRGBA5551(vec4 v)
 
 vec4 SampleFromVRAMBase(uvec4 texpage, vec2 coords)
 {
-  const vec2 rcp_vram_size = vec2(1.0) / vec2(uvec2(1024u, 512u) * RESOLUTION_SCALE);
+  // The texture has a row below video memory: the palette the cache holds.
+  const vec2 rcp_vram_size = vec2(1.0) / vec2(uvec2(1024u, 513u) * RESOLUTION_SCALE);
   bool palette = PALETTE_4_BIT || PALETTE_8_BIT;
   if (palette)
   {
@@ -173,7 +174,7 @@ vec4 SampleFromVRAMBase(uvec4 texpage, vec2 coords)
 
     uvec2 vicoord = uvec2(texpage.x + index_coord.x * RESOLUTION_SCALE,
                           texpage.y + index_coord.y * RESOLUTION_SCALE);
-    vec4 texel       = texture(samp0, vec2(vicoord) * rcp_vram_size);
+    vec4 texel       = texture(samp0, (vec2(vicoord) + 0.5) * rcp_vram_size);
     uint vram_value  = RGBA8ToRGBA5551(texel);
 
     uint palette_index;
@@ -189,13 +190,13 @@ vec4 SampleFromVRAMBase(uvec4 texpage, vec2 coords)
     }
     uvec2 palette_icoord = uvec2(texpage.z + (palette_index * RESOLUTION_SCALE),
                                  texpage.w);
-    return texture(samp0, vec2(palette_icoord) * rcp_vram_size);
+    return texture(samp0, (vec2(palette_icoord) + 0.5) * rcp_vram_size);
   }
   else
   {
     uvec2 icoord = ApplyUpscaledTextureWindow(FloatToIntegerCoords(coords));
     uvec2 direct_icoord = uvec2(texpage.x + icoord.x, texpage.y + icoord.y);
-    return texture(samp0, vec2(direct_icoord) * rcp_vram_size);
+    return texture(samp0, (vec2(direct_icoord) + 0.5) * rcp_vram_size);
   }
 }
 

@@ -41,6 +41,7 @@ protected:
   void UpdateDisplay() override;
 
   void DispatchRenderCommand() override;
+  void ClearPaletteCache() override;
 
   void FillBackendCommandParameters(GPUBackendCommand* cmd) const;
   void FillDrawCommand(GPUBackendDrawCommand* cmd, GPURenderCommand rc) const;

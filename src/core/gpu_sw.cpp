@@ -643,6 +643,11 @@ void GPU_SW::FillDrawCommand(GPUBackendDrawCommand* cmd, GPURenderCommand rc) co
   cmd->window = m_draw_mode.texture_window;
 }
 
+void GPU_SW::ClearPaletteCache()
+{
+  m_backend.PushCommand(m_backend.NewClearPaletteCacheCommand());
+}
+
 void GPU_SW::DispatchRenderCommand()
 {
   if (m_drawing_area_changed)

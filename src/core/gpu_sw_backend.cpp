@@ -23,11 +23,35 @@ void GPU_SW_Backend::Reset(bool clear_vram)
 
   if (clear_vram)
     m_vram.fill(0);
+  ClearPaletteCache();
+}
+
+void GPU_SW_Backend::ClearPaletteCache()
+{
+  m_palette_entries = 0;
+}
+
+void GPU_SW_Backend::LoadPalette(const GPUBackendDrawCommand* cmd)
+{
+  // As ps1-tests' clut-cache shows the console: what is written over the palette's place is not seen while the
+  // same one is used, and one read for 8-bit textures serves 4-bit ones too.
+  const uint32_t entries = GetPaletteEntries(cmd->draw_mode.texture_mode);
+  const uint16_t reg = cmd->palette.bits & GPUTexturePaletteReg::MASK;
+  if (entries == 0 || (m_palette_entries >= entries && m_palette_reg == reg))
+    return;
+
+  const uint16_t* row = &m_vram[cmd->palette.GetYBase() * VRAM_WIDTH];
+  for (uint32_t i = 0, x = cmd->palette.GetXBase(); i < entries; i++, x++)
+    m_palette[i] = row[x % VRAM_WIDTH];
+  m_palette_entries = entries;
+  m_palette_reg = reg;
 }
 
 void GPU_SW_Backend::DrawPolygon(const GPUBackendDrawPolygonCommand* cmd)
 {
   const GPURenderCommand rc{cmd->rc.bits};
+  if (rc.texture_enable)
+    LoadPalette(cmd);
   const bool dithering_enable = rc.IsDitheringEnabled() && cmd->draw_mode.dither_enable;
 
   const DrawTriangleFunction DrawFunction = GetDrawTriangleFunction(
@@ -41,6 +65,8 @@ void GPU_SW_Backend::DrawPolygon(const GPUBackendDrawPolygonCommand* cmd)
 void GPU_SW_Backend::DrawRectangle(const GPUBackendDrawRectangleCommand* cmd)
 {
   const GPURenderCommand rc{cmd->rc.bits};
+  if (rc.texture_enable)
+    LoadPalette(cmd);
 
   const DrawRectangleFunction DrawFunction =
     GetDrawRectangleFunction(rc.texture_enable, rc.raw_texture_enable, rc.transparency_enable);
@@ -97,8 +123,7 @@ void ALWAYS_INLINE_RELEASE GPU_SW_Backend::ShadePixel(const GPUBackendDrawComman
                    (cmd->draw_mode.GetTexturePageBaseY() + static_cast<uint32_t>(texcoord_y)) % VRAM_HEIGHT);
         const uint16_t palette_index = (palette_value >> ((texcoord_x % 4) * 4)) & 0x0Fu;
 
-        texture_color.bits =
-          GetPixel((cmd->palette.GetXBase() + static_cast<uint32_t>(palette_index)) % VRAM_WIDTH, cmd->palette.GetYBase());
+        texture_color.bits = m_palette[palette_index];
       }
       break;
 
@@ -108,8 +133,7 @@ void ALWAYS_INLINE_RELEASE GPU_SW_Backend::ShadePixel(const GPUBackendDrawComman
           GetPixel((cmd->draw_mode.GetTexturePageBaseX() + static_cast<uint32_t>(texcoord_x / 2)) % VRAM_WIDTH,
                    (cmd->draw_mode.GetTexturePageBaseY() + static_cast<uint32_t>(texcoord_y)) % VRAM_HEIGHT);
         const uint16_t palette_index = (palette_value >> ((texcoord_x % 2) * 8)) & 0xFFu;
-        texture_color.bits =
-          GetPixel((cmd->palette.GetXBase() + static_cast<uint32_t>(palette_index)) % VRAM_WIDTH, cmd->palette.GetYBase());
+        texture_color.bits = m_palette[palette_index];
       }
       break;
 

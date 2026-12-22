@@ -19,6 +19,7 @@ public:
   GPUBackendUpdateVRAMCommand* NewUpdateVRAMCommand(uint32_t num_words);
   GPUBackendCopyVRAMCommand* NewCopyVRAMCommand();
   GPUBackendSetDrawingAreaCommand* NewSetDrawingAreaCommand();
+  GPUBackendCommand* NewClearPaletteCacheCommand();
   GPUBackendDrawPolygonCommand* NewDrawPolygonCommand(uint32_t num_vertices);
   GPUBackendDrawRectangleCommand* NewDrawRectangleCommand();
   GPUBackendDrawLineCommand* NewDrawLineCommand(uint32_t num_vertices);
@@ -36,6 +37,7 @@ protected:
   virtual void DrawRectangle(const GPUBackendDrawRectangleCommand* cmd) = 0;
   virtual void DrawLine(const GPUBackendDrawLineCommand* cmd) = 0;
   virtual void FlushRender() = 0;
+  virtual void ClearPaletteCache() = 0;
 
   void HandleCommand(const GPUBackendCommand* cmd);
 

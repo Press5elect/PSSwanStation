@@ -81,6 +81,7 @@ void GPU::Reset(bool clear_vram)
 void GPU::SoftReset()
 {
   FlushRender();
+  ClearPaletteCache();
   if (m_blitter_state == BlitterState::WritingVRAM)
     FinishVRAMWrite();
 
@@ -1081,6 +1082,9 @@ void GPU::WriteGP1(uint32_t value)
       if (m_blitter_state == BlitterState::WritingVRAM)
         FinishVRAMWrite();
 
+      // psx-spx: this resets the palette cache too.
+      ClearPaletteCache();
+
       m_blitter_state = BlitterState::Idle;
       m_command_total_words = 0;
       m_vram_transfer = {};
@@ -1403,6 +1407,8 @@ void GPU::CopyVRAMPixels(uint16_t* vram, uint32_t src_x, uint32_t src_y, uint32_
 }
 
 void GPU::DispatchRenderCommand() {}
+
+void GPU::ClearPaletteCache() {}
 
 void GPU::FlushRender() {}
 

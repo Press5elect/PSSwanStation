@@ -3,7 +3,7 @@
 
     console.py OUT PS1_TESTS|- MODE,MODE... SCALE...
 
-Modes 0 to 2: how many pixels of OUT/<run>-<mode>.vram differ from the
+Modes 0 to 3: how many pixels of OUT/<run>-<mode>.vram differ from the
 console's memory (PS1_TESTS/gpu/<test>/vram.png, colours only: the pictures
 have no mask bit). Modes 16 and up: how many of the hardware renderer's
 differ from the software renderer's, mask bit included.
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from PIL import Image
 
-TESTS = ["vram-to-vram-overlap", "texture-flip", "uv-interpolation"]
+TESTS = ["vram-to-vram-overlap", "texture-flip", "uv-interpolation", "clut-cache"]
 
 
 def vram(path):
@@ -43,6 +43,10 @@ def compared(mode):
                                  ("small xy", 714, 260, 64, 64), ("quad", 640, 334, 64, 64),
                                  ("quad xy", 714, 334, 64, 64)):
             yield name, [(y + j) * 1024 + x + i for j in range(h) for i in range(w)]
+    elif mode == 3:
+        for t, name in enumerate(("kept", "cleared", "another", "4 to 8", "8 to 4", "15 to 4", "rsvd to 8", "4, 8 set")):
+            yield name, [(84 + t * 16 + d) * 1024 + x for d in (0, 2, 4) for x in range(256)]
+        yield "over edge", [246 * 1024 + x for x in range(256)]
     else:
         for name, x, y in (("uv", 0, 0), ("colour", 0, 256), ("dithered", 256, 256)):
             yield name, [(y + j) * 1024 + x + i for j in range(256) for i in range(256)]
@@ -64,7 +68,7 @@ def main():
                 bad += any(counts)
                 print("%-22s %-10s" % (TESTS[mode], name), " ".join("%s %-6d" % p for p in zip(runs, counts)))
         else:
-            parts = "+".join(n for b, n in ((1, "mask"), (2, "draw"), (4, "wrap"), (8, "near")) if mode & b) or "plain"
+            parts = "+".join(n for b, n in ((1, "mask"), (2, "draw"), (4, "wrap"), (8, "near"), (32, "palette")) if mode & b) or "plain"
             for r in runs:
                 if data[r][-2:] != (0x1543, 0x2ABC):
                     sys.exit("console test: %s-%d did not run to its end" % (r, mode))

@@ -271,6 +271,9 @@ public:
 
 protected:
   virtual void DispatchRenderCommand();
+
+  /// The palette is read from video memory again by the next primitive that uses one.
+  virtual void ClearPaletteCache();
   virtual void FlushRender();
   virtual void ClearDisplay();
   virtual void UpdateDisplay();
