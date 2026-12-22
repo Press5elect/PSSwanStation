@@ -526,7 +526,7 @@ bool LibretroVulkanHostDisplay::Render()
   // signal (NULL frame), matching the SW path in
   // LibretroHostDisplay::Render(). See the equivalent comment in
   // gpu_hw_opengl.cpp::Render().
-  if (!HasDisplayTexture())
+  if (!HasDisplayTexture() && !IsDisplayBlank())
   {
     g_retro_video_refresh_callback(nullptr, 0, 0, 0);
     return true;
@@ -556,6 +556,8 @@ bool LibretroVulkanHostDisplay::Render()
     {{0, 0}, {display_width, display_height}}, 1u,      &clear_value};
   vkCmdBeginRenderPass(cmdbuffer, &rp, VK_SUBPASS_CONTENTS_INLINE);
 
+  // A display that is off is the black the pass starts with.
+  if (HasDisplayTexture())
   {
     const auto [left, top, width, height] = CalculateDrawRect(display_width, display_height, 0, false);
     RenderDisplay(left, top, width, height, m_display_texture_handle, m_display_texture_width, m_display_texture_height,
@@ -3419,7 +3421,7 @@ void GPU_HW_Vulkan::UpdateDisplay()
 
     if (IsDisplayDisabled())
     {
-      m_host_display->ClearDisplayTexture();
+      m_host_display->SetDisplayBlank();
     }
     else if (!m_GPUSTAT.display_area_color_depth_24 && interlaced == InterlacedRenderMode::None &&
              !IsUsingMultisampling() && (scaled_vram_offset_x + scaled_display_width) <= m_vram_texture.GetWidth() &&
@@ -3446,13 +3448,14 @@ void GPU_HW_Vulkan::UpdateDisplay()
       const uint32_t reinterpret_crop_left = (m_crtc_state.display_vram_left - m_crtc_state.regs.X) * resolution_scale;
       // 6 DWORDs to match the post-RESOLUTION_SCALE-refactor display_ps
       // cbuffer (u_vram_offset.xy, u_crop_left, u_field_offset,
-      // u_resolution_scale, u_pad0). m_resolution_scale is pushed,
+      // u_resolution_scale, u_picture_last). m_resolution_scale is pushed,
       // NOT the local resolution_scale (which is forced to 1 in
       // 24-bit mode for coord scaling) - the shader's RESOLUTION_SCALE
       // macro has always been the session m_resolution_scale.
       const uint32_t uniforms[6] = {reinterpret_start_x, scaled_vram_offset_y + reinterpret_field_offset,
                                reinterpret_crop_left, reinterpret_field_offset,
-                               m_resolution_scale, 0u /* u_pad0 */};
+                               m_resolution_scale,
+                               (reinterpret_crop_left + scaled_display_width - 1u) | ((scaled_display_height - 1u) << 16)};
 
       m_display_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
       m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);

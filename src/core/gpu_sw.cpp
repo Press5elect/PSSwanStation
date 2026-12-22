@@ -585,7 +585,7 @@ void GPU_SW::UpdateDisplay()
 
     if (IsDisplayDisabled())
     {
-      m_host_display->ClearDisplayTexture();
+      m_host_display->SetDisplayBlank();
       return;
     }
 

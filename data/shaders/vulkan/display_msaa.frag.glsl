@@ -46,6 +46,8 @@ layout(push_constant) uniform PushConstants {
   uvec2 u_vram_offset;
   uint  u_crop_left;
   uint  u_field_offset;
+  uint  u_pad_resolution_scale; // RESOLUTION_SCALE is a spec constant here
+  uint  u_picture_last;         // the picture's last column, and its last line << 16
 };
 
 layout(set = 0, binding = 1) uniform sampler2DMS samp0;
@@ -102,12 +104,23 @@ vec3 SampleVRAM24(uvec2 icoords)
               float((s1s0 >> 16u) & 0xFFu) / 255.0);
 }
 
+// The smoothing reads up to two pixels past the one it is for: at the
+// picture's right and bottom edges the picture's own last ones again, not
+// what lies beside it in video memory.
+vec3 SampleVRAM24Inside(uvec2 icoords)
+{
+  uvec2 last = uvec2(u_picture_last & 0xFFFFu, u_picture_last >> 16u);
+  if (INTERLACED && !INTERLEAVED)
+    last.y /= 2u;
+  return SampleVRAM24(min(icoords, last));
+}
+
 vec3 SampleVRAMAverage2x2(uvec2 icoords)
 {
-  vec3 value = SampleVRAM24(icoords);
-  value     += SampleVRAM24(icoords + uvec2(0u, 1u));
-  value     += SampleVRAM24(icoords + uvec2(1u, 0u));
-  value     += SampleVRAM24(icoords + uvec2(1u, 1u));
+  vec3 value = SampleVRAM24Inside(icoords);
+  value     += SampleVRAM24Inside(icoords + uvec2(0u, 1u));
+  value     += SampleVRAM24Inside(icoords + uvec2(1u, 0u));
+  value     += SampleVRAM24Inside(icoords + uvec2(1u, 1u));
   return value * 0.25;
 }
 

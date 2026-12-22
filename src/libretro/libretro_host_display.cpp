@@ -213,7 +213,21 @@ bool LibretroHostDisplay::Render()
       ClearDisplayTexture();
   }
   else if (!g_retro_skip_video_this_frame)
-    g_retro_video_refresh_callback(nullptr, 0, 0, 0);
+  {
+    // The display is off: a black picture, of the size it has when on.
+    const uint32_t pixel_size = (m_current_pixel_format == RETRO_PIXEL_FORMAT_XRGB8888) ? 4 : 2;
+    const uint32_t pitch = Common::AlignUpPow2(static_cast<uint32_t>(m_display_width) * pixel_size, 4);
+    if (IsDisplayBlank() && m_display_width > 0 && m_display_height > 0)
+    {
+      m_frame_buffer.assign((pitch * static_cast<uint32_t>(m_display_height)) / 4, 0);
+      g_retro_video_refresh_callback(m_frame_buffer.data(), static_cast<unsigned>(m_display_width),
+                                     static_cast<unsigned>(m_display_height), pitch);
+    }
+    else
+    {
+      g_retro_video_refresh_callback(nullptr, 0, 0, 0);
+    }
+  }
 
   return true;
 }

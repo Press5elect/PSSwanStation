@@ -105,8 +105,18 @@ public:
   int32_t GetDisplayHeight() const { return m_display_height; }
   float GetDisplayAspectRatio() const { return m_display_aspect_ratio; }
 
+  /// The game turned the display off (GP1(03h)): the screen is black, by psx-spx,
+  /// where with no picture for another reason the last one stays.
+  void SetDisplayBlank()
+  {
+    ClearDisplayTexture();
+    m_display_blank = true;
+  }
+  ALWAYS_INLINE bool IsDisplayBlank() const { return m_display_blank; }
+
   void ClearDisplayTexture()
   {
+    m_display_blank = false;
     m_display_texture_handle = nullptr;
     m_display_texture_width = 0;
     m_display_texture_height = 0;
@@ -194,6 +204,7 @@ protected:
   float m_display_aspect_ratio = 1.0f;
 
   void* m_display_texture_handle = nullptr;
+  bool m_display_blank = false;
   HostDisplayPixelFormat m_display_texture_format = HostDisplayPixelFormat::Count;
   int32_t m_display_texture_width = 0;
   int32_t m_display_texture_height = 0;

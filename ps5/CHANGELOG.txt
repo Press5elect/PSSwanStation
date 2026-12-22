@@ -132,6 +132,12 @@ Build 32 (not yet released)
     late, by up to 200 ms, for half a minute or more.
   - With the Glass or Paper sound set, the first sound after the start was
     the title's own.
+  - A game that turns its display off (between scenes, while it loads) gives
+    a black picture, as on the console. The last picture stood still
+    instead, with every renderer.
+  - Chroma Smoothing (24-bit), for movies, took colours from beside the
+    picture in video memory: a coloured line of a pixel or two down the
+    right side and along the bottom.
   Changed
   - Settings, Library, Sources, Data Folders says where to move all of the
     files: Settings, Saving, Storage, Data Location (issue 10).
