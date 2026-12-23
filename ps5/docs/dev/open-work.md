@@ -15,7 +15,17 @@ builds before: with frame generation on, 330 to 360 ms in "interface" each time 
 changes size ("frame generation (optical flow): pictures of ..."), with an underrun of the sound. The
 same at 1920x1344 and 5760x4032, so not the memory: the ten shaders were compiled again for each size.
 
-From build 33, checked on the PC only:
+Build 33 test 3 ran on the owner's console on 2026-12-23 for 25 minutes and closed normally; he asked for the
+release. By the log: two games read from an SMB share as a guest, both at 100 % speed (single windows of 96 to
+99 % at texture pack pictures first shown: frames of 107 to 249 ms), Vulkan taken up in a running game, frame
+generation (optical flow, 1.5 ms), fast forward at 4x, cheats of three games downloaded, thirteen pictures of
+a pack shown (`texpage-`, `texupload-`, `texpage-STP4-`). So the driver, the SDK and libsmb2 as a guest are seen
+to work. RADV's own shader cache still held nothing at that start ("no index, 0 of 256 folders"), the
+title's file did. Not told by the log: whether films, sound and timing are as they should be. To do: pack
+pictures read before they are needed (the preload holds 48 of 342), and libsmb2 after `e2ee5c9` (it changes
+how guests sign in: `3ac94fa`, `e6a87a6`; left out of build 33, as what ran is what is released).
+
+From build 33, checked on the PC only but for what is said above:
 
 - The faults found by reading the whole code (CHANGELOG, "Fixed after reading the whole code"). To see on
   the console first: Data Location from one place to another, a cloud or share after a second device used
@@ -231,7 +241,6 @@ From build 27 test 2:
   drives, the disc drive, USB controllers, the Sinden, files outside the title folder), and the
   updater replaces `sandbox-elevator.elf` (it did not before: an in-app update to build 27 kept the
   old helper).
-- The payload SDK at 88d6e41 (build 33): the title starting at all is the first check.
 - PS5_Mesa main 0f86253 (the pipeline-cache fix) under the title.
 - HDR output: `display: HDR output on (0; ...)` or the reason it is not; the TV going into HDR
   only when HDR is on; Adjust HDR brightness; screenshots while it is on.
@@ -339,8 +348,8 @@ After build 28 (not in a test build yet):
 - libsmb2 `e2ee5c9`, libnfs `b66a925` (build 33): libsmb2 asks for random numbers for the sign-in and the
   encryption, which are `ps5_arc4random_buf`, the source the title's TLS uses. On the console: an SMB share with
   an account opened and played from, a guest share, an NFS share.
-- RADV `3b4757e8c1e9` (build 33: Mesa main of 2026-12-22, PS5_Mesa main's two later commits): compiled for the
-  console, not run there. On the PC, with the console's GPU identity over a DRM shim that draws nothing, six
+- RADV `3b4757e8c1e9` (build 33: Mesa main of 2026-12-22, PS5_Mesa main's two later commits): ran on the
+  console in build 33 test 3. On the PC, with the console's GPU identity over a DRM shim that draws nothing, six
   option sets ran on the old and the new driver with assertions and ACO's validators on: no failure, the same
   packets and register values but for shader addresses, `GE_CNTL` and `COMPUTE_RESOURCE_LIMITS`' CU_GROUP_COUNT
   (both main's own changes). On the console: games start and play as on build 32, no GPU fault in the log, frame
@@ -371,7 +380,7 @@ After build 28 (not in a test build yet):
   skipped`, the header without "Build N is out" at the next start. The download's refusal while an
   install's journal is there was already in place (build 29, after Crux2 3e10c2a: the undo is tried first).
 
-Build 33, after the comparison with console recordings (PC only, nothing of it seen on a console):
+Build 33, after the comparison with console recordings (it ran on a console; none of it was tried there by itself):
 - Films: `MDEC::UseOldRoutines` gives the old arithmetic only with a pack that has VRAM-write pictures. To see: a
   film's colours, and a pack with replaced backgrounds still finding them. The exact arithmetic was fitted to a public
   console frame; the 39 pixels left are rounding ties not understood.

@@ -34,11 +34,11 @@ Build 33
     their names, for textures that are drawn semi-transparent. Both were
     passed over without a word, so a pack that has them beside its texpage-
     pictures left some textures as the game has them: a title screen's
-    picture, or a menu's cursor (issue 9). The first kind was seen on a
-    console; the second was checked on the PC. The log says when a pack has
-    names of a kind that is not read.
+    picture, or a menu's cursor (issue 9). Both were seen on a console. The
+    log says when a pack has names of a kind that is not read.
   Fixed after reading the whole code for faults. None of these was reported;
-  they were checked on the PC, not yet on a console.
+  they were checked on the PC. A build with them ran on a console, where they
+  were not tried one by one.
   Your files
   - A save state loaded while the game was saving put half of the new save
     into the memory card's file. The file now keeps the whole save it had.
@@ -125,7 +125,8 @@ Build 33
   - The web panel does not give out kept copies of files with passwords,
     and the boot log does not repeat a line of network.cfg it cannot read.
   Fixed after comparing the emulator with console recordings and with another
-  emulator's behaviour. Checked on the PC, not yet on a console.
+  emulator's behaviour. Checked on the PC. A build with them ran on a console,
+  where they were not tried one by one.
   - The geometry engine takes the console's time for each of its 22 commands
     (9 were a step too slow or too fast for what follows), in all three CPU
     modes. Checked with a public test program that holds a console's times.
@@ -263,7 +264,8 @@ Build 33
     pictures stay as they were: Mesa now sends them to compute shaders by
     measurements made on other GPUs. On the PC the old and the new driver
     were given the same scenes and handed the GPU the same commands, but
-    for two settings that Mesa itself changed. Not yet run on a console.
+    for two settings that Mesa itself changed. Two games ran with it on a
+    console, at full speed.
   - The payload SDK at its newest: a unit of memory is filled before any
     other thread can see it.
   - Newer libraries: FFmpeg 9.1 (ES-DE themes' videos, the Sinden
@@ -271,7 +273,8 @@ Build 33
     of 2026-12-22, and the game and cheat database of 2026-12-21. A shared
     folder's sign-in now takes its random numbers from the console's own
     source. On the PC, SMB with and without encryption and NFS read and
-    write correctly against real servers. Not yet tried on a console.
+    write correctly against real servers. On a console, games were read
+    from an SMB share as a guest; the rest was not yet tried there.
   - Only what the PS5 needs is left in the source: SwanStation's OpenGL and
     Direct3D renderers, its ARM recompilers and its other platforms are
     gone (about 1.1 million lines). What the title does is the same.
