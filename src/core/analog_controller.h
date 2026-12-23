@@ -80,7 +80,9 @@ private:
     Command46,         // 0x46
     Command47,         // 0x47
     Command4C,         // 0x4C
-    GetSetRumble       // 0x4D
+    GetSetRumble,      // 0x4D
+    Command48,         // 0x48
+    Unused             // 0x40, 0x41, 0x49-0x4B, 0x4E, 0x4F: answered with zeros
   };
 
   Command m_command = Command::Idle;
@@ -102,6 +104,7 @@ private:
   void ProcessAnalogModeToggle();
   void SetMotorState(uint8_t motor, uint8_t value);
   uint8_t GetExtraButtonMaskLSB() const;
+  uint16_t GetUnreportedButtons() const;
   void ResetRumbleConfig();
   void SetMotorStateForConfigIndex(int index, uint8_t value);
 
@@ -128,9 +131,6 @@ private:
 
   bool m_analog_toggle_queued = false;
   uint8_t m_status_byte = 0x5A;
-
-  // TODO: Set this with command 0x4D and increase response length in digital mode accordingly
-  uint8_t m_digital_mode_extra_halfwords = 0;
 
   // buttons are active low
   uint16_t m_button_state = UINT16_C(0xFFFF);

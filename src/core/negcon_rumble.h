@@ -72,7 +72,9 @@ private:
     Command46,         // 0x46
     Command47,         // 0x47
     Command4C,         // 0x4C
-    GetSetRumble       // 0x4D
+    GetSetRumble,      // 0x4D
+    Command48,         // 0x48
+    Unused             // 0x40, 0x41, 0x49-0x4B, 0x4E, 0x4F: answered with zeros
   };
 
   Command m_command = Command::Idle;

@@ -55,6 +55,7 @@
 #include <libretro_vulkan.h>
 
 #include "common/vulkan/context.h"
+#include "core/cheats.h"
 #include "core/memory_card.h"
 #include "core/system.h"
 #include "core/libcrypt_game_codes.h"
@@ -1745,7 +1746,14 @@ bool start(const std::string& path, int stateSlot, int disc, const std::string& 
 		hwRender.context_reset();
 	}
 	retro_get_system_av_info(&av);
+	// (A set can be started on a later disc.)
 	firstDiscSerial = System::GetRunningCode();
+	if (char first[4096] = ""; discCount() > 1 && discIndex() > 0 && disk.get_image_path != nullptr
+			&& disk.get_image_path(0, first, sizeof(first)) && first[0] != 0)
+	{
+		if (const std::string serial = readSerial(first); !serial.empty())
+			firstDiscSerial = serial;
+	}
 	current.serial = traySerial();
 	diag::mark("game: running, serial %s, disc %d of %d, %.2f fps, %u x %u; the start took %.1f s", current.serial.c_str(),
 			discIndex() + 1, std::max(discCount(), 1), av.timing.fps, av.geometry.base_width, av.geometry.base_height,
@@ -2930,6 +2938,8 @@ bool saveState(int slot)
 		return false;
 	const size_t size = retro_serialize_size();
 	std::vector<uint8_t> raw(size);
+	// What a cheat only changes while it is on is not kept in the state (the cheat writes it again with the next frame).
+	CheatList::PutBack();
 	if (!retro_serialize(raw.data(), size))
 	{
 		addMessage("The state could not be saved.");
@@ -2960,6 +2970,23 @@ bool saveState(int slot)
 
 namespace
 {
+// The disc in the tray is another one: it has a serial of its own, and with it
+// its own cheats and settings.
+void followTray()
+{
+	const std::string serial = traySerial();
+	if (!serial.empty() && serial != current.serial)
+	{
+		current.serial = serial;
+		options::loadGame(serial);
+		cheats::loadFor(serial, firstDiscSerial);
+		cheats::apply();
+		memsearch::loadFor(serial);
+	}
+	if (options::frontend().achievements)
+		achievements::discChanged(trayPath());
+}
+
 // A state file's contents into the emulator. False when it is not one, or
 // the emulator refused it.
 bool applyState(const std::vector<uint8_t>& packed, bool keepCards = false)
@@ -2990,12 +3017,20 @@ bool applyState(const std::vector<uint8_t>& packed, bool keepCards = false)
 	// The memory cards stay as they are now: an old state would bring back
 	// its old card, and the game's next save would write that over the file.
 	MemoryCard::SetKeptWhenLoading(keepCards);
+	const int discBefore = discIndex();
 	const bool taken = retro_unserialize(raw.data(), got);
 	MemoryCard::SetKeptWhenLoading(false);
 	if (!taken)
 		return false;
 	audio::clear();
 	cheats::apply();
+	// A state made on another disc of the game brings that disc.
+	if (discIndex() != discBefore)
+	{
+		history::setDisc(current.path, discIndex());
+		followTray();
+		diag::mark("state: disc %d is in the tray now, %s", discIndex() + 1, current.serial.c_str());
+	}
 	rewind::clear();
 	// Frame generation starts again from the next picture: nothing is made
 	// between the moment left and the one loaded.
@@ -3241,19 +3276,7 @@ bool setDisc(int index)
 	{
 		addMessage("Inserted " + discLabel(index));
 		history::setDisc(current.path, index);
-		// The other disc has a serial of its own, and with it its own cheats
-		// and settings.
-		const std::string serial = traySerial();
-		if (!serial.empty() && serial != current.serial)
-		{
-			current.serial = serial;
-			options::loadGame(serial);
-			cheats::loadFor(serial, firstDiscSerial);
-			cheats::apply();
-			memsearch::loadFor(serial);
-		}
-		if (options::frontend().achievements)
-			achievements::discChanged(trayPath());
+		followTray();
 	}
 	return chosen && inserted;
 }

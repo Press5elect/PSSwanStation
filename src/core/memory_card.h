@@ -77,11 +77,14 @@ private:
     WriteACK1,
     WriteACK2,
     WriteEnd,
+
+    GetID,
   };
 
   static TickCount GetSaveDelayInTicks();
 
   bool LoadFromFile();
+  bool HasSector() const { return m_address < 0x400; }
   bool SaveIfChanged(bool display_osd_message);
   void QueueFileSave();
   bool IsBeingWritten() const;

@@ -128,7 +128,8 @@ bool MemoryCard::DoState(StateWrapper& sw)
       QueueFileSave();
   }
 
-  if (sw.IsReading() && (m_address > 0x3FF || m_sector_offset >= MemoryCardImage::FRAME_SIZE))
+  if (sw.IsReading() && ((!HasSector() && (m_state == State::ReadData || m_state == State::ReadChecksum)) || m_state > State::GetID ||
+                         m_sector_offset >= MemoryCardImage::FRAME_SIZE))
     return false;
 
   return !sw.HasError();
@@ -163,7 +164,7 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
   {                                                                                                                    \
     *data_out = 0x00;                                                                                                  \
     ack = true;                                                                                                        \
-    m_address = ((m_address & uint16_t(0x00FF)) | (static_cast<uint16_t>(data_in) << 8)) & 0x3FF;                                    \
+    m_address = static_cast<uint16_t>((m_address & 0x00FF) | (static_cast<uint16_t>(data_in) << 8));                   \
     m_state = next_state;                                                                                              \
   }                                                                                                                    \
   break;
@@ -173,7 +174,7 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
   {                                                                                                                    \
     *data_out = m_last_byte;                                                                                           \
     ack = true;                                                                                                        \
-    m_address = ((m_address & uint16_t(0xFF00)) | static_cast<uint16_t>(data_in)) & 0x3FF;                                           \
+    m_address = static_cast<uint16_t>((m_address & 0xFF00) | data_in);                                                 \
     m_sector_offset = 0;                                                                                               \
     m_state = next_state;                                                                                              \
   }                                                                                                                    \
@@ -187,8 +188,11 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
     ADDRESS_STATE_LSB(State::ReadAddressLSB, State::ReadACK1);
     FIXED_REPLY_STATE(State::ReadACK1, 0x5C, true, State::ReadACK2);
     FIXED_REPLY_STATE(State::ReadACK2, 0x5D, true, State::ReadConfirmAddressMSB);
-    FIXED_REPLY_STATE(State::ReadConfirmAddressMSB, static_cast<uint8_t>(m_address >> 8), true, State::ReadConfirmAddressLSB);
-    FIXED_REPLY_STATE(State::ReadConfirmAddressLSB, static_cast<uint8_t>(m_address), true, State::ReadData);
+    // A sector the card does not have: confirmed as FFFFh, and that is the end.
+    FIXED_REPLY_STATE(State::ReadConfirmAddressMSB, HasSector() ? static_cast<uint8_t>(m_address >> 8) : 0xFF, true,
+                      State::ReadConfirmAddressLSB);
+    FIXED_REPLY_STATE(State::ReadConfirmAddressLSB, HasSector() ? static_cast<uint8_t>(m_address) : 0xFF, HasSector(),
+                      HasSector() ? State::ReadData : State::Idle);
 
     case State::ReadData:
     {
@@ -211,7 +215,7 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
     break;
 
       FIXED_REPLY_STATE(State::ReadChecksum, m_checksum, true, State::ReadEnd);
-      FIXED_REPLY_STATE(State::ReadEnd, 0x47, true, State::Idle);
+      FIXED_REPLY_STATE(State::ReadEnd, 0x47, false, State::Idle);
 
       // write state
 
@@ -226,7 +230,8 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
       {
         Log_InfoPrintf("Writing memory card sector %u", static_cast<uint32_t>(m_address));
         m_checksum = static_cast<uint8_t>(m_address >> 8) ^ static_cast<uint8_t>(m_address) ^ data_in;
-        m_FLAG.no_write_yet = false;
+        if (HasSector())
+          m_FLAG.no_write_yet = false;
       }
       else
       {
@@ -234,8 +239,11 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
       }
 
       const uint32_t offset = static_cast<uint32_t>(m_address) * MemoryCardImage::FRAME_SIZE + m_sector_offset;
-      m_changed |= (m_data[offset] != data_in);
-      m_data[offset] = data_in;
+      if (HasSector())
+      {
+        m_changed |= (m_data[offset] != data_in);
+        m_data[offset] = data_in;
+      }
 
       *data_out = m_last_byte;
       ack = true;
@@ -245,10 +253,13 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
       {
         m_state = State::WriteChecksum;
         m_sector_offset = 0;
-        m_last_write_tick = TimingEvents::GetGlobalTickCounter();
-        m_changed |= m_from_state;
-        if (m_changed)
-          QueueFileSave();
+        if (HasSector())
+        {
+          m_last_write_tick = TimingEvents::GetGlobalTickCounter();
+          m_changed |= m_from_state;
+          if (m_changed)
+            QueueFileSave();
+        }
       }
     }
     break;
@@ -256,7 +267,8 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
     case State::WriteChecksum:
     {
       // Answered after the two acknowledges: 47h ("G") when the checksum is the data's, 4Eh ("N") when it is not.
-      m_checksum = (data_in == m_checksum) ? WRITE_GOOD : WRITE_BAD_CHECKSUM;
+      // A sector the card does not have is answered with FFh.
+      m_checksum = !HasSector() ? 0xFF : (data_in == m_checksum) ? WRITE_GOOD : WRITE_BAD_CHECKSUM;
       *data_out = m_last_byte;
       ack = true;
       m_state = State::WriteACK1;
@@ -266,6 +278,21 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
       FIXED_REPLY_STATE(State::WriteACK1, 0x5C, true, State::WriteACK2);
       FIXED_REPLY_STATE(State::WriteACK2, 0x5D, true, State::WriteEnd);
       FIXED_REPLY_STATE(State::WriteEnd, m_checksum, false, State::Idle);
+
+    case State::GetID:
+    {
+      // (the last four: 0400h sectors of 0080h bytes, it seems)
+      static constexpr uint8_t ID[] = {0x5A, 0x5D, 0x5C, 0x5D, 0x04, 0x00, 0x00, 0x80};
+      *data_out = ID[m_sector_offset % std::size(ID)];
+      m_sector_offset++;
+      ack = m_sector_offset < std::size(ID);
+      if (!ack)
+      {
+        m_state = State::Idle;
+        m_sector_offset = 0;
+      }
+    }
+    break;
 
       // new command
     case State::Idle:
@@ -307,6 +334,12 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
         break;
 
         case 0x53: // get id
+        {
+          *data_out = m_FLAG.bits;
+          ack = true;
+          m_sector_offset = 0;
+          m_state = State::GetID;
+        }
         break;
 
         default:

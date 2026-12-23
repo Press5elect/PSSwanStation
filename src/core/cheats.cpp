@@ -5,13 +5,19 @@
 #include "cpu_code_cache.h"
 #include "cpu_core.h"
 #include "system.h"
+#include <map>
+#include <utility>
 #include <cstring>
 #include <type_traits>
 Log_SetChannel(Cheats);
 static std::array<uint32_t, 256> cht_register; // Used for D7 ,51 & 52 cheat types
 
+// What A7 codes ("write, and put back") wrote: the value before, and theirs, by address.
+static std::map<uint32_t, std::pair<uint16_t, uint16_t>> s_written;
+
 void CheatList::ResetSharedScratchRegisters()
 {
+  s_written.clear();
   cht_register.fill(0);
 }
 
@@ -182,6 +188,16 @@ bool CheatList::ParseLibretroCheat(CheatCode* cc, const char* line)
   }
 
   return !cc->instructions.empty();
+}
+
+void CheatList::PutBack()
+{
+  for (const auto& [address, values] : s_written)
+  {
+    if (DoMemoryRead<uint16_t>(address) == values.second)
+      DoMemoryWrite<uint16_t>(address, values.first);
+  }
+  s_written.clear();
 }
 
 void CheatList::Apply()
@@ -457,6 +473,9 @@ void CheatCode::Apply() const
         const uint16_t value = DoMemoryRead<uint16_t>(inst.address);
         const uint16_t comparevalue = static_cast<uint16_t>(inst.value32 >> 16);
         const uint16_t newvalue = static_cast<uint16_t>(inst.value32);
+        if (value == comparevalue && inst.code == InstructionCode::ExtConstantWriteIfMatchWithRestore16 &&
+            newvalue != comparevalue)
+          s_written[inst.address] = {comparevalue, newvalue};
         if (value == comparevalue)
           DoMemoryWrite<uint16_t>(inst.address, newvalue);
 
@@ -555,7 +574,7 @@ void CheatCode::Apply() const
 
         const uint32_t offset = static_cast<uint16_t>(inst.value32) << 1;
         const uint8_t wildcard = static_cast<uint8_t>(inst.value32 >> 16);
-        const uint32_t minaddress = inst.address - offset;
+        const uint32_t minaddress = (inst.address > offset) ? (inst.address - offset) : 0;
         const uint32_t maxaddress = inst.address + offset;
         const uint8_t f1 = static_cast<uint8_t>(inst2.first >> 24);
         const uint8_t f2 = static_cast<uint8_t>(inst2.first >> 16);
@@ -641,7 +660,7 @@ void CheatCode::Apply() const
               DoMemoryWrite<uint8_t>(address + 14, r15);
             if (r16 != wildcard)
               DoMemoryWrite<uint8_t>(address + 15, r16);
-            address = address + 15;
+            address = address + 14; // (and 2: on to what follows it)
           }
         }
         index += 5;
@@ -758,7 +777,7 @@ void CheatCode::Apply() const
             break;
           case 0x03: // Write the uint8_t from cht_register[cht_reg_no2] to cht_register[cht_reg_no1]
                      // and add the uint8_t from the address field to it
-            cht_register[cht_reg_no1] = static_cast<uint8_t>(cht_register[cht_reg_no2]) + static_cast<uint8_t>(poke_value);
+            cht_register[cht_reg_no1] = static_cast<uint8_t>(cht_register[cht_reg_no2] + poke_value);
             break;
           case 0x04: // Write the uint8_t from the value stored in cht_register[cht_reg_no2] + poke_value to the address
                      // stored in cht_register[cht_reg_no1]
@@ -784,8 +803,7 @@ void CheatCode::Apply() const
             break;
           case 0x43: // Write the uint16_t from cht_register[cht_reg_no2] to cht_register[cht_reg_no1]
                      // and add the uint16_t from the address field to it
-            cht_register[cht_reg_no1] =
-              static_cast<uint16_t>(cht_register[cht_reg_no2]) + static_cast<uint16_t>(poke_value);
+            cht_register[cht_reg_no1] = static_cast<uint16_t>(cht_register[cht_reg_no2] + poke_value);
             break;
           case 0x44: // Write the uint16_t from the value stored in cht_register[cht_reg_no2] + poke_value to the address
                      // stored in cht_register[cht_reg_no1]
@@ -859,10 +877,10 @@ void CheatCode::Apply() const
             cht_register[cht_reg_no3] = ~cht_register[cht_reg_no1];
             break;
           case 0xC9: // Reg3 = Reg1 << X
-            cht_register[cht_reg_no3] = cht_register[cht_reg_no1] << cht_reg_no2;
+            cht_register[cht_reg_no3] = (cht_reg_no2 < 32) ? (cht_register[cht_reg_no1] << cht_reg_no2) : 0;
             break;
           case 0xCA: // Reg3 = Reg1 >> X
-            cht_register[cht_reg_no3] = cht_register[cht_reg_no1] >> cht_reg_no2;
+            cht_register[cht_reg_no3] = (cht_reg_no2 < 32) ? (cht_register[cht_reg_no1] >> cht_reg_no2) : 0;
             break;
           // Lots of options exist for expanding into this space
           default:
@@ -1004,7 +1022,8 @@ void CheatCode::Apply() const
                           ||
                           (bit_comparison_type == true && check_value != (value & check_value))) // Check Bits are clear
                       {
-                        cht_register[cht_reg_no] += 1;
+                        if (frame_comparison != 0x0) // (the register is only then the code's)
+                          cht_register[cht_reg_no] += 1;
                         switch (frame_comparison)
                         {
                           case 0x0: // No comparison on frame count, just do it
@@ -1029,7 +1048,8 @@ void CheatCode::Apply() const
                       }
                       else
                       {
-                        cht_register[cht_reg_no] = 0;
+                        if (frame_comparison != 0x0)
+                          cht_register[cht_reg_no] = 0;
                         conditions_check &= false;
                       }
                       break;
@@ -1116,7 +1136,8 @@ void CheatCode::Apply() const
                           ||
                           (bit_comparison_type == true && check_value != (value & check_value))) // Check Bits are clear
                       {
-                        cht_register[cht_reg_no] += 1;
+                        if (frame_comparison != 0x0) // (the register is only then the code's)
+                          cht_register[cht_reg_no] += 1;
                         switch (frame_comparison)
                         {
                           case 0x0: // No comparison on frame count, just do it
@@ -1141,7 +1162,8 @@ void CheatCode::Apply() const
                       }
                       else
                       {
-                        cht_register[cht_reg_no] = 0;
+                        if (frame_comparison != 0x0)
+                          cht_register[cht_reg_no] = 0;
                         conditions_check |= false;
                       }
                       break;
@@ -1237,7 +1259,8 @@ void CheatCode::Apply() const
         if ((bit_comparison_type == false && check_value == (value & check_value))    // Check Bits are set
             || (bit_comparison_type == true && check_value != (value & check_value))) // Check Bits are clear
         {
-          cht_register[cht_reg_no] += 1;
+          if (frame_comparison != 0x0) // (the register is only then the code's)
+            cht_register[cht_reg_no] += 1;
           switch (frame_comparison)
           {
             case 0x0: // No comparison on frame count, just do it
@@ -1262,7 +1285,8 @@ void CheatCode::Apply() const
         }
         else
         {
-          cht_register[cht_reg_no] = 0;
+          if (frame_comparison != 0x0)
+            cht_register[cht_reg_no] = 0;
           activate_codes = false;
         }
 
@@ -1373,7 +1397,7 @@ void CheatCode::Apply() const
                (static_cast<uint8_t>(cht_register[cht_reg_no1]) <= static_cast<uint8_t>(inst.value32 >> 16)));
             break;
           case 0x1A:
-            activate_codes = ((static_cast<uint8_t>(cht_register[cht_reg_no2]) & inst.value8) ==
+            activate_codes = ((static_cast<uint8_t>(cht_register[cht_reg_no1]) & inst.value8) ==
                               static_cast<uint8_t>(cht_register[cht_reg_no1]));
             break;
           case 0x1B:
@@ -1442,6 +1466,9 @@ void CheatCode::Apply() const
             break;
           case 0x34:
             activate_codes = (static_cast<uint8_t>(cht_register[cht_reg_no1]) < DoMemoryRead<uint8_t>(inst.value32));
+            break;
+          case 0x35:
+            activate_codes = (static_cast<uint8_t>(cht_register[cht_reg_no1]) <= DoMemoryRead<uint8_t>(inst.value32));
             break;
           case 0x36:
             activate_codes = ((static_cast<uint8_t>(cht_register[cht_reg_no1]) & DoMemoryRead<uint8_t>(inst.value32)) ==
@@ -1538,7 +1565,7 @@ void CheatCode::Apply() const
                (static_cast<uint16_t>(cht_register[cht_reg_no1]) <= static_cast<uint16_t>(inst.value32 >> 16)));
             break;
           case 0x5A:
-            activate_codes = ((static_cast<uint16_t>(cht_register[cht_reg_no2]) & inst.value16) ==
+            activate_codes = ((static_cast<uint16_t>(cht_register[cht_reg_no1]) & inst.value16) ==
                               static_cast<uint16_t>(cht_register[cht_reg_no1]));
             break;
           case 0x5B:
@@ -1607,6 +1634,9 @@ void CheatCode::Apply() const
             break;
           case 0x74:
             activate_codes = (static_cast<uint16_t>(cht_register[cht_reg_no1]) < DoMemoryRead<uint16_t>(inst.value32));
+            break;
+          case 0x75:
+            activate_codes = (static_cast<uint16_t>(cht_register[cht_reg_no1]) <= DoMemoryRead<uint16_t>(inst.value32));
             break;
           case 0x76:
             activate_codes = ((static_cast<uint16_t>(cht_register[cht_reg_no1]) & DoMemoryRead<uint16_t>(inst.value32)) ==
@@ -1736,6 +1766,9 @@ void CheatCode::Apply() const
             break;
           case 0xB4:
             activate_codes = (cht_register[cht_reg_no1] < DoMemoryRead<uint32_t>(inst.value32));
+            break;
+          case 0xB5:
+            activate_codes = (cht_register[cht_reg_no1] <= DoMemoryRead<uint32_t>(inst.value32));
             break;
           case 0xB6:
             activate_codes =

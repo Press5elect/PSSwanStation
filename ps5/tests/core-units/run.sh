@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PSSwanStation - parts of the emulator on their own, with nothing round them:
-# the cheats' conditions, the memory card's file, the timers and the
-# processor's rare cases.
+# the cheats' conditions, the memory card's file, the timers, the
+# processor's rare cases, and what controllers, multitap and card answer.
 #
 #   ps5/tests/core-units/run.sh
 #
@@ -24,8 +24,8 @@ build() { # name, the emulator's files
     local name=$1 objects=() file
     shift
     for file; do
-        g++ $flags -w -c "src/core/$file.cpp" -o "$out/$file.o"
-        objects+=("$out/$file.o")
+        g++ $flags -w -c "src/core/$file.cpp" -o "$out/$name.$file.o"
+        objects+=("$out/$name.$file.o")
     done
     # What is not named here is not reached by the test.
     g++ $flags -w "$here/$name.cpp" "${objects[@]}" $common -Wl,--unresolved-symbols=ignore-all -o "$out/$name"
@@ -44,11 +44,12 @@ cpu() {
     g++ -no-pie "$out"/cpu-*.o ${common/src\/common\/log.o/} -Wl,--unresolved-symbols=ignore-all -lpthread -o "$out/cpu"
 }
 build cheats cheats & build card memory_card memory_card_image & build timers timers & cpu &
+build pads pad multitap analog_controller digital_controller controller memory_card memory_card_image &
 g++ ${flags/c++20/c++17} -w "$here/xa.cpp" src/common/cd_xa.cpp $common -Wl,--unresolved-symbols=ignore-all -o "$out/xa" &
 for job in $(jobs -p); do wait "$job"; done
 status=0
 rm -rf "$out/cards"; mkdir -p "$out/cards"
-for test in cheats "card $out/cards" timers cpu xa; do
+for test in cheats "card $out/cards" timers cpu xa pads; do
     echo "${test%% *}"
     "$out/"$test || status=1
 done

@@ -82,6 +82,8 @@ static bool DoLoadState(ByteStream* stream, bool force_software_renderer, bool u
                         const char* media_path = nullptr, uint32_t media_subimage_index = 0);
 static bool DoState(StateWrapper& sw, HostDisplayTexture** host_texture, bool update_display, bool is_memory_state);
 static void DoRunFrame();
+static void FindGameStart(CDImage* image);
+static bool HasGameStarted();
 static bool CreateGPU(GPURenderer renderer);
 
 static void SaveRunaheadState();
@@ -105,6 +107,12 @@ static uint32_t s_internal_frame_number = 0;
 static std::string s_running_game_path;
 static std::string s_running_game_code;
 static std::string s_running_game_title;
+
+// Cheats wait until the BIOS has put the game's program into memory: what they write before then, they write into the
+// BIOS's own programs. This is a piece of the program, and where it goes.
+static std::vector<uint8_t> s_game_start_piece;
+static uint32_t s_game_start_address = 0;
+static bool s_game_started = true;
 
 static float s_vertical_frequency = 60.0f;
 
@@ -464,6 +472,55 @@ static bool ReadExecutableFromImage(ISOReader& iso, std::string* out_executable_
   return true;
 }
 
+static void FindGameStart(CDImage* image)
+{
+  static constexpr uint32_t PIECE_SIZE = 64, HEADER_SIZE = 2048;
+  s_game_start_piece.clear();
+  s_game_start_address = 0;
+  s_game_started = true;
+
+  ISOReader iso;
+  if (!image || !iso.Open(image, 1))
+    return;
+
+  std::vector<uint8_t> data;
+  std::string path(GetExecutableNameForImage(iso, false));
+  if ((path.empty() || !iso.ReadFile(path.c_str(), &data, HEADER_SIZE * 2)) &&
+      !iso.ReadFile("PSX.EXE", &data, HEADER_SIZE * 2))
+  {
+    return;
+  }
+  if (data.size() < HEADER_SIZE + PIECE_SIZE || std::memcmp(data.data(), "PS-X EXE", 8) != 0)
+    return;
+
+  uint32_t address;
+  std::memcpy(&address, &data[0x18], sizeof(address));
+  for (size_t at = HEADER_SIZE; at + PIECE_SIZE <= data.size(); at += PIECE_SIZE)
+  {
+    // (zeros are in memory before any program)
+    if (std::all_of(data.begin() + at, data.begin() + at + PIECE_SIZE, [](uint8_t value) { return value == 0; }))
+      continue;
+    s_game_start_piece.assign(data.begin() + at, data.begin() + at + PIECE_SIZE);
+    s_game_start_address = (address + static_cast<uint32_t>(at - HEADER_SIZE)) & 0x1FFFFF;
+    s_game_started = s_game_start_address + PIECE_SIZE > Bus::RAM_2MB_SIZE;
+    return;
+  }
+}
+
+static bool HasGameStarted()
+{
+  // Should the piece not be seen (a program that unpacks itself at once), it is long past the BIOS after a minute.
+  static constexpr uint32_t LONGEST_WAIT = 60 * 60;
+  if (!s_game_started &&
+      (std::memcmp(Bus::g_ram + s_game_start_address, s_game_start_piece.data(), s_game_start_piece.size()) == 0 ||
+       s_frame_number >= LONGEST_WAIT))
+  {
+    s_game_started = true;
+    Log_InfoPrintf("The game's program is in memory at frame %u: cheats run from now on", s_frame_number);
+  }
+  return s_game_started;
+}
+
 static bool ReadExecutableFromImage(CDImage* cdi, std::string* out_executable_name, std::vector<uint8_t>* out_executable_data)
 {
   ISOReader iso;
@@ -726,6 +783,8 @@ bool Boot(const SystemBootParameters& params)
 
   // Notify change of disc.
   UpdateRunningGame(media ? media->GetFileName().c_str() : params.filename.c_str(), media.get());
+
+  FindGameStart(media.get());
 
   // Check for SBI.
   if (!CheckForSBIFile(media.get()))
@@ -1018,6 +1077,7 @@ void Reset()
   g_mdec.Reset();
   g_sio.Reset();
   s_frame_number = 1;
+  s_game_started = s_game_start_piece.empty();
   TimingEvents::Reset();
 
   g_gpu->ResetGraphicsAPIState();
@@ -1194,6 +1254,9 @@ bool DoLoadState(ByteStream* state, bool force_software_renderer, bool update_di
   if (!DoState(sw, nullptr, update_display, is_memory_state))
     return false;
 
+  if (!is_memory_state)
+    s_game_started = true;
+
   if (s_state == State::Starting)
     s_state = State::Running;
 
@@ -1290,7 +1353,7 @@ void DoRunFrame()
   // Generate any pending samples from the SPU before sleeping, this way we reduce the chances of underruns.
   g_spu.GeneratePendingSamples();
 
-  if (s_cheat_list)
+  if (s_cheat_list && HasGameStarted())
     s_cheat_list->Apply();
 
   g_gpu->ResetGraphicsAPIState();
@@ -1891,6 +1954,8 @@ void SetCheatList(std::unique_ptr<CheatList> cheats)
   // families - the new cheat list (or null, for retro_cheat_reset) gets
   // its own clean register state rather than inheriting whatever the
   // previous list left behind.
+  if (!IsShutdown())
+    CheatList::PutBack();
   CheatList::ResetSharedScratchRegisters();
   s_cheat_list = std::move(cheats);
 }

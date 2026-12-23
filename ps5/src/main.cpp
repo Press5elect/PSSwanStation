@@ -485,7 +485,8 @@ int main(int argc, char **argv)
 	const char *testFrames = getenv("SWANSTATION_FRAMES");
 	const uint64_t lastFrame = testFrames != nullptr ? strtoull(testFrames, nullptr, 10) : 0;
 	if (testGame != nullptr && !host::start(strcmp(testGame, "bios") == 0 ? "" : testGame,
-			getenv("SWANSTATION_RESUME") != nullptr ? (int)host::ResumeSlot : -1))
+			getenv("SWANSTATION_RESUME") != nullptr ? (int)host::ResumeSlot : -1,
+			getenv("SWANSTATION_DISC") != nullptr ? atoi(getenv("SWANSTATION_DISC")) - 1 : 0))
 		diag::mark("main: the test game did not start: %s", host::lastError().c_str());
 #endif
 

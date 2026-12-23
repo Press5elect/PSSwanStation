@@ -122,6 +122,9 @@ public:
 
   void Apply();
 
+  // Puts back what A7 codes changed, where it is still as they left it.
+  static void PutBack();
+
 private:
   std::vector<CheatCode> m_codes;
 };

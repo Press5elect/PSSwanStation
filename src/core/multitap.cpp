@@ -18,7 +18,14 @@ void Multitap::Reset()
   m_transfer_all_controllers = false;
   m_invalid_transfer_all_command = false;
   m_current_controller_done = false;
-  m_transfer_buffer.fill(0xFF);
+  ResetPoll();
+}
+
+void Multitap::ResetPoll()
+{
+  m_transfer_buffer.fill(0x00);
+  for (size_t slot = 0; slot < 4; slot++)
+    m_transfer_buffer[slot * 8] = 0x42;
 }
 
 void Multitap::SetEnable(bool enable, uint32_t base_index)
@@ -40,6 +47,8 @@ bool Multitap::DoState(StateWrapper& sw)
   sw.Do(&m_transfer_all_controllers);
   sw.Do(&m_current_controller_done);
   sw.Do(&m_transfer_buffer);
+  if (sw.IsReading() && sw.GetVersion() < 59)
+    ResetPoll(); // (it held the controllers' answers for the next access)
 
   if (sw.IsReading() &&
       (m_transfer_state > TransferState::AllControllers || m_selected_slot >= 4 ||
@@ -122,15 +131,12 @@ bool Multitap::Transfer(const uint8_t data_in, uint8_t* data_out)
           {
             m_transfer_state = TransferState::ControllerCommand;
 
-            if (m_transfer_all_controllers)
+            // All four answer an access to slot A only.
+            if (IsAccessToAll())
             {
-              // Send access byte to remaining controllers for this transfer mode
               uint8_t dummy_value;
-              for (uint32_t i = 0; i < 4; i++)
-              {
-                if (i != m_selected_slot)
-                  TransferController(i, 0x01, &dummy_value);
-              }
+              for (uint32_t i = 1; i < 4; i++)
+                TransferController(i, 0x01, &dummy_value);
             }
           }
         }
@@ -159,7 +165,7 @@ bool Multitap::Transfer(const uint8_t data_in, uint8_t* data_out)
     {
       if (m_controller_transfer_step == 0) // Command byte
       {
-        if (m_transfer_all_controllers)
+        if (IsAccessToAll())
         {
           // Unknown if 0x42 is the only valid command byte here, but other tested command bytes cause early aborts
           *data_out = GetMultitapIDByte();
@@ -174,7 +180,7 @@ bool Multitap::Transfer(const uint8_t data_in, uint8_t* data_out)
       }
       else if (m_controller_transfer_step == 1) // Request byte
       {
-        if (m_transfer_all_controllers)
+        if (IsAccessToAll())
         {
           *data_out = GetStatusByte();
 
@@ -184,6 +190,7 @@ bool Multitap::Transfer(const uint8_t data_in, uint8_t* data_out)
         }
         else
         {
+          ResetPoll();
           ack = TransferController(m_selected_slot, 0x00, data_out);
           m_transfer_state = TransferState::SingleController;
         }
@@ -214,14 +221,25 @@ bool Multitap::Transfer(const uint8_t data_in, uint8_t* data_out)
       // parallel rather than sequentially like we're doing here). We'll just simplify this and check the ack return
       // value since our controller implementations are deterministic.
 
-      *data_out = m_transfer_buffer[m_controller_transfer_step];
+      // The controllers' answers are passed on as they come; a slot that has no more to say is filled up with FFh.
+      // A command other than 42h sent in the slot's place last time is not acknowledged now: after its first byte,
+      // the controller's number, the access ends (psx-spx calls that answer garbage; it comes in turns when the
+      // request is sent with every access).
+      const uint32_t step = m_controller_transfer_step;
       ack = true;
-
-      if (m_current_controller_done)
-        m_transfer_buffer[m_controller_transfer_step] = 0xFF;
-      else
-        m_current_controller_done =
-          !TransferController(m_selected_slot, data_in, &m_transfer_buffer[m_controller_transfer_step]);
+      *data_out = 0xFF;
+      if (!m_current_controller_done)
+      {
+        const bool more = TransferController(m_selected_slot, m_transfer_buffer[step], data_out);
+        m_current_controller_done = !more;
+        if (!more && step % 8 == 0 && g_pad.GetController(m_base_index + m_selected_slot))
+        {
+          TransferController(m_selected_slot, 0x42, data_out);
+          ack = false;
+        }
+      }
+      // (Only slot A is known to end it so: in the other places, nothing sent is a poll.)
+      m_transfer_buffer[step] = (step != 0 && step % 8 == 0 && data_in == 0x00) ? 0x42 : data_in;
 
       m_controller_transfer_step++;
       if (m_controller_transfer_step % 8 == 0)
@@ -229,11 +247,10 @@ bool Multitap::Transfer(const uint8_t data_in, uint8_t* data_out)
         m_current_controller_done = false;
         m_selected_slot = (m_selected_slot + 1) % 4;
         if (m_controller_transfer_step >= m_transfer_buffer.size())
-        {
           ack = false;
-          ResetTransferState();
-        }
       }
+      if (!ack)
+        ResetTransferState();
     }
     break;
     default:

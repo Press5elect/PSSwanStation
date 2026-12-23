@@ -121,7 +121,7 @@ bool PlayStationMouse::Transfer(const uint8_t data_in, uint8_t* data_out)
 
     case TransferState::ButtonsMSB:
     {
-      *data_out = static_cast<uint8_t>(m_button_state >> 8);
+      *data_out = static_cast<uint8_t>(m_button_state >> 8) & 0xFC; // two bits that are always 0
       m_transfer_state = TransferState::DeltaX;
       return true;
     }

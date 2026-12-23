@@ -127,7 +127,8 @@ public:
 
   bool Open(CDImage* image, uint32_t track_number);
 
-  bool ReadFile(const char* path, std::vector<uint8_t>* data);
+  // (at most the first `limit` bytes)
+  bool ReadFile(const char* path, std::vector<uint8_t>* data, uint32_t limit = UINT32_MAX);
 
   // PSSwanStation: whether the disc has a file or folder by that path.
   bool FileExists(const char* path) { return LocateFile(path).has_value(); }

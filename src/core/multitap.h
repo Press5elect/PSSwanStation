@@ -46,7 +46,11 @@ private:
   bool m_transfer_all_controllers = false;
   bool m_current_controller_done = false;
 
+  // What is sent to the four controllers in an access to all of them: the bytes the game sent in the one before
+  // (at first, and after an access to slot A alone, a plain poll).
   std::array<uint8_t, 32> m_transfer_buffer{};
+  void ResetPoll();
+  bool IsAccessToAll() const { return m_transfer_all_controllers && m_selected_slot == 0; }
 
   uint32_t m_base_index;
   bool m_enabled = false;

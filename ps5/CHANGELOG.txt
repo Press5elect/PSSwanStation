@@ -176,6 +176,24 @@ Build 33
     same folder. The sub-channel that some .chd files keep is used.
   - A .ppf patch reaches the sectors it names, and one with a part past the
     disc's end is applied without that part.
+  Controllers, memory cards and cheats
+  - Multitap: the answer for all four controllers holds what they are when
+    it is asked for. It held what they were one access earlier.
+  - Analog controller: a restart takes away the game's lock on the analog
+    mode and keeps "always analog"; pressed sticks are not reported in
+    digital mode; the rarer commands are answered as by a DualShock.
+  - A memory card refuses sectors that it does not have, where the wrong
+    one was read or written before, and gives its number when asked.
+  - Cheats wait until the game's program is in memory. They were written
+    from the first frame on, over the console's own start.
+  - Cheats: codes that search and replace find every place; codes that
+    count, compare with or shift registers do so to the number of bits they
+    say; a value that a code only changes while it is on is put back when it
+    is switched off, and is not kept in a save state.
+  - A cheat with a line of a kind that is not known is shown as one that
+    does not work, also when it has data lines.
+  - A save state made on another disc of a game brings that disc's cheats,
+    settings and achievements too.
   - The compiler could leave out a write to one bit of a register. It no
     longer may: found in the timers, and possible anywhere in the emulator.
   Changed

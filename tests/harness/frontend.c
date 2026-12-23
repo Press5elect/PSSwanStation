@@ -31,6 +31,7 @@
  *                         then check that loading an early state and running a
  *                         frame matches the original run, in the running game
  *                         and in a freshly loaded one
+ * FE_CHEAT=code sets a cheat once the game is loaded.
  * FE_PADS=1 plugs the same two pads without running PADTEST.
  * FE_STATE_CONTEXT=rollback reports every state load as a netplay rollback,
  * which the core loads without a fallback copy of the running state.
@@ -816,6 +817,9 @@ int main(int argc, char** argv)
     fprintf(stderr, "load failed\n");
     return 1;
   }
+
+  if (getenv("FE_CHEAT"))
+    ((void (*)(unsigned, bool, const char*))lookup(h, "retro_cheat_set"))(0, true, getenv("FE_CHEAT"));
 
   if (getenv("PADTEST") || getenv("FE_PADS"))
     plug_pads(h);

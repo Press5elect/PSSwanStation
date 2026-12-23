@@ -171,7 +171,7 @@ std::optional<ISOReader::ISODirectoryEntry> ISOReader::LocateFile(const char* pa
   return std::nullopt;
 }
 
-bool ISOReader::ReadFile(const char* path, std::vector<uint8_t>* data)
+bool ISOReader::ReadFile(const char* path, std::vector<uint8_t>* data, uint32_t limit)
 {
   auto de = LocateFile(path);
   if (!de)
@@ -194,8 +194,10 @@ bool ISOReader::ReadFile(const char* path, std::vector<uint8_t>* data)
     return true;
   }
 
+  const uint32_t length = std::min(static_cast<uint32_t>(de->length_le), limit);
+
   // A damaged directory can say anything: no file is larger than a disc.
-  const uint32_t num_sectors = static_cast<uint32_t>((uint64_t(de->length_le) + (SECTOR_SIZE - 1)) / SECTOR_SIZE);
+  const uint32_t num_sectors = static_cast<uint32_t>((uint64_t(length) + (SECTOR_SIZE - 1)) / SECTOR_SIZE);
   if (num_sectors > m_image->GetLBACount())
     return false;
 
@@ -203,6 +205,6 @@ bool ISOReader::ReadFile(const char* path, std::vector<uint8_t>* data)
   if (m_image->Read(CDImage::ReadMode::DataOnly, num_sectors, data->data()) != num_sectors)
     return false;
 
-  data->resize(de->length_le);
+  data->resize(length);
   return true;
 }

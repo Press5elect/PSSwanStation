@@ -380,6 +380,12 @@ Build 33, after the comparison with console recordings (PC only, nothing of it s
 - Left alone, for no evidence decides it: a new command during a seek dropping the seek's own answer, the time between
   two data interrupts after a late acknowledge, spin-up times, the MDEC's data-in request while idle.
 - A state loaded in hardcore, and a memory card put in again after a load, are checked by unit tests only.
+- Cheats start when the first bytes of the game's program that are not zero are in memory (`System::HasGameStarted`),
+  at the latest after 3600 frames. To see: cheats that were on at a cold start still work in games whose program
+  unpacks itself or starts a second one.
+- Pads, multitap and card answers: `ps5/tests/core-units/pads.cpp`, byte for byte after psx-spx. Not known: what a
+  multitap sends to an empty place after 00h was sent there (a plain poll is assumed).
+- Cheat types A8 to AB and others that no description is known of stay "not supported".
 
 ## Known limits, by how the emulator is built
 

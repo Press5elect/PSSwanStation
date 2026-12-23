@@ -33,6 +33,8 @@ void AnalogController::Reset()
   ResetRumbleConfig();
 
   m_status_byte = 0x5A;
+  m_analog_locked = false; // by the game that ran before
+  m_old_force_analog = false; // "always analog" is applied again with the next input
 }
 
 bool AnalogController::DoState(StateWrapper& sw, bool apply_input_state)
@@ -66,6 +68,7 @@ bool AnalogController::DoState(StateWrapper& sw, bool apply_input_state)
   sw.DoEx(&m_rumble_config_large_motor_index, 45, -1);
   sw.DoEx(&m_rumble_config_small_motor_index, 45, -1);
   sw.DoEx(&m_analog_toggle_queued, 45, false);
+  sw.DoEx(&m_analog_locked, 59, m_analog_locked);
 
   MotorState motor_state = m_motor_state;
   sw.Do(&motor_state);
@@ -81,7 +84,7 @@ bool AnalogController::DoState(StateWrapper& sw, bool apply_input_state)
       m_command = Command::Idle;
       m_command_step = 0;
     }
-    else if (m_command > Command::GetSetRumble || m_command_step < 0 ||
+    else if (m_command > Command::Unused || m_command_step < 0 ||
              static_cast<uint32_t>(m_command_step) >= MAX_RESPONSE_LENGTH ||
              (responding && (m_response_length == 0 || m_response_length > MAX_RESPONSE_LENGTH ||
                              static_cast<uint32_t>(m_command_step) >= m_response_length)))
@@ -256,6 +259,13 @@ void AnalogController::SetMotorState(uint8_t motor, uint8_t value)
   m_motor_state[motor] = value;
 }
 
+uint16_t AnalogController::GetUnreportedButtons() const
+{
+  // Pressing the sticks is told in analog mode only (and to a game that configures the pad).
+  static constexpr uint16_t STICKS = (1u << static_cast<uint8_t>(Button::L3)) | (1u << static_cast<uint8_t>(Button::R3));
+  return (m_analog_mode || m_configuration_mode) ? 0 : STICKS;
+}
+
 uint8_t AnalogController::GetExtraButtonMaskLSB() const
 {
   if (!m_analog_dpad_in_digital_mode || m_analog_mode || m_configuration_mode)
@@ -299,7 +309,9 @@ uint8_t AnalogController::GetResponseNumHalfwords() const
   if (m_configuration_mode || m_analog_mode)
     return 0x3;
 
-  return (0x1 + m_digital_mode_extra_halfwords);
+  // A motor that hears the third byte or a later one makes the answer long enough for it (psx-spx, command 4Dh).
+  const int last_byte = std::max(m_rumble_config_large_motor_index, m_rumble_config_small_motor_index);
+  return static_cast<uint8_t>(std::max((last_byte + 2) / 2, 1));
 }
 
 uint8_t AnalogController::GetModeID() const
@@ -379,6 +391,13 @@ bool AnalogController::Transfer(const uint8_t data_in, uint8_t* data_out)
         m_command = Command::Command47;
         m_tx_buffer = {GetIDByte(), m_status_byte, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00};
       }
+      else if (m_configuration_mode && (data_in == 0x40 || data_in == 0x41 || (data_in >= 0x48 && data_in <= 0x4B) ||
+                                        data_in == 0x4E || data_in == 0x4F))
+      {
+        m_response_length = (GetResponseNumHalfwords() + 1) * 2;
+        m_command = (data_in == 0x48) ? Command::Command48 : Command::Unused;
+        m_tx_buffer = {GetIDByte(), m_status_byte, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+      }
       else if (m_configuration_mode && data_in == 0x4C)
       {
         m_response_length = (GetResponseNumHalfwords() + 1) * 2;
@@ -410,7 +429,7 @@ bool AnalogController::Transfer(const uint8_t data_in, uint8_t* data_out)
       {
         case 2:
         {
-          m_tx_buffer[m_command_step] = static_cast<uint8_t>(m_button_state) & GetExtraButtonMaskLSB();
+          m_tx_buffer[m_command_step] = static_cast<uint8_t>(m_button_state | GetUnreportedButtons()) & GetExtraButtonMaskLSB();
 
           if (m_dualshock_enabled)
             SetMotorStateForConfigIndex(rumble_index, data_in);
@@ -489,7 +508,7 @@ bool AnalogController::Transfer(const uint8_t data_in, uint8_t* data_out)
         {
           case 2:
           {
-            m_tx_buffer[m_command_step] = static_cast<uint8_t>(m_button_state) & GetExtraButtonMaskLSB();
+            m_tx_buffer[m_command_step] = static_cast<uint8_t>(m_button_state | GetUnreportedButtons()) & GetExtraButtonMaskLSB();
           }
           break;
 
@@ -556,8 +575,7 @@ bool AnalogController::Transfer(const uint8_t data_in, uint8_t* data_out)
       }
       else if (m_command_step == 3)
       {
-        if (data_in == 0x02 || data_in == 0x03)
-          m_analog_locked = (data_in == 0x03);
+        m_analog_locked = ((data_in & 0x03) == 0x03);
       }
     }
     break;
@@ -601,6 +619,16 @@ bool AnalogController::Transfer(const uint8_t data_in, uint8_t* data_out)
       }
     }
     break;
+
+    case Command::Command48:
+    {
+      if (m_command_step == 2)
+        m_tx_buffer[6] = (data_in <= 0x01) ? 0x01 : 0x00;
+    }
+    break;
+
+    case Command::Unused:
+      break;
 
     case Command::Command4C:
     {

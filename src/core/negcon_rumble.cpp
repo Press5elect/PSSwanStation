@@ -34,6 +34,7 @@ void NeGconRumble::Reset()
   ResetRumbleConfig();
 
   m_status_byte = 0x5A;
+  m_analog_locked = false; // by the game that ran before
 }
 
 bool NeGconRumble::DoState(StateWrapper& sw, bool apply_input_state)
@@ -65,6 +66,7 @@ bool NeGconRumble::DoState(StateWrapper& sw, bool apply_input_state)
   sw.DoEx(&m_rumble_config_large_motor_index, 45, -1);
   sw.DoEx(&m_rumble_config_small_motor_index, 45, -1);
   sw.DoEx(&m_analog_toggle_queued, 45, false);
+  sw.DoEx(&m_analog_locked, 59, m_analog_locked);
 
   MotorState motor_state = m_motor_state;
   sw.Do(&motor_state);
@@ -80,7 +82,7 @@ bool NeGconRumble::DoState(StateWrapper& sw, bool apply_input_state)
       m_command = Command::Idle;
       m_command_step = 0;
     }
-    else if (m_command > Command::GetSetRumble || m_command_step < 0 ||
+    else if (m_command > Command::Unused || m_command_step < 0 ||
              static_cast<uint32_t>(m_command_step) >= MAX_RESPONSE_LENGTH ||
              (responding && (m_response_length == 0 || m_response_length > MAX_RESPONSE_LENGTH ||
                              static_cast<uint32_t>(m_command_step) >= m_response_length)))
@@ -376,6 +378,13 @@ bool NeGconRumble::Transfer(const uint8_t data_in, uint8_t* data_out)
         m_command = Command::Command47;
         m_tx_buffer = {GetIDByte(), m_status_byte, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00};
       }
+      else if (m_configuration_mode && (data_in == 0x40 || data_in == 0x41 || (data_in >= 0x48 && data_in <= 0x4B) ||
+                                        data_in == 0x4E || data_in == 0x4F))
+      {
+        m_response_length = (GetResponseNumHalfwords() + 1) * 2;
+        m_command = (data_in == 0x48) ? Command::Command48 : Command::Unused;
+        m_tx_buffer = {GetIDByte(), m_status_byte, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+      }
       else if (m_configuration_mode && data_in == 0x4C)
       {
         m_response_length = (GetResponseNumHalfwords() + 1) * 2;
@@ -548,8 +557,7 @@ bool NeGconRumble::Transfer(const uint8_t data_in, uint8_t* data_out)
     {
       if (m_command_step == 3)
       {
-        if (data_in == 0x02 || data_in == 0x03)
-          m_analog_locked = (data_in == 0x03);
+        m_analog_locked = ((data_in & 0x03) == 0x03);
       }
     }
     break;
@@ -593,6 +601,16 @@ bool NeGconRumble::Transfer(const uint8_t data_in, uint8_t* data_out)
       }
     }
     break;
+
+    case Command::Command48:
+    {
+      if (m_command_step == 2)
+        m_tx_buffer[6] = (data_in <= 0x01) ? 0x01 : 0x00;
+    }
+    break;
+
+    case Command::Unused:
+      break;
 
     case Command::Command4C:
     {

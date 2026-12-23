@@ -85,5 +85,46 @@ int main()
   run("one line, false, before a 53", NO "53000210 00000000 " A C, 0, 0, 0x3333);
   run("one line, false, before an F3", NO "F3010000 00000000 " A C, 0, 0, 0x3333);
   run("one line, false, before an F4", NO "F4010000 00010000 " A A A A C, 0, 0, 0x3333);
+  // F4: every place that has the bytes, the ones right behind each other and those at the start of the memory too.
+  const auto say = [](const char* what, bool ok) {
+    std::printf("  %s  %s\n", ok ? "ok  " : "FAIL", what);
+    failures += !ok;
+  };
+  const auto apply = [](CheatCode& cheat, const char* code) {
+    cheat = CheatCode();
+    cheat.enabled = true;
+    CheatList::ParseLibretroCheat(&cheat, code);
+    cheat.Apply();
+  };
+  CheatCode cheat;
+  std::memset(memory, 0, sizeof(memory));
+  std::memset(memory + 0x20, 0x11, 32);
+  std::memset(memory + 0x52, 0x11, 16);
+  apply(cheat, "F4000100 00000200 11111111 11111111 11111111 11111111 22222222 22222222 22222222 22222222");
+  int found = 0;
+  for (int i = 0; i < 0x100; i++)
+    found += memory[i] == 0x22;
+  say("find and replace: 3 of 3 places", found == 48);
+  // 51 and 52: registers.
+  std::memset(memory, 0, sizeof(memory));
+  CheatList::ResetSharedScratchRegisters();
+  apply(cheat, "51050001 000000FF 51030102 00000001 51800002 00010000");
+  say("51, 03: 8 bits stay 8 bits", word(0x10000) == 0);
+  std::memset(memory, 0, sizeof(memory));
+  memory[0x2000] = 5;
+  apply(cheat, "51850001 00000005 52350001 00002000 80010000 1111 00000000 FFFF 51850001 00000006 52350001 00002000 "
+               "80010010 2222 00000000 FFFF 80010020 3333");
+  say("52, 35: less or the same", word(0x10000) == 0x1111 && word(0x10010) == 0 && word(0x10020) == 0x3333);
+  std::memset(memory, 0, sizeof(memory));
+  apply(cheat, "51850003 12345678 D7000000 03000000 80010000 1111 00000000 FFFF 51800003 00010010");
+  say("D7 without a count leaves the register", word(0x10000) == 0x1111 && word(0x10010) == 0x5678);
+  // A7: put back when it is switched off, and only what is still as it left it.
+  std::memset(memory, 0, sizeof(memory));
+  memory[0x3000] = memory[0x3010] = memory[0x3020] = 7;
+  apply(cheat, "A7003000 00070009 A7003010 00070009 A6003020 00070009");
+  const bool written = word(0x3000) == 9 && word(0x3010) == 9 && word(0x3020) == 9;
+  memory[0x3010] = 8;
+  CheatList::PutBack();
+  say("A7 is put back, A6 is not", written && word(0x3000) == 7 && word(0x3010) == 8 && word(0x3020) == 9);
   return failures != 0;
 }

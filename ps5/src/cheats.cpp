@@ -169,10 +169,10 @@ bool knownType(unsigned type)
 	return false;
 }
 
-// Types whose following lines are data, not codes of their own.
-bool hasDataLines(unsigned type)
+// How many of a type's following lines are data, not codes of their own.
+int dataLines(unsigned type)
 {
-	return type == 0x50 || type == 0x53 || type == 0xF4 || type == 0xF6 || type == 0xC2;
+	return type == 0xF4 ? 4 : type == 0x50 || type == 0x53 || type == 0xC2 || type == 0xF3 ? 1 : 0;
 }
 
 uint32_t parseNumber(const std::string& text)
@@ -180,11 +180,11 @@ uint32_t parseNumber(const std::string& text)
 	return (uint32_t)strtoul(text.c_str(), nullptr, 0);
 }
 
-void finish(Cheat& cheat, bool sawUnknown, bool sawData, bool ignore, std::vector<Cheat>& out)
+void finish(Cheat& cheat, bool sawUnknown, bool ignore, std::vector<Cheat>& out)
 {
 	if (cheat.name.empty() || cheat.code.empty() || ignore)
 		return;
-	cheat.supported = !sawUnknown || sawData;
+	cheat.supported = !sawUnknown;
 	if (!cheat.choices.empty())
 		cheat.value = cheat.choices.front().second;
 	else if (cheat.hasRange)
@@ -197,7 +197,8 @@ void parse(const std::string& text, bool patch, std::vector<Cheat>& out)
 	std::istringstream lines(text);
 	std::string line;
 	Cheat cheat;
-	bool open = false, sawUnknown = false, sawData = false, ignore = false;
+	bool open = false, sawUnknown = false, ignore = false;
+	int data = 0; // lines still to come that are data
 	while (std::getline(lines, line))
 	{
 		line = trim(line);
@@ -206,11 +207,12 @@ void parse(const std::string& text, bool patch, std::vector<Cheat>& out)
 		if (line[0] == '[' && line.back() == ']')
 		{
 			if (open)
-				finish(cheat, sawUnknown, sawData, ignore, out);
+				finish(cheat, sawUnknown, ignore, out);
 			cheat = Cheat();
 			cheat.patch = patch;
 			open = true;
-			sawUnknown = sawData = ignore = false;
+			sawUnknown = ignore = false;
+			data = 0;
 			std::string name = line.substr(1, line.size() - 2);
 			const size_t slash = name.find('\\');
 			if (slash != std::string::npos)
@@ -318,12 +320,13 @@ void parse(const std::string& text, bool patch, std::vector<Cheat>& out)
 			sawUnknown = true;
 			continue;
 		}
-		if (isHex(first.substr(0, 2), false))
+		if (data > 0)
+			data--;
+		else if (isHex(first.substr(0, 2), false))
 		{
 			const unsigned type = (unsigned)strtoul(first.substr(0, 2).c_str(), nullptr, 16);
-			if (hasDataLines(type))
-				sawData = true;
-			else if (!knownType(type))
+			data = dataLines(type);
+			if (!knownType(type))
 				sawUnknown = true;
 		}
 		if (!cheat.code.empty())
@@ -331,7 +334,7 @@ void parse(const std::string& text, bool patch, std::vector<Cheat>& out)
 		cheat.code += first + ' ' + second;
 	}
 	if (open)
-		finish(cheat, sawUnknown, sawData, ignore, out);
+		finish(cheat, sawUnknown, ignore, out);
 }
 
 std::string stateFile()
@@ -1265,16 +1268,21 @@ bool addOwn(const std::string& rawName, const std::string& lines, std::string& w
 		return false;
 	}
 	// The emulator must know each line's type.
-	bool sawData = false, sawUnknown = false;
+	bool sawUnknown = false;
+	int data = 0;
 	for (const std::string& code : codes)
 	{
+		if (data > 0)
+		{
+			data--;
+			continue;
+		}
 		const unsigned type = (unsigned)strtoul(code.substr(0, 2).c_str(), nullptr, 16);
 		if (!knownType(type))
 			sawUnknown = true;
-		if (hasDataLines(type))
-			sawData = true;
+		data = dataLines(type);
 	}
-	if (sawUnknown && !sawData)
+	if (sawUnknown)
 	{
 		why = "A code type this emulator does not run (the first two digits of a line). Check the code against where it "
 				"was found.";
