@@ -87,6 +87,7 @@ public:
     uint32_t offset_x, offset_y;
     uint32_t rect_width, rect_height;
     uint32_t palette_first, palette_last;
+    bool stp;    // ...-STP4/STP8-: the picture's alpha says which texels are semi-transparent
     bool upload; // texupload-: the rectangle is of an upload of source size, the texture hash of all of it
   };
   // Where an upload's named rectangle was seen in video memory, and the hash of the halfwords it lies

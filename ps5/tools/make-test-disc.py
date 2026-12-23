@@ -151,14 +151,15 @@ def texpage_data():
     return page, clut
 
 
-def texpage_program(colour, polygon=False, copy=False, early=False):
+def texpage_program(colour, polygon=False, copy=False, early=False, semi=False):
     """A texture for the texpage hash finder's test: the page and the palette
     of texpage_data() uploaded by the CPU, then a 128 x 128 rectangle drawn
     from them, again and again (with polygon, also a 64 x 64 four-point
     polygon at 200, 32 from texture coordinates 0, 0 to 64, 64: its last
     texels 63, 63); with copy, those 64 x 64 texels also uploaded at 0, 128 of
     the page, and a second such polygon drawn from them at 200, 120); with
-    early, the uploads come before anything textured is drawn)."""
+    early, the uploads come before anything textured is drawn; with semi, the
+    rectangle is drawn semi-transparent, half and half)."""
     code = []
 
     def li(reg, value):
@@ -203,8 +204,10 @@ def texpage_program(colour, polygon=False, copy=False, early=False):
         gp0_words((0xA0000000, 0x00800280, 0x00400010))	# CPU to VRAM: 16 x 64 at 640, 128
         copy_words(16 * 64 // 2)
     again = len(code)
+    if semi:											# what it is blended with, again each time
+        gp0_words((0x02000000 | colour, 0x00000000, 0x00F00140))
     gp0_words((0xE100040A,								# page 640, 0; 4 bits
-               0x64808080, 0x00200020, 0x78000000, 0x00800080))	# 128 x 128 at 32, 32, palette at 0, 480
+               0x66808080 if semi else 0x64808080, 0x00200020, 0x78000000, 0x00800080))	# 128 x 128 at 32, 32, palette at 0, 480
     if polygon:
         gp0_words((0x2C808080,							# four points, textured
                    0x002000C8, 0x78000000,				# 200, 32; palette at 0, 480; 0, 0
@@ -325,6 +328,8 @@ def main():
                         help="with --texpage: a 64 x 64 polygon drawn from the texture as well")
     parser.add_argument("--texpage-early", action="store_true",
                         help="with --texpage: the uploads before the first textured shape")
+    parser.add_argument("--texpage-semi", action="store_true",
+                        help="with --texpage: the rectangle drawn semi-transparent")
     parser.add_argument("--texpage-copy", action="store_true",
                         help="with --texpage: that polygon's texels uploaded again lower in the page, and drawn from")
     parser.add_argument("--exe", metavar="FILE", help="a PS-X EXE to boot instead of the program of its own")
@@ -336,7 +341,7 @@ def main():
         exe += b"\0" * (-len(exe) % 2048)
     if args.texpage:
         exe = texpage_program(int(args.colour, 16), args.texpage_polygon or args.texpage_copy, args.texpage_copy,
-                              args.texpage_early)
+                              args.texpage_early, args.texpage_semi)
         page, clut = texpage_data()
         with open(os.path.join(args.texpage, "page.bin"), "wb") as f:
             f.write(struct.pack("<%dH" % len(page), *page))

@@ -47,6 +47,11 @@
 // palette is the picture's; one name, or names that disagree, do not.
 // Each group's files are read once, when first asked.
 //
+// Names with STP4 or STP8 in place of P4 or P8 are of textures drawn
+// semi-transparent. Their pictures say which pixels are: those whose alpha is
+// not full; only 0,0,0,0 is transparent. (Elsewhere the console's own texel
+// says it.)
+//
 // The other kind of name, texupload-..., has the same fields, but its first
 // size is of an upload to video memory (halfwords x rows), the offset is
 // within that upload, and the texture hash is of all the upload's halfwords as
@@ -64,6 +69,7 @@
 //   replacement        bit 31     a picture
 //                      bit 28     a texpage- picture (not blocks)
 //                      bits 0-7   its first slot (row * 16 + column)
+//                      bit 8      an STP picture
 //                      bits 12-19 its width / 4 - 1
 //                      bits 20-27 its height / 4 - 1
 //   replacement_slots  bits 0-7   the rectangle's X, bits 8-15 its Y,
@@ -137,7 +143,9 @@ uint64_t HashRect(const std::vector<uint16_t>& vram, uint32_t x, uint32_t y, uin
 
 const char* KindOf(const TextureReplacements::TexpageName& n)
 {
-  return n.upload ? "texupload" : "texpage";
+  if (n.stp)
+    return n.upload ? "texupload-ST" : "texpage-ST";
+  return n.upload ? "texupload-" : "texpage-";
 }
 
 // An upload, by its size (halfwords x rows) and the hash of its halfwords.
@@ -189,7 +197,8 @@ void GPU_HW::SyncTexpageNames()
     }
     if (n.offset_x + n.rect_width > 256 || n.offset_y + n.rect_height > 256)
       continue; // not within a page
-    s.texpage_palette_groups[PaletteGroupKey(n)].names.push_back(i);
+    if (!n.stp)
+      s.texpage_palette_groups[PaletteGroupKey(n)].names.push_back(i);
     auto& rects = s.texpage_rects[n.bits == 8 ? 1 : 0];
     auto it = std::find_if(rects.begin(), rects.end(), [&n](const TextureBlockState::TexpageRect& r) {
       return r.u == n.offset_x && r.v == n.offset_y && r.width == n.rect_width && r.height == n.rect_height;
@@ -291,6 +300,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
   const uint32_t bits = mode == 0 ? 4 : 8;
   const uint32_t page_x = m_draw_mode.texture_page_x, page_y = m_draw_mode.texture_page_y;
   const uint32_t clut_x = m_draw_mode.texture_palette_x, clut_y = m_draw_mode.texture_palette_y;
+  const bool semitransparent = m_render_command.transparency_enable;
   // The texels the shape reads: a polygon not its far coordinates (edges), a sprite all.
   const uint32_t edge = polygon ? 1 : 0;
   const uint32_t read_max_u = max_u > min_u ? max_u - edge : max_u;
@@ -328,7 +338,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     if (!s.texpage_why_not.insert((uint64_t(name) << 8) | reason).second || s.texpage_why_not.size() > 200)
       return;
     const TextureReplacements::TexpageName& n = names[name];
-    Log_InfoPrintf("Texpage picture not shown: %s-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page "
+    Log_InfoPrintf("Texpage picture not shown: %sP%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page "
                    "%u,%u): %s",
                    KindOf(n), n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width,
                    n.rect_height, page_x, page_y, why);
@@ -370,10 +380,14 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
         if (read_max_u < u || min_u >= u + n.rect_width || read_max_v < v || min_v >= v + n.rect_height ||
             u + n.rect_width > 256 || v + n.rect_height > 256 || clut_x + n.palette_last >= VRAM_WIDTH)
           continue;
-        // Of several, the smallest.
-        if (upload >= 0 &&
-            n.rect_width * n.rect_height >= names[upload].rect_width * names[upload].rect_height)
-          continue;
+        // Of several, the smallest; of those, the one for shapes as transparent as this (STP or not).
+        if (upload >= 0)
+        {
+          const uint32_t size = n.rect_width * n.rect_height;
+          const uint32_t best = names[upload].rect_width * names[upload].rect_height;
+          if (size > best || (size == best && n.stp != semitransparent))
+            continue;
+        }
 
         // Its texels still those of the upload: hashed again when a tile under them changed.
         const uint32_t x = place.x * bits / 16;
@@ -496,10 +510,16 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
       }
       if (reason < 0)
       {
-        found = static_cast<int>(i);
-        found_u = r.u;
-        found_v = r.v;
-        break;
+        // Of a name for semi-transparent shapes (STP) and one for others, the shape's own.
+        if (found < 0 || n.stp == semitransparent)
+        {
+          found = static_cast<int>(i);
+          found_u = r.u;
+          found_v = r.v;
+        }
+        if (n.stp == semitransparent)
+          break;
+        continue;
       }
       not_shown(i, static_cast<uint32_t>(reason), why);
     }
@@ -790,7 +810,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
   if (!learned && !by_palette && s.texpage_shown.insert(static_cast<uint32_t>(found)).second &&
       s.texpage_shown.size() <= 100)
   {
-    Log_InfoPrintf("Texpage picture shown: %s-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page %u,%u, "
+    Log_InfoPrintf("Texpage picture shown: %sP%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page %u,%u, "
                    "palette %u,%u; %zu so far)",
                    KindOf(n), n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width,
                    n.rect_height, page_x, page_y, clut_x, clut_y, s.texpage_shown.size());
@@ -799,13 +819,13 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
                                                 (static_cast<uint32_t>(found) << 24)).second &&
       s.texpage_shown_learned.size() <= 100)
   {
-    Log_InfoPrintf("Texpage picture shown by the texels it matched before: %s-P%u-%016" PRIX64 "-%016" PRIX64
+    Log_InfoPrintf("Texpage picture shown by the texels it matched before: %sP%u-%016" PRIX64 "-%016" PRIX64
                    "-...-%u-%u-%ux%u, at %u,%u of page %u,%u (palette %u,%u)",
                    KindOf(n), n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width,
                    n.rect_height, found_u, found_v, page_x, page_y, clut_x, clut_y);
   }
 
-  *replacement = 0x80000000u | 0x10000000u | first_slot | ((picture_width / 4 - 1) << 12) |
+  *replacement = 0x80000000u | 0x10000000u | first_slot | (n.stp ? 0x100u : 0u) | ((picture_width / 4 - 1) << 12) |
                  ((picture_height / 4 - 1) << 20);
   *replacement_slots = found_u | (found_v << 8) | ((n.rect_width - 1) << 16) | ((n.rect_height - 1) << 24);
   return true;

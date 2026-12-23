@@ -46,6 +46,11 @@
 #     lay is kept in the pack's folder, texupload-places.txt);
 #     not shown when the hash is not the upload's, when its rectangle was
 #     written over, or when the shape reads beyond it.
+#  15 names with STP4 (textures drawn semi-transparent), of both kinds: the
+#     picture's pixels of full alpha are opaque, others are blended, 0,0,0,0
+#     is nothing; for a shape that is not semi-transparent nothing is
+#     blended; beside a P4 name of the same texels, each shape has its own;
+#     a name of a kind that is not read is said in the log.
 #   5 a picture that cannot be read is not shown, and the game goes on.
 # Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
 #
@@ -90,6 +95,9 @@ python3 "$ps5/tools/make-test-disc.py" "$work/polygon/Page Test (Europe).cue" --
 mkdir -p "$work/early"
 python3 "$ps5/tools/make-test-disc.py" "$work/early/Page Test (Europe).cue" --serial $serial --texpage "$work/early" \
     --texpage-early >/dev/null
+mkdir -p "$work/semi"
+python3 "$ps5/tools/make-test-disc.py" "$work/semi/Page Test (Europe).cue" --serial $serial --texpage "$work/semi" \
+    --texpage-semi >/dev/null
 # The sprite's rectangle: 128 x 128 texels at 0,0 of the 4-bit page, 32 halfwords a row.
 python3 - "$work" <<'PY'
 import sys
@@ -297,6 +305,59 @@ run uploadover true "texupload-P4-$page-$clut-64x256-0-128-64x64-P0-15.png"
 read -r g m < <(lower uploadover)
 check "an upload's rectangle written over since: not shown" $((g < 50 && m < 50))
 disc_dir=$games
+
+# 15: STP names. The picture is green: opaque in its left half, alpha 110 in the next quarter, nothing in the last.
+python3 -I - "$work/stp.png" <<'PY'
+import sys
+from PIL import Image
+img = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+img.paste((0, 255, 0, 255), (0, 0, 256, 512))
+img.paste((0, 255, 0, 110), (256, 0, 384, 512))
+img.save(sys.argv[1])
+PY
+# parts NAME: what the sprite's three parts and the ground beside it look like: g green, h half green and half ground,
+# b the ground, x something else
+parts()
+{
+    python3 -I - "$work/root-$1/$1.png" <<'PY'
+import sys
+from PIL import Image
+img = Image.open(sys.argv[1]).convert("RGB")
+w, h = img.size
+# (the picture is 4:3 in the middle; the sprite is 32-160 of 320 across, 32-160 of 240 down)
+def at(x, y):
+    return img.getpixel((int(w / 2 + (x - 160) / 320 * h * 4 / 3), int(y * h / 240)))
+def near(a, b):
+    return max(abs(p - q) for p, q in zip(a, b)) <= 14
+ground = at(16, 100)
+green = (0, 255, 0)
+half = tuple((p + q) // 2 for p, q in zip(ground, green))
+out = ""
+for x in (64, 112, 144):
+    kinds = {"b" if near(c, ground) else "g" if near(c, green) else "h" if near(c, half) else "x"
+             for c in (at(x + dx, y) for dx in (-8, 0, 8) for y in (50, 90, 140))}
+    out += kinds.pop() if len(kinds) == 1 else "x"
+print(out)
+PY
+}
+stp="texpage-STP4-$rect-$clut-64x256-0-0-128x128-P0-15.png"
+upstp="texupload-STP4-$page-$clut-64x256-0-0-128x128-P0-15.png"
+disc_dir="$work/semi"
+run stp true "$stp=stp.png"
+check "STP4: opaque, half and nothing ($(parts stp))" "$([[ $(parts stp) == ghb ]] && echo 1 || echo 0)"
+run stpboth true "$stp=stp.png" "$good"
+check "STP4 beside P4, a semi-transparent shape: the STP4 picture ($(parts stpboth))" "$([[ $(parts stpboth) == ghb ]] && echo 1 || echo 0)"
+run stpupload true "$upstp=stp.png"
+check "STP4 of an upload ($(parts stpupload))" "$([[ $(parts stpupload) == ghb ]] && echo 1 || echo 0)"
+extra=$'swanstation_GPU_ResolutionScale = "3"\nswanstation_GPU_TextureFilter = "xBR"\n' run stpxbr true "$stp=stp.png"
+check "STP4 at 3x with a texture filter ($(parts stpxbr))" "$([[ $(parts stpxbr) == ghb ]] && echo 1 || echo 0)"
+disc_dir=$games
+run stpopaque true "$stp=stp.png" "texpage-C16-$rect-64x256-0-0-64x64.png"
+check "STP4, a shape that is not semi-transparent: nothing blended ($(parts stpopaque))" "$([[ $(parts stpopaque) == ggb ]] && echo 1 || echo 0)"
+check "a kind of name that is not read: said" "$(grep -q "1 pictures in the pack have names of a kind that is not read, the first 'texpage-C16-" "$work/root-stpopaque/psswanstation-boot.log" && echo 1 || echo 0)"
+run stpother true "$stp=stp.png" "$good"
+read -r g m left < <(colours stpother)
+check "STP4 beside P4, a shape that is not semi-transparent: the P4 picture" $((g > 2000 && m > 2000 && left == 1))
 
 disc_dir="$work/polygon"
 run unknown true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png"

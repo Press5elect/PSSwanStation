@@ -492,12 +492,16 @@ bool TextureReplacements::ParseReplacementFilename(const std::string& filename,
 bool TextureReplacements::ParseTexpageName(const char* title, TexpageName* out)
 {
   TexpageName n{};
-  n.upload = StringUtil::Strncasecmp(title, "texupload-P", 11) == 0;
-  if (!n.upload && StringUtil::Strncasecmp(title, "texpage-P", 9) != 0)
+  n.upload = StringUtil::Strncasecmp(title, "texupload-", 10) == 0;
+  if (!n.upload && StringUtil::Strncasecmp(title, "texpage-", 8) != 0)
     return false;
+  const char* fields = title + (n.upload ? 10 : 8);
+  n.stp = StringUtil::Strncasecmp(fields, "STP", 3) == 0;
+  if (n.stp)
+    fields += 2;
   char texture[17] = {}, palette[17] = {};
   int end = 0;
-  if (std::sscanf(title + (n.upload ? 11 : 9), "%u-%16[0-9a-fA-F]-%16[0-9a-fA-F]-%ux%u-%u-%u-%ux%u-P%u-%u.%n", &n.bits, texture, palette,
+  if (std::sscanf(fields, "%*1[Pp]%u-%16[0-9a-fA-F]-%16[0-9a-fA-F]-%ux%u-%u-%u-%ux%u-P%u-%u.%n", &n.bits, texture, palette,
                   &n.source_width, &n.source_height, &n.offset_x, &n.offset_y, &n.rect_width, &n.rect_height,
                   &n.palette_first, &n.palette_last, &end) != 11 ||
       end == 0)
@@ -523,7 +527,8 @@ void TextureReplacements::FindTextures(const std::string& dir)
 {
   FileSystem::FindResultsArray files;
   FileSystem::FindFiles(dir.c_str(), "*", FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_RECURSIVE, &files);
-  size_t texpage_names_unused = 0;
+  size_t texpage_names_unused = 0, names_not_read = 0;
+  std::string first_not_read;
 
   for (FILESYSTEM_FIND_DATA& fd : files)
   {
@@ -550,6 +555,13 @@ void TextureReplacements::FindTextures(const std::string& dir)
         }
         else
           texpage_names_unused++;
+        continue;
+      }
+      if (!is_dumped && (StringUtil::Strncasecmp(title, "texpage-", 8) == 0 ||
+                         StringUtil::Strncasecmp(title, "texupload-", 10) == 0))
+      {
+        if (names_not_read++ == 0)
+          first_not_read = title;
         continue;
       }
       unsigned bits = 0;
@@ -595,6 +607,9 @@ void TextureReplacements::FindTextures(const std::string& dir)
                  path_is_directory(dir.c_str()) ? "" : ", a folder that is not there",
                  g_settings.texture_replacements.enable_texture_blocks ? "on" : "off",
                  g_settings.texture_replacements.enable_vram_write_replacements ? "on" : "off");
+  if (names_not_read > 0)
+    Log_WarningPrintf("%zu pictures in the pack have names of a kind that is not read, the first '%s'", names_not_read,
+                      first_not_read.c_str());
   if (texpage_names_unused > 0)
     Log_WarningPrintf("Texpage hash finder: %zu texpage- and texupload- names in the pack, not shown while texture blocks "
                       "(\"HD Texture Packs\") are off",

@@ -114,8 +114,20 @@ The game's title screen, run on the PC with every upload's hash printed, settled
   the picture while those texels are there. The places are kept in the pack's folder
   (`texupload-places.txt`) for a state loaded in a later run; without it, only an upload at a
   page's corner that is still whole is found again.
-- The cursor's own name was not given: a stand-in was made from its upload's hash. Whether the
-  reporter's pack names it this way is not known.
+- Seen on the console (build33-test2): the title picture and the font. Not the cursor: its name is
+  of the third kind, `texpage-STP4-`, in the pack's second part (then downloaded outside the
+  repository, for its names and to test with; 10 of its 114 names are STP). Its texture hash is the
+  one `NoteTexupload` had for that rectangle.
+
+## STP names (2026-12-23)
+
+`texpage-`/`texupload-` with `STP4`/`STP8`: a texture drawn semi-transparent when it was dumped;
+the hashes are as for P4/P8. The picture's alpha is no coverage: full is an opaque texel, anything
+less a semi-transparent one (dumped as 128; the packs have 110 and more), and 0,0,0,0 the
+transparent texel. `ReadSTPPicture` (batch_texture_blocks.glslinc) judges each pixel by itself, so
+that no edge between something and nothing is taken for semi-transparent. Of an STP and a plain
+name of the same texels, a shape has the one of its own kind. STP names take no part in "by
+palette". On the PC with the pack's pictures the title screen shows all three.
 
 ## What the console showed (2026-12-21)
 
@@ -163,7 +175,7 @@ here; this is what it does, in our words):
   palette), and draws sample that: a shape reading part of a rectangle, or across two, shows the
   pictures' parts. Ours shows a picture only for a shape within one rectangle. Not done.
 - Names `texpage-STP4-` / `STP8-` (semi-transparent) are drawn with their alpha inverted. Ours
-  does not read them (the issue's pack has none). Not done.
+  did not read them; it does since 2026-12-23 ("STP names" above).
 
 ## Plan, once the hashes are known
 

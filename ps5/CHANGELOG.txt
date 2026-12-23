@@ -30,10 +30,13 @@ Build 33
     games. Each game is listed once, and what is in the data folder's bios
     and other folders is no longer taken for a game (issue 10).
   - HD texture packs: pictures whose names begin with texupload- are shown
-    (Vulkan, HD Texture Packs on). They were passed over without a word, so
-    a pack that has them beside its texpage- pictures left some textures as
-    the game has them, a title screen's picture or a menu's cursor, say
-    (issue 9). Checked on the PC, not yet on a console.
+    (Vulkan, HD Texture Packs on), and so are those with STP4 or STP8 in
+    their names, for textures that are drawn semi-transparent. Both were
+    passed over without a word, so a pack that has them beside its texpage-
+    pictures left some textures as the game has them: a title screen's
+    picture, or a menu's cursor (issue 9). The first kind was seen on a
+    console; the second was checked on the PC. The log says when a pack has
+    names of a kind that is not read.
   Fixed after reading the whole code for faults. None of these was reported;
   they were checked on the PC, not yet on a console.
   Your files

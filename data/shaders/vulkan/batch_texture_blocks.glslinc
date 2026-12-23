@@ -26,6 +26,7 @@
 //
 //   v_replacement.x  bit 31, bit 28
 //                    bits 0-7   its first slot (row * 16 + column)
+//                    bit 8      an STP picture (below)
 //                    bits 12-19 its width / 4 - 1, bits 20-27 its height / 4 - 1
 //   v_replacement.y  the named rectangle of the page: X (bits 0-7), Y (8-15),
 //                    width - 1 (16-23), height - 1 (24-31), in texels
@@ -36,6 +37,9 @@
 // for the semi-transparency bit. A picture drawn smaller than it is has the
 // pixels it covers averaged. Its transparent pixels (alpha below one half) are
 // the console's transparent texel, 0000h.
+//
+// An STP picture (names with STP4 or STP8) says itself which of its pixels are
+// semi-transparent: those whose alpha is not full. Only 0,0,0,0 is transparent.
 //
 // SPDX-FileCopyrightText: 2026 Press5elect
 // SPDX-License-Identifier: GPL-3.0-or-later
@@ -64,6 +68,39 @@ vec4 ReadPicture(vec2 origin, vec2 size, vec2 local, vec2 footprint)
   if (taps.x * taps.y == 1)
     return sum;
   return vec4(sum.rgb / max(sum.a, 1.0 / 255.0), sum.a / float(taps.x * taps.y));
+}
+
+// The same of an STP picture: pixels that are something averaged, w 0 when less
+// than half is, otherwise 1; `stp` whether most of them are semi-transparent.
+vec4 ReadSTPPicture(vec2 origin, vec2 size, vec2 local, vec2 footprint, out bool stp)
+{
+  ivec2 taps = ivec2(clamp(ceil(footprint * size * 0.5 - 0.05), vec2(1.0), vec2(4.0)));
+  vec3 sum = vec3(0.0);
+  float covered = 0.0, semi = 0.0;
+  for (int i = 0; i < taps.x * taps.y; i++)
+  {
+    vec2 tap = vec2(float(i % taps.x), float(i / taps.x));
+    vec2 at = clamp(local + ((tap + vec2(0.5)) / vec2(taps) - vec2(0.5)) * footprint, vec2(0.0), vec2(1.0));
+    vec2 place = at * (size - vec2(1.0));
+    vec2 part = fract(place);
+    // The four pixels around, each judged by itself: alpha is no amount here.
+    for (int k = 0; k < 4; k++)
+    {
+      ivec2 side = ivec2(k & 1, k >> 1);
+      ivec2 pixel = min(ivec2(floor(place)) + side, ivec2(size) - ivec2(1));
+      vec4 c = texelFetch(samp_blocks, ivec2(origin) + pixel, 0);
+      float weight = (side.x == 1 ? part.x : 1.0 - part.x) * (side.y == 1 ? part.y : 1.0 - part.y);
+      if (any(notEqual(c, vec4(0.0))))
+      {
+        sum += c.rgb * weight;
+        covered += weight;
+        if (c.a <= 0.95)
+          semi += weight;
+      }
+    }
+  }
+  stp = semi * 2.0 > covered;
+  return vec4(sum / max(covered, 1.0 / 255.0), covered * 2.0 >= float(taps.x * taps.y) ? 1.0 : 0.0);
 }
 
 // Whether a picture covers these coordinates, and then its colour. `dcoords`
@@ -96,6 +133,14 @@ bool SamplePicture(uvec4 texpage, vec2 coords, vec4 uv_limits, bool limited, vec
     uint first_slot = info & 0xFFu;
     vec2 origin = vec2(float(first_slot & 15u), float(first_slot >> 4)) * 256.0;
     vec2 size = vec2(float((((info >> 12) & 0xFFu) + 1u) * 4u), float((((info >> 20) & 0xFFu) + 1u) * 4u));
+    if ((info & 0x100u) != 0u)
+    {
+      bool stp;
+      hd = ReadSTPPicture(origin, size, local, dnative / rect_size, stp);
+      if (hd.a > 0.0)
+        texcol = vec4(max(hd.rgb, vec3(1.0 / 255.0)), stp ? 1.0 : 0.0);
+      return true;
+    }
     hd = ReadPicture(origin, size, local, dnative / rect_size);
   }
   else
