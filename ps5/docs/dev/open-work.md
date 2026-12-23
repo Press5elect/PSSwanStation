@@ -371,6 +371,16 @@ After build 28 (not in a test build yet):
   skipped`, the header without "Build N is out" at the next start. The download's refusal while an
   install's journal is there was already in place (build 29, after Crux2 3e10c2a: the undo is tried first).
 
+Build 33, after the comparison with console recordings (PC only, nothing of it seen on a console):
+- Films: `MDEC::UseOldRoutines` gives the old arithmetic only with a pack that has VRAM-write pictures. To see: a
+  film's colours, and a pack with replaced backgrounds still finding them. The exact arithmetic was fitted to a public
+  console frame; the 39 pixels left are rounding ties not understood.
+- Grey MDEC output asks for DMA when 32 words are there or the command has ended.
+- Drive: the most parameters a command takes (`GetMaximumParameters`), CD audio at double speed (every second sample).
+- Left alone, for no evidence decides it: a new command during a seek dropping the seek's own answer, the time between
+  two data interrupts after a late acknowledge, spin-up times, the MDEC's data-in request while idle.
+- A state loaded in hardcore, and a memory card put in again after a load, are checked by unit tests only.
+
 ## Known limits, by how the emulator is built
 
 - **A share that stalls during play**: the panel ("Waiting for the network share (N s)",

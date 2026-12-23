@@ -199,6 +199,9 @@ public:
 
   // Helper functions.
   static uint32_t GetBytesPerSector(TrackMode mode);
+  // Makes a whole 2352-byte sector, in place, of one that a file keeps
+  // without its sync, header (and sub-header): nothing for the raw modes.
+  static void RebuildSector(void* buffer, TrackMode mode, LBA lba_on_disc);
 
   // Opening disc image.
   static std::unique_ptr<CDImage> Open(const char* filename, OpenFlags open_flags, Common::Error* error);

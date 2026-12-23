@@ -236,7 +236,7 @@ void HostInterface::CheckForSettingsChanges(const Settings& old_settings)
          (g_settings.cpu_overclock_numerator != old_settings.cpu_overclock_numerator ||
           g_settings.cpu_overclock_denominator != old_settings.cpu_overclock_denominator)))
     {
-      System::UpdateOverclock();
+      System::UpdateOverclock(&old_settings);
     }
 
     if (g_settings.cpu_execution_mode != old_settings.cpu_execution_mode ||

@@ -6,6 +6,7 @@
 #include "gpu_types.h"
 #include "interrupt_controller.h"
 #include "system.h"
+#include "texture_replacements.h"
 
 #include <cstring>
 MDEC g_mdec;
@@ -127,7 +128,7 @@ void MDEC::DMARead(uint32_t* words, uint32_t word_count)
     word_count -= words_to_read;
   }
 
-  if (m_data_out_fifo.IsEmpty())
+  if (m_data_out_fifo.IsEmpty() || m_status.data_output_depth <= DataOutputDepth_8Bit)
     Execute();
 }
 
@@ -180,8 +181,14 @@ void MDEC::UpdateStatus()
   m_status.data_in_request = data_in_request;
   g_dma.SetRequest(DMA::Channel::MDECin, data_in_request);
 
-  // we only want to send data out if we have some in the fifo
-  const bool data_out_request = m_enable_dma_out && !m_data_out_fifo.IsEmpty();
+  // we only want to send data out if we have some in the fifo. A block of 4 or
+  // 8 bits is smaller than the 32 words a DMA block should have (psx-spx): then
+  // when there are that many, or no more will come.
+  const bool data_out_ready = (m_status.data_output_depth <= DataOutputDepth_8Bit &&
+                               (m_state == State::DecodingMacroblock || m_state == State::WritingMacroblock)) ?
+                                (m_data_out_fifo.GetSize() >= MONO_WORDS_WAITED_FOR) :
+                                !m_data_out_fifo.IsEmpty();
+  const bool data_out_request = m_enable_dma_out && data_out_ready;
   m_status.data_out_request = data_out_request;
   g_dma.SetRequest(DMA::Channel::MDECout, data_out_request);
 }
@@ -342,6 +349,14 @@ finished:
   UpdateStatus();
 }
 
+bool MDEC::UseOldRoutines()
+{
+  // The older arithmetic is further from the console's. Texture packs may
+  // hold pictures named by what it gave, so the setting is asked only while
+  // such a pack is in use.
+  return g_settings.use_old_mdec_routines && g_texture_replacements.HasVRAMWriteReplacements();
+}
+
 bool MDEC::HandleDecodeMacroblockCommand()
 {
 #ifdef SWANSTATION_STANDALONE
@@ -355,11 +370,12 @@ bool MDEC::HandleDecodeMacroblockCommand()
 
 bool MDEC::DecodeMonoMacroblock()
 {
-  // TODO: This should guard the output not the input
-  if (!m_data_out_fifo.IsEmpty())
+  // Blocks are gathered up to a DMA block.
+  const uint32_t block_words = (m_status.data_output_depth == DataOutputDepth_4Bit) ? 8 : 16;
+  if (m_data_out_fifo.GetSize() + block_words > MONO_WORDS_WAITED_FOR)
     return false;
 
-  if (g_settings.use_old_mdec_routines)
+  if (UseOldRoutines())
   {
     if (!DecodeRLE_Old(m_blocks[0].data(), m_iq_y.data()))
       return false;
@@ -380,7 +396,7 @@ bool MDEC::DecodeMonoMacroblock()
   YUVToMono(m_blocks[0]);
   m_last_colored = false;
 
-  ScheduleBlockCopyOut(TICKS_PER_BLOCK * 6);
+  ScheduleBlockCopyOut(TICKS_PER_BLOCK);
 
   m_total_blocks_decoded++;
   return true;
@@ -388,7 +404,7 @@ bool MDEC::DecodeMonoMacroblock()
 
 bool MDEC::DecodeColoredMacroblock()
 {
-  if (g_settings.use_old_mdec_routines)
+  if (UseOldRoutines())
   {
     for (; m_current_block < NUM_BLOCKS; m_current_block++)
     {
@@ -459,17 +475,17 @@ void MDEC::CopyOutBlock()
   {
     case DataOutputDepth_4Bit:
     {
+      // Rounded to 4 bits, as the console does.
+      const uint32_t flip = m_status.data_output_signed ? 0 : 0x80;
       const uint32_t* in_ptr = m_block_rgb.data();
       for (uint32_t i = 0; i < (64 / 8); i++)
       {
-        uint32_t value = *(in_ptr++) >> 4;
-        value |= (*(in_ptr++) >> 4) << 4;
-        value |= (*(in_ptr++) >> 4) << 8;
-        value |= (*(in_ptr++) >> 4) << 12;
-        value |= (*(in_ptr++) >> 4) << 16;
-        value |= (*(in_ptr++) >> 4) << 20;
-        value |= (*(in_ptr++) >> 4) << 24;
-        value |= (*(in_ptr++) >> 4) << 28;
+        uint32_t value = 0;
+        for (uint32_t shift = 0; shift < 32; shift += 4)
+        {
+          const int32_t sample = static_cast<int8_t>(*(in_ptr++) ^ flip);
+          value |= static_cast<uint32_t>((std::min((sample + 8) >> 4, 7) ^ static_cast<int32_t>(flip >> 4)) & 0xF) << shift;
+        }
         m_data_out_fifo.Push(value);
       }
     }
@@ -530,7 +546,7 @@ void MDEC::CopyOutBlock()
 
     case DataOutputDepth_15Bit:
     {
-      if (!g_settings.use_old_mdec_routines)
+      if (!UseOldRoutines())
       {
         const uint32_t a = static_cast<uint32_t>(m_status.data_output_bit15.GetValue()) << 15;
         for (uint32_t i = 0; i < static_cast<uint32_t>(m_block_rgb.size());)
@@ -768,6 +784,17 @@ void MDEC::YUVToRGB_Old(uint32_t xx, uint32_t yy, const std::array<int16_t, 64>&
   }
 }
 
+// The arithmetic of the next two functions gives the console's pixels to the
+// bit but for one value in about 1500, which is off by one (checked with a
+// public test program's console recordings: single blocks and whole frames). A coefficient has half steps and is made odd, towards
+// zero, as MPEG-1 does; it is kept with 4 bits of fraction.
+ALWAYS_INLINE static int32_t DequantizeCoefficient(int32_t half_steps)
+{
+  if (half_steps != 0 && (half_steps & 1) == 0)
+    half_steps += (half_steps < 0) ? 1 : -1;
+  return half_steps * 8;
+}
+
 bool MDEC::DecodeRLE_New(int16_t* blk, const uint8_t* qt)
 {
   // Swapped to row-major so we can vectorize the IDCT.
@@ -799,15 +826,8 @@ bool MDEC::DecodeRLE_New(int16_t* blk, const uint8_t* qt)
     m_current_coefficient = 0;
     m_current_q_scale = n >> 10;
 
-    // Store the DCT blocks with an additional 4 bits of precision.
     const int32_t val = (static_cast<int32_t>(static_cast<uint32_t>(n) << 22) >> 22);
-    // val is a sign-extended 10-bit coefficient (range [-512, 511]); val * qt
-    // can be negative. Shift in unsigned space to avoid C++<20 UB on negative
-    // signed left shifts (well-defined since C++20).
-    const int32_t coeff = (m_current_q_scale == 0)
-                        ? static_cast<int32_t>(static_cast<uint32_t>(val) << 5)
-                        : (static_cast<int32_t>(static_cast<uint32_t>(val * qt[0]) << 4) +
-                           (val ? ((val < 0) ? 8 : -8) : 0));
+    const int32_t coeff = (m_current_q_scale == 0) ? (val * 32) : DequantizeCoefficient(val * qt[0] * 2);
     blk[zigzag[0]] = static_cast<int16_t>(std::clamp(coeff, -0x4000, 0x3FFF));
   }
 
@@ -821,11 +841,7 @@ bool MDEC::DecodeRLE_New(int16_t* blk, const uint8_t* qt)
     {
       const int32_t val = (static_cast<int32_t>(static_cast<uint32_t>(n) << 22) >> 22);
       const int32_t scq = static_cast<int32_t>(m_current_q_scale * qt[m_current_coefficient]);
-      // See note above on val << 5 / ... << 4 UB-avoidance.
-      const int32_t coeff = (scq == 0)
-                          ? static_cast<int32_t>(static_cast<uint32_t>(val) << 5)
-                          : (static_cast<int32_t>(static_cast<uint32_t>((val * scq) >> 3) << 4) +
-                             (val ? ((val < 0) ? 8 : -8) : 0));
+      const int32_t coeff = (scq == 0) ? (val * 32) : DequantizeCoefficient((val * scq) >> 2);
       blk[zigzag[m_current_coefficient]] = static_cast<int16_t>(std::clamp(coeff, -0x4000, 0x3FFF));
     }
 
@@ -841,27 +857,39 @@ bool MDEC::DecodeRLE_New(int16_t* blk, const uint8_t* qt)
 
 void MDEC::IDCT_New(int16_t* blk)
 {
+  // Only the upper 13 bits of the scale table are used (psx-spx). Every product
+  // loses its low bits before it is added; the first pass drops its fraction,
+  // the second rounds.
+  int32_t scale[64];
+  for (uint32_t i = 0; i < 64; i++)
+    scale[i] = m_scale_table[i] >> 3;
+
   int32_t temp[64];
   for (uint32_t x = 0; x < 8; x++)
   {
-    for (uint32_t y = 0; y < 8; y++)
+    int32_t sums[8] = {};
+    for (uint32_t z = 0; z < 8; z++)
     {
-      // TODO: We could invert scale_table to get these in row-major order,
-      // in which case we could do optimize this to a vector multiply.
-      int32_t sum = 0;
-      for (uint32_t z = 0; z < 8; z++)
-        sum += (int32_t(blk[x * 8 + z]) * int32_t(m_scale_table[z * 8 + y])) / 8;
-      temp[y * 8 + x] = static_cast<int32_t>((sum + 0x4000) >> 15);
+      const int32_t value = blk[x * 8 + z];
+      for (uint32_t y = 0; y < 8; y++)
+        sums[y] += (value * scale[z * 8 + y]) >> 10;
     }
+    for (uint32_t y = 0; y < 8; y++)
+      temp[y * 8 + x] = sums[y] >> 4;
   }
   for (uint32_t x = 0; x < 8; x++)
   {
+    int32_t sums[8] = {};
+    for (uint32_t z = 0; z < 8; z++)
+    {
+      const int32_t value = temp[x * 8 + z];
+      for (uint32_t y = 0; y < 8; y++)
+        sums[y] += (value * scale[z * 8 + y]) >> 8;
+    }
     for (uint32_t y = 0; y < 8; y++)
     {
-      int32_t sum = 0;
-      for (uint32_t z = 0; z < 8; z++)
-        sum += (temp[x * 8 + z] * int32_t(m_scale_table[z * 8 + y])) / 8;
-      blk[x * 8 + y] = static_cast<int16_t>(std::clamp((static_cast<int32_t>(static_cast<uint32_t>((sum + 0x4000) >> 15) << 23) >> 23), -128, 127));
+      const int32_t value = (sums[y] + 0x80) >> 8;
+      blk[x * 8 + y] = static_cast<int16_t>(std::clamp((static_cast<int32_t>(static_cast<uint32_t>(value) << 23) >> 23), -128, 127));
     }
   }
 }
@@ -869,24 +897,27 @@ void MDEC::IDCT_New(int16_t* blk)
 void MDEC::YUVToRGB_New(uint32_t xx, uint32_t yy, const std::array<int16_t, 64>& Crblk, const std::array<int16_t, 64>& Cbblk,
                         const std::array<int16_t, 64>& Yblk)
 {
+  // Rounded once, from the full precision to the 8 or 5 bits that leave (the
+  // console's 15-bit frames show it: 8 bits rounded again give other ties).
+  const bool to_5_bits = (m_status.data_output_depth == DataOutputDepth_15Bit);
   const int32_t addval = m_status.data_output_signed ? 0 : 0x80;
+  const auto convert = [to_5_bits, addval](int32_t value) -> uint32_t {
+    value = static_cast<int32_t>(static_cast<uint32_t>(value) << 15) >> 15; // 9 bits and 8 of fraction
+    value = to_5_bits ? (std::clamp((value + 0x400) >> 11, -16, 15) * 8) : std::clamp((value + 0x80) >> 8, -128, 127);
+    return static_cast<uint32_t>(value + addval) & 0xFFu;
+  };
   for (uint32_t y = 0; y < 8; y++)
   {
     for (uint32_t x = 0; x < 8; x++)
     {
       const int32_t Cr = Crblk[((x + xx) / 2) + ((y + yy) / 2) * 8];
       const int32_t Cb = Cbblk[((x + xx) / 2) + ((y + yy) / 2) * 8];
-      const int32_t Y = Yblk[x + y * 8];
+      const int32_t Y = Yblk[x + y * 8] * 256;
 
-      // BT.601 YUV->RGB coefficients, rounding from Mednafen.
-      const int32_t r = std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Y + (((359 * Cr) + 0x80) >> 8)) << 23) >> 23), -128, 127) + addval;
-      const int32_t g =
-        std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Y + ((((-88 * Cb) & ~0x1F) + ((-183 * Cr) & ~0x07) + 0x80) >> 8)) << 23) >> 23), -128, 127) +
-        addval;
-      const int32_t b = std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Y + (((454 * Cb) + 0x80) >> 8)) << 23) >> 23), -128, 127) + addval;
-
+      // BT.601 YUV->RGB coefficients, rounding of green from Mednafen.
       m_block_rgb[(x + xx) + ((y + yy) * 16)] =
-        static_cast<uint32_t>(r) | (static_cast<uint32_t>(g) << 8) | (static_cast<uint32_t>(b) << 16);
+        convert(Y + (359 * Cr)) | (convert(Y + ((-88 * Cb) & ~0x1F) + ((-183 * Cr) & ~0x07)) << 8) |
+        (convert(Y + (454 * Cb)) << 16);
     }
   }
 }
@@ -895,7 +926,7 @@ void MDEC::YUVToMono(const std::array<int16_t, 64>& Yblk)
 {
   const int32_t addval = m_status.data_output_signed ? 0 : 0x80;
   for (uint32_t i = 0; i < 64; i++)
-    m_block_rgb[i] = static_cast<uint32_t>(std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Yblk[i]) << 23) >> 23), -128, 127) + addval);
+    m_block_rgb[i] = static_cast<uint32_t>(std::clamp((static_cast<int32_t>(static_cast<uint32_t>(Yblk[i]) << 23) >> 23), -128, 127) + addval) & 0xFFu;
 }
 
 void MDEC::HandleSetQuantTableCommand()
@@ -911,6 +942,7 @@ void MDEC::HandleSetQuantTableCommand()
     m_data_in_fifo.PopRange(packed_data.data(), static_cast<uint32_t>(packed_data.size()));
     std::memcpy(m_iq_uv.data(), packed_data.data(), m_iq_uv.size());
   }
+  m_remaining_halfwords = 0;
 }
 
 void MDEC::HandleSetScaleCommand()
@@ -918,6 +950,6 @@ void MDEC::HandleSetScaleCommand()
   // TODO: Remove extra copies..
   std::array<uint16_t, 64> packed_data;
   m_data_in_fifo.PopRange(packed_data.data(), static_cast<uint32_t>(packed_data.size()));
-  m_remaining_halfwords -= 32;
+  m_remaining_halfwords = 0;
   std::memcpy(m_scale_table.data(), packed_data.data(), m_scale_table.size() * sizeof(int16_t));
 }

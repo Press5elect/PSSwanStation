@@ -4,6 +4,9 @@
 #   - the drive acknowledges Init once, then says it is done
 #   - the drive takes the console's time to pause at either speed, and refuses
 #     to while it seeks
+#   - the drive refuses a command with too many parameters
+#   - the MDEC gives grey blocks whole, by DMA of 32 words and by hand
+#   - keys the sound processor has taken are gone from its register
 #   - a memory card says when a sector's checksum was wrong
 #   - the MDEC takes a table after a command word of zero
 #   - a .psf's program is loaded to its last word
@@ -25,7 +28,7 @@ build=${BUILD:-$src/build-asan-core}
     -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -O1 -g1" > /dev/null 2>&1
 cmake --build "$build" > /dev/null
 work=$(mktemp -d)
-trap 'rm -rf -- "${work:?}"' EXIT
+trap '[[ -n ${KEEP:-} ]] || rm -rf -- "${work:?}"' EXIT
 guest="$src/tests/guest"
 clang -O1 -g -fsanitize=address,undefined -fno-sanitize=function -I"$src/src/libretro" -I"$src/dep/libretro-common/include" \
     "$src/tests/harness/frontend.c" -o "$work/frontend" -ldl \
@@ -67,6 +70,24 @@ check "$(near 12 4)" ok "Pause when paused: 4 lines"
 check "$(( 0x$(word 44) & 7 )) $(( (0x$(word 44) >> 16) & 255 ))" "5 128" "Pause during a seek: refused (INT5, 80h)"
 check "$(( 0x$(word 48) & 7 ))" 2 "and the seek ends as it would have"
 check "$(( 0x$(word 52) & 7 )) $(( 0x$(word 56) > 0 )) $(( 0x$(word 60) & 7 ))" "3 1 2" "Pause sent again until it is taken"
+
+rom "$here/cd_params.c"
+run "$work/params" 0 300 0:40 "$work/disc.cue"
+check "$(word 0)" "00c0ffee" "(the parameter program ran to its end)"
+got=""; for i in 1 2 3 4 5 6 7 8; do got+="$(word $((i * 4))) "; done
+# interrupt, answers, their second byte: Getstat, Setmode, Setloc and Play with one too many, Setloc right,
+# GetTD of track 0Ah and 01h, Test 05h
+check "$got" "00200205 00200205 00200205 00200205 00000001 00100205 00000003 00000002 " \
+    "too many parameters (20h) and a track that is no number (10h): refused; Test 05h: two answers"
+
+rom "$here/mdec_mono.c"
+run "$work/mono" 0 200 0:20
+[[ -z ${KEEP:-} ]] || cp "$work/run.log" "$KEEP"
+check "$(word 0)" "00c0ffee" "(the grey-block program ran to its end)"
+check "$(word 4) $(word 8)" "00000000 00000000" "grey blocks by DMA of 32 words: every word, 8 and 4 bits"
+check "$(word 12) $(word 16)" "00000000 00000000" "and read by hand"
+check "$(word 20)" "$(printf %08x $((0x80000000 | 0xffff)))" "the MDEC's status after a table: no parameters left (FFFFh)"
+check "$(word 24)" "00000000" "keys taken are gone from KON at once"
 
 rom "$here/card_write.c"
 FE_CARD=Shared run "$work/cardwrite" 0 120 0:12

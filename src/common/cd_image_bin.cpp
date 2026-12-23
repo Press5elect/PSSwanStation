@@ -26,6 +26,8 @@ protected:
   bool ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_in_index) override;
 
 private:
+  bool ReadFileSector(void* buffer, const Index& index, LBA lba_in_index);
+
   RFILE* m_fp = nullptr;
   uint64_t m_file_position = 0;
   const uint8_t* m_map = nullptr;
@@ -52,7 +54,31 @@ bool CDImageBin::Open(const char* filename, Common::Error* error)
     return false;
   }
 
-  const uint32_t track_sector_size = RAW_SECTOR_SIZE;
+  // What a sector of the file is: whole (2352 bytes), or only its data (2048,
+  // most .iso files) or its data with the sub-header (2336). The disc's volume
+  // descriptor, in sector 16, says which.
+  TrackMode mode = TrackMode::Mode2Raw;
+  {
+    static constexpr struct
+    {
+      TrackMode mode;
+      uint32_t offset;
+    } layouts[] = {{TrackMode::Mode2Form1, 0}, {TrackMode::Mode2, 8}};
+    uint8_t sync[12] = {};
+    const bool whole = rfread(sync, sizeof(sync), 1, m_fp) == 1 && sync[0] == 0 && sync[1] == 0xFF &&
+                       sync[10] == 0xFF && sync[11] == 0;
+    for (const auto& layout : layouts)
+    {
+      char id[6] = {};
+      if (!whole && rfseek(m_fp, static_cast<long>(16 * GetBytesPerSector(layout.mode) + layout.offset), SEEK_SET) == 0 &&
+          rfread(id, sizeof(id), 1, m_fp) == 1 && std::memcmp(id + 1, "CD001", 5) == 0)
+      {
+        mode = layout.mode;
+        break;
+      }
+    }
+  }
+  const uint32_t track_sector_size = GetBytesPerSector(mode);
 
   // determine the length from the file
   rfseek(m_fp, 0, SEEK_END);
@@ -68,16 +94,15 @@ bool CDImageBin::Open(const char* filename, Common::Error* error)
     m_map_size = 0;
   }
 
-  m_lba_count = file_size / track_sector_size;
+  const uint32_t file_sectors = file_size / track_sector_size;
 
   SubChannelQ::Control control = {};
-  TrackMode mode = TrackMode::Mode2Raw;
   control.data = mode != TrackMode::Audio;
 
-  // Two seconds default pregap.
+  // Two seconds default pregap, not in the file (silence).
   const uint32_t pregap_frames = 2 * FRAMES_PER_SECOND;
+  m_lba_count = pregap_frames + file_sectors;
   Index pregap_index = {};
-  pregap_index.file_sector_size = track_sector_size;
   pregap_index.start_lba_on_disc = 0;
   pregap_index.start_lba_in_track = static_cast<LBA>(-static_cast<int32_t>(pregap_frames));
   pregap_index.length = pregap_frames;
@@ -97,14 +122,14 @@ bool CDImageBin::Open(const char* filename, Common::Error* error)
   data_index.track_number = 1;
   data_index.index_number = 1;
   data_index.start_lba_in_track = 0;
-  data_index.length = m_lba_count;
+  data_index.length = file_sectors;
   data_index.mode = mode;
   data_index.control.bits = control.bits;
   m_indices.push_back(data_index);
 
   // Assume a single track.
   m_tracks.push_back(
-    Track{static_cast<uint32_t>(1), data_index.start_lba_on_disc, static_cast<uint32_t>(0), m_lba_count, mode, control});
+    Track{static_cast<uint32_t>(1), data_index.start_lba_on_disc, static_cast<uint32_t>(1), m_lba_count, mode, control});
 
   AddLeadOutIndex();
 
@@ -127,6 +152,15 @@ bool CDImageBin::HasNonStandardSubchannel() const
 }
 
 bool CDImageBin::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_in_index)
+{
+  if (!ReadFileSector(buffer, index, lba_in_index))
+    return false;
+
+  RebuildSector(buffer, index.mode, index.start_lba_on_disc + lba_in_index);
+  return true;
+}
+
+bool CDImageBin::ReadFileSector(void* buffer, const Index& index, LBA lba_in_index)
 {
   const uint64_t file_position = index.file_offset + (static_cast<uint64_t>(lba_in_index) * index.file_sector_size);
 

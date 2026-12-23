@@ -175,7 +175,7 @@ bool File::ParseLine(const char* line, uint32_t line_number, Common::Error* erro
   if (command.empty())
     return true;
 
-  if (TokenMatch(command, "REM"))
+  if (TokenMatch(command, "REM") || command[0] == ';' || command.substr(0, 2) == "//")
   {
     // comment, eat it
     return true;
@@ -209,8 +209,9 @@ bool File::ParseLine(const char* line, uint32_t line_number, Common::Error* erro
     return true;
   }
 
-  SetError(line_number, error, "Invalid command '%*s'", static_cast<int>(command.size()), command.data());
-  return false;
+  // Words of other tools (cdrdao's and players' own) say nothing the disc needs.
+  Log_WarningPrintf("Ignoring '%*s' on line %u", static_cast<int>(command.size()), command.data(), line_number);
+  return true;
 }
 
 bool File::HandleFileCommand(const char* line, uint32_t line_number, Common::Error* error)
@@ -224,13 +225,14 @@ bool File::HandleFileCommand(const char* line, uint32_t line_number, Common::Err
     return false;
   }
 
-  if (!TokenMatch(mode, "BINARY"))
+  if (!TokenMatch(mode, "BINARY") && !TokenMatch(mode, "WAVE"))
   {
-    SetError(line_number, error, "Only BINARY modes are supported");
+    SetError(line_number, error, "Only BINARY and WAVE files are supported");
     return false;
   }
 
   m_current_file = filename;
+  m_current_file_wave = TokenMatch(mode, "WAVE");
   return true;
 }
 
@@ -271,7 +273,7 @@ bool File::HandleTrackCommand(const char* line, uint32_t line_number, Common::Er
     mode = TrackMode::Mode2;
   else if (TokenMatch(mode_str, "MODE2/2048"))
     mode = TrackMode::Mode2Form1;
-  else if (TokenMatch(mode_str, "MODE2/2342"))
+  else if (TokenMatch(mode_str, "MODE2/2324") || TokenMatch(mode_str, "MODE2/2342"))
     mode = TrackMode::Mode2Form2;
   else if (TokenMatch(mode_str, "MODE2/2332"))
     mode = TrackMode::Mode2FormMix;
@@ -286,6 +288,7 @@ bool File::HandleTrackCommand(const char* line, uint32_t line_number, Common::Er
   m_current_track = Track();
   m_current_track->number = static_cast<uint32_t>(track_number.value());
   m_current_track->file = m_current_file.value();
+  m_current_track->wave = m_current_file_wave;
   m_current_track->mode = mode;
   return true;
 }

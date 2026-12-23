@@ -86,6 +86,12 @@ bool Timers::DoState(StateWrapper& sw)
 void Timers::CPUClocksChanged()
 {
   m_syclk_ticks_carry = 0;
+  UpdateSysClkEvent();
+}
+
+void Timers::Settle()
+{
+  m_sysclk_event->InvokeEarly(true);
 }
 
 static ALWAYS_INLINE_RELEASE TickCount UnscaleTicksToOverclock(TickCount ticks, TickCount* remainder)

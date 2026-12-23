@@ -39,7 +39,11 @@ private:
     // nullptr keeps the seek+read path.
     const uint8_t* map;
     int64_t map_size;
+    uint64_t data_offset; // where the sectors begin (a .wav's sound), and their bytes
+    uint64_t data_size;
   };
+
+  bool ReadFileSector(void* buffer, const Index& index, LBA lba_in_index);
 
   std::vector<TrackFile> m_files;
   CDSubChannelReplacement m_sbi;
@@ -50,6 +54,45 @@ CDImageCueSheet::CDImageCueSheet(OpenFlags open_flags) : CDImage(open_flags) {}
 CDImageCueSheet::~CDImageCueSheet()
 {
   std::for_each(m_files.begin(), m_files.end(), [](TrackFile& t) { rfclose(t.file); });
+}
+
+// Where a .wav file's sound is, if it is sound as a disc has it.
+static bool FindWaveData(RFILE* fp, uint64_t* offset, uint64_t* size)
+{
+  uint8_t head[12];
+  const uint64_t file_size = *size;
+  bool format_right = false;
+  const auto u32 = [](const uint8_t* p) { return p[0] | (p[1] << 8) | (p[2] << 16) | (static_cast<uint32_t>(p[3]) << 24); };
+  const auto done = [fp](bool result) {
+    FileSystem::FSeek64(fp, 0, SEEK_SET);
+    return result;
+  };
+  if (rfread(head, sizeof(head), 1, fp) != 1 || std::memcmp(head, "RIFF", 4) != 0 || std::memcmp(head + 8, "WAVE", 4) != 0)
+    return done(false);
+  for (uint64_t at = 12; at + 8 <= file_size;)
+  {
+    uint8_t chunk[8];
+    if (FileSystem::FSeek64(fp, static_cast<int64_t>(at), SEEK_SET) != 0 || rfread(chunk, sizeof(chunk), 1, fp) != 1)
+      break;
+    const uint32_t length = u32(chunk + 4);
+    if (std::memcmp(chunk, "fmt ", 4) == 0)
+    {
+      uint8_t format[16];
+      if (length < sizeof(format) || rfread(format, sizeof(format), 1, fp) != 1)
+        break;
+      const uint32_t kind = format[0] | (format[1] << 8);
+      format_right = (kind == 1 || kind == 0xFFFE) && format[2] == 2 && format[3] == 0 && u32(format + 4) == 44100 &&
+                     format[14] == 16 && format[15] == 0;
+    }
+    else if (std::memcmp(chunk, "data", 4) == 0)
+    {
+      *offset = at + 8;
+      *size = std::min<uint64_t>(length, file_size - *offset);
+      return done(format_right);
+    }
+    at += 8 + static_cast<uint64_t>(length) + (length & 1);
+  }
+  return done(false);
 }
 
 bool CDImageCueSheet::OpenAndParse(const char* filename, Common::Error* error)
@@ -123,7 +166,17 @@ bool CDImageCueSheet::OpenAndParse(const char* filename, Common::Error* error)
         return false;
       }
 
-      TrackFile new_tf{std::move(track_filename), track_fp, 0, nullptr, 0};
+      FileSystem::FSeek64(track_fp, 0, SEEK_END);
+      TrackFile new_tf{std::move(track_filename), track_fp, 0, nullptr, 0, 0, static_cast<uint64_t>(FileSystem::FTell64(track_fp))};
+      FileSystem::FSeek64(track_fp, 0, SEEK_SET);
+      if (track->wave && !FindWaveData(track_fp, &new_tf.data_offset, &new_tf.data_size))
+      {
+        rfclose(track_fp);
+        Log_ErrorPrintf("'%s' is not a .wav of 44100 Hz, 16 bits, stereo", track_full_filename.c_str());
+        if (error)
+          error->SetFormattedMessage("'%s' is not a .wav of 44100 Hz, 16 bits, stereo", track_full_filename.c_str());
+        return false;
+      }
       new_tf.map = FileSystem::GetMappedView(track_fp, &new_tf.map_size);
       m_files.push_back(std::move(new_tf));
     }
@@ -143,11 +196,7 @@ bool CDImageCueSheet::OpenAndParse(const char* filename, Common::Error* error)
     LBA track_length;
     if (!track->length.has_value())
     {
-      FileSystem::FSeek64(m_files[track_file_index].file, 0, SEEK_END);
-      uint64_t file_size = static_cast<uint64_t>(FileSystem::FTell64(m_files[track_file_index].file));
-      FileSystem::FSeek64(m_files[track_file_index].file, 0, SEEK_SET);
-
-      file_size /= track_sector_size;
+      const uint64_t file_size = m_files[track_file_index].data_size / track_sector_size;
       if (track_start >= file_size)
       {
         Log_ErrorPrintf("Failed to open track %u in '%s': track start is out of range (%u vs %" PRIu64 ")", track_num,
@@ -314,8 +363,17 @@ bool CDImageCueSheet::HasNonStandardSubchannel() const
 
 bool CDImageCueSheet::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_in_index)
 {
+  if (!ReadFileSector(buffer, index, lba_in_index))
+    return false;
+
+  RebuildSector(buffer, index.mode, index.start_lba_on_disc + lba_in_index);
+  return true;
+}
+
+bool CDImageCueSheet::ReadFileSector(void* buffer, const Index& index, LBA lba_in_index)
+{
   TrackFile& tf = m_files[index.file_index];
-  const uint64_t file_position = index.file_offset + (static_cast<uint64_t>(lba_in_index) * index.file_sector_size);
+  const uint64_t file_position = tf.data_offset + index.file_offset + (static_cast<uint64_t>(lba_in_index) * index.file_sector_size);
 
   if (tf.map)
   {

@@ -878,10 +878,30 @@ void CDROM::AbortCommand()
   UpdateStatusRegister();
 }
 
+// How many parameters a command may have at most. One that does not exist is
+// refused for that, whatever came with it.
+static uint32_t GetMaximumParameters(uint8_t command)
+{
+  switch (command)
+  {
+    case 0x03: // Play: a track may be given
+      return 1;
+    case 0x00: // Sync
+    case 0x17: // SetClock
+    case 0x18: // GetClock
+    case 0x19: // Test: by its first parameter
+    case 0x1F: // VideoCD
+      return 16;
+    default:
+      return (command > 0x1F) ? 16 : s_command_info[command].expected_parameters;
+  }
+}
+
 void CDROM::ExecuteCommand(TickCount ticks_late)
 {
   const CommandInfo& ci = s_command_info[static_cast<uint8_t>(m_command)];
-  if (m_param_fifo.GetSize() < ci.expected_parameters)
+  if (m_param_fifo.GetSize() < ci.expected_parameters ||
+      m_param_fifo.GetSize() > GetMaximumParameters(static_cast<uint8_t>(m_command)))
   {
     SendErrorResponse(STAT_ERROR, ERROR_REASON_INCORRECT_NUMBER_OF_PARAMETERS);
     EndCommand();
@@ -981,6 +1001,9 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
           const TickCount change_ticks = GetTicksForSpeedChange();
           if (m_drive_state != DriveState::Idle)
             m_drive_event->Delay(change_ticks);
+          // the sectors after this one come at the new speed
+          if (IsReadingOrPlaying())
+            m_drive_event->SetInterval(GetTicksForRead());
           else
           {
             m_drive_state = DriveState::ChangingSpeedOrTOCRead;
@@ -1110,7 +1133,10 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
 
         if (track == 0 && (!m_setloc_pending || m_setloc_position.ToLBA() == GetNextSectorToBeRead()) &&
             (m_drive_state == DriveState::Playing || (IsSeeking() && m_play_after_seek)))
+        {
           m_fast_forward_rate = 0;
+          m_setloc_pending = false;
+        }
         else
         {
           if (IsSeeking())
@@ -1342,7 +1368,8 @@ void CDROM::ExecuteCommand(TickCount ticks_late)
       {
         SendErrorResponse(STAT_ERROR, ERROR_REASON_NOT_READY);
       }
-      else if (track > m_reader.GetMedia()->GetTrackCount())
+      else if ((m_param_fifo.Peek() & 0x0F) > 0x09 || m_param_fifo.Peek() > 0x99 ||
+               track > m_reader.GetMedia()->GetTrackCount())
       {
         SendErrorResponse(STAT_ERROR, ERROR_REASON_INVALID_ARGUMENT);
       }
@@ -1418,9 +1445,8 @@ void CDROM::ExecuteTestCommand(uint8_t subcommand)
       return;
     }
 
-    case 0x05: // Read SCEx counters
+    case 0x05: // Read SCEx counters (these two, without the status: psx-spx)
     {
-      m_response_fifo.Push(m_secondary_status.bits);
       m_response_fifo.Push(0); // # of TOC reads?
       m_response_fifo.Push(0); // # of SCEx strings received
       SetInterrupt(Interrupt::ACK);
@@ -2200,10 +2226,13 @@ void CDROM::ProcessDataSector(const uint8_t* raw_sector, const CDImage::SubChann
   else
   {
     // TODO: This should actually depend on the mode...
-    if (m_last_sector_header.sector_mode != 2)
+    // (mode 1 has no sub-header: its data begins eight bytes earlier)
+    if (m_last_sector_header.sector_mode != 1 && m_last_sector_header.sector_mode != 2)
       return;
 
-    std::memcpy(sb->data.data(), raw_sector + CDImage::SECTOR_SYNC_SIZE + 12, DATA_SECTOR_OUTPUT_SIZE);
+    std::memcpy(sb->data.data(),
+                raw_sector + CDImage::SECTOR_SYNC_SIZE + ((m_last_sector_header.sector_mode == 1) ? 4 : 12),
+                DATA_SECTOR_OUTPUT_SIZE);
     sb->size = DATA_SECTOR_OUTPUT_SIZE;
   }
 
@@ -2439,8 +2468,10 @@ void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const CDImage::SubChann
 
   g_spu.GeneratePendingSamples();
 
-  constexpr bool is_stereo = true;
-  constexpr uint32_t num_samples = CDImage::RAW_SECTOR_SIZE / sizeof(int16_t) / (is_stereo ? 2 : 1);
+  // At double speed sound comes twice as fast as it is played: every second
+  // sample, the "fast forward effect" psx-spx names.
+  const uint32_t step = m_mode.double_speed ? 2 : 1;
+  const uint32_t num_samples = CDImage::RAW_SECTOR_SIZE / (sizeof(int16_t) * 2) / step;
   const uint32_t remaining_space = m_audio_fifo.GetSpace();
   if (remaining_space < num_samples)
     m_audio_fifo.Remove(num_samples - remaining_space);
@@ -2451,7 +2482,7 @@ void CDROM::ProcessCDDASector(const uint8_t* raw_sector, const CDImage::SubChann
     int16_t samp_left, samp_right;
     std::memcpy(&samp_left, sector_ptr, sizeof(samp_left));
     std::memcpy(&samp_right, sector_ptr + sizeof(int16_t), sizeof(samp_right));
-    sector_ptr += sizeof(int16_t) * 2;
+    sector_ptr += sizeof(int16_t) * 2 * step;
     AddCDAudioFrame(samp_left, samp_right);
   }
 }

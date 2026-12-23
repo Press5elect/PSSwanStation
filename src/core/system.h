@@ -77,7 +77,8 @@ ALWAYS_INLINE_RELEASE TickCount ScaleTicksToOverclock(TickCount ticks)
 }
 
 TickCount GetMaxSliceTicks();
-void UpdateOverclock();
+// (the settings from before the change, when time has passed under them)
+void UpdateOverclock(const Settings* before = nullptr);
 
 /// Injects a PS-EXE into memory at its specified load location. If patch_loader is set, the BIOS will be patched to
 /// direct execution to this executable.

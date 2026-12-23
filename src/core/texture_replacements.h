@@ -52,6 +52,7 @@ public:
 
   void Reload();
 
+  bool HasVRAMWriteReplacements() const { return !m_vram_write_replacements.empty(); }
   const TextureReplacementTexture* GetVRAMWriteReplacement(uint32_t width, uint32_t height, const void* pixels);
 
   // PSSwanStation: HD texture packs by the GPU texture cache's blocks (see

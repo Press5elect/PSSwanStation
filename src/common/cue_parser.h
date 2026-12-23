@@ -31,6 +31,7 @@ struct Track
   uint32_t number;
   uint32_t flags;
   std::string file;
+  bool wave = false; // the file is a .wav
   std::vector<std::pair<uint32_t, MSF>> indices;
   TrackMode mode;
   MSF start;
@@ -74,6 +75,7 @@ private:
 
   std::vector<Track> m_tracks;
   std::optional<std::string> m_current_file;
+  bool m_current_file_wave = false;
   std::optional<Track> m_current_track;
 };
 

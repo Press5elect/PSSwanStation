@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <optional>
 #include <map>
 #include <unordered_map>
 Log_SetChannel(CDImagePPF);
@@ -44,6 +45,8 @@ private:
   std::unique_ptr<CDImage> m_parent_image;
   std::vector<uint8_t> m_replacement_data;
   std::unordered_map<uint32_t, uint32_t> m_replacement_map;
+  std::optional<LBA> LocateFileSector(uint64_t sector) const;
+
   uint32_t m_replacement_offset = 0;
 };
 
@@ -366,19 +369,38 @@ bool CDImagePPF::ReadV3Patch(const uint8_t* data, uint32_t len)
   return true;
 }
 
+// The place on the disc of a sector of the image's file: pregaps that are not
+// in the file are passed over.
+std::optional<CDImage::LBA> CDImagePPF::LocateFileSector(uint64_t sector) const
+{
+  for (const Index& index : m_indices)
+  {
+    if (index.file_sector_size == 0)
+      continue;
+    if (sector < index.length)
+      return index.start_lba_on_disc + static_cast<LBA>(sector);
+    sector -= index.length;
+  }
+  return std::nullopt;
+}
+
 bool CDImagePPF::AddPatch(uint64_t offset, const uint8_t* patch, uint32_t patch_size)
 {
   while (patch_size > 0)
   {
-    const uint32_t sector_index = static_cast<uint32_t>(offset / RAW_SECTOR_SIZE) + m_replacement_offset;
+    const std::optional<LBA> found = LocateFileSector(offset / RAW_SECTOR_SIZE);
     const uint32_t sector_offset = static_cast<uint32_t>(offset % RAW_SECTOR_SIZE);
-    if (sector_index >= m_parent_image->GetLBACount())
-    {
-      Log_ErrorPrintf("Sector %u in patch is out of range", sector_index);
-      return false;
-    }
-
     const uint32_t bytes_to_patch = std::min(patch_size, RAW_SECTOR_SIZE - sector_offset);
+    if (!found.has_value())
+    {
+      // The rest of the patch is good.
+      Log_WarningPrintf("A record past the end of the image is left out (at %llu)", static_cast<unsigned long long>(offset));
+      offset += bytes_to_patch;
+      patch += bytes_to_patch;
+      patch_size -= bytes_to_patch;
+      continue;
+    }
+    const uint32_t sector_index = found.value();
 
     auto iter = m_replacement_map.find(sector_index);
     if (iter == m_replacement_map.end())

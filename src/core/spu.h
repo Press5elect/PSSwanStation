@@ -415,6 +415,7 @@ private:
   std::array<Voice, NUM_VOICES> m_voices{};
 
   InlineFIFOQueue<uint16_t, FIFO_SIZE_IN_HALFWORDS> m_transfer_fifo;
+  TickCount m_transfer_ticks_owed = 0; // 0 or less: a halfword moved before its time was over
 
   std::array<uint8_t, RAM_SIZE> m_ram{};
 };

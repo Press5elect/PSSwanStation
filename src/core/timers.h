@@ -24,6 +24,7 @@ public:
   void SetGate(uint32_t timer, bool state, TickCount ticks_late = 0);
 
   void CPUClocksChanged();
+  void Settle(); // brings the timers up to date
 
   // dot clock/hblank/sysclk div 8
   ALWAYS_INLINE bool IsUsingExternalClock(uint32_t timer) const { return m_states[timer].external_counting_enabled; }

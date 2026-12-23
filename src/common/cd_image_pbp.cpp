@@ -222,14 +222,17 @@ bool CDImagePBP::LoadSFOTable()
       return false;
     }
 
+    // Entries this reader has no use for do not make a game unreadable.
     if (m_sfo_index_table[i].data_type == 0x0004) // "special mode" UTF-8 (not null terminated)
     {
-      Log_ErrorPrintf("Unhandled special mode UTF-8 type found in SFO table for entry %zu", i);
-      return false;
+      Log_WarningPrintf("Special mode UTF-8 in SFO table entry %zu passed over", i);
+      continue;
     }
     else if (m_sfo_index_table[i].data_type == 0x0204) // null-terminated UTF-8 character string
     {
-      if (m_sfo_index_table[i].data_size == 0 || m_sfo_index_table[i].data_size > MAX_SFO_STRING)
+      if (m_sfo_index_table[i].data_size == 0)
+        continue;
+      if ( m_sfo_index_table[i].data_size > MAX_SFO_STRING)
       {
         Log_ErrorPrintf("Invalid data size %u for SFO table entry %zu", m_sfo_index_table[i].data_size, i);
         return false;
@@ -256,9 +259,9 @@ bool CDImagePBP::LoadSFOTable()
     }
     else
     {
-      Log_ErrorPrintf("Unhandled SFO data type 0x%04X found in SFO table for entry %zu", m_sfo_index_table[i].data_type,
+      Log_WarningPrintf("SFO data type 0x%04X in SFO table entry %zu passed over", m_sfo_index_table[i].data_type,
                       i);
-      return false;
+      continue;
     }
   }
 
@@ -617,6 +620,7 @@ bool CDImagePBP::OpenDisc(uint32_t index, Common::Error* error)
     {
       m_lba_count += pregap_frames;
       track1_pregap_frames = pregap_frames;
+      pregap_sector_size = 0; // not in the file: silence
     }
 
     Index pregap_index = {};

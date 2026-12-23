@@ -162,7 +162,7 @@ bool CDImageM3u::SwitchSubImage(uint32_t index, Common::Error* error)
 
 std::string CDImageM3u::GetSubImageMetadata(uint32_t index, const std::string_view& type) const
 {
-  if (index > m_entries.size())
+  if (index >= m_entries.size())
     return {};
 
   if (type == "title")

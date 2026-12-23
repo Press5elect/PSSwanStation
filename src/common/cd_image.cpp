@@ -16,6 +16,51 @@ uint32_t CDImage::GetBytesPerSector(TrackMode mode)
   return sizes[static_cast<uint32_t>(mode)];
 }
 
+void CDImage::RebuildSector(void* buffer, TrackMode mode, LBA lba_on_disc)
+{
+  // Where the file's bytes belong in the whole sector.
+  uint32_t offset;
+  uint8_t submode = 0;
+  switch (mode)
+  {
+    case TrackMode::Mode1:
+    case TrackMode::Mode2:
+    case TrackMode::Mode2FormMix:
+      offset = 16;
+      break;
+    case TrackMode::Mode2Form1:
+      offset = 24;
+      submode = 0x08; // data
+      break;
+    case TrackMode::Mode2Form2:
+      offset = 24;
+      submode = 0x20; // form 2
+      break;
+    default:
+      return;
+  }
+
+  uint8_t* const sector = static_cast<uint8_t*>(buffer);
+  const uint32_t size = GetBytesPerSector(mode);
+  std::memmove(sector + offset, sector, size);
+  std::memset(sector + offset + size, 0, RAW_SECTOR_SIZE - offset - size);
+
+  std::memset(sector, 0xFF, SECTOR_SYNC_SIZE);
+  sector[0] = 0;
+  sector[SECTOR_SYNC_SIZE - 1] = 0;
+  const auto [minute, second, frame] = Position::FromLBA(lba_on_disc).ToBCD();
+  sector[12] = minute;
+  sector[13] = second;
+  sector[14] = frame;
+  sector[15] = (mode == TrackMode::Mode1) ? 1 : 2;
+  if (offset == 24)
+  {
+    std::memset(sector + 16, 0, 8);
+    sector[18] = submode;
+    sector[22] = submode;
+  }
+}
+
 static CDImage::OpenHook s_open_hook = nullptr;
 
 void CDImage::SetOpenHook(OpenHook hook)
@@ -198,7 +243,6 @@ bool CDImage::ReadRawSector(void* buffer, SubChannelQ* subq)
   {
     if (m_current_index->file_sector_size > 0)
     {
-      // TODO: This is where we'd reconstruct the header for other mode tracks.
       if (!ReadSectorFromIndex(buffer, *m_current_index, m_position_in_index))
       {
         Log_ErrorPrintf("Read of LBA %u failed", m_position_on_disc);
@@ -336,7 +380,7 @@ bool CDImage::GenerateSubChannelQ(SubChannelQ* subq, LBA lba)
   if (!index)
     return false;
 
-  const uint32_t index_offset = index->start_lba_on_disc - lba;
+  const uint32_t index_offset = lba - index->start_lba_on_disc;
   GenerateSubChannelQ(subq, *index, index_offset);
   return true;
 }

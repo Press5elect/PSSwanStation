@@ -134,6 +134,10 @@ static void SortEvent(TimingEvent* event)
       s_active_events_tail = event;
     }
   }
+
+  // The first event may have been moved nearer and still be the first.
+  if (s_active_events_head == event)
+    UpdateCPUDowncount();
 }
 
 static void AddActiveEvent(TimingEvent* event)

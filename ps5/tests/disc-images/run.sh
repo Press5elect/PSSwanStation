@@ -24,4 +24,4 @@ mapfile -t libs < <(find "$build" -name '*.a' ! -name libcore.a)
 clang++ -std=c++17 -g -fsanitize=address,undefined -fno-sanitize-recover=all -I"$src/src" -I"$src/dep/libretro-common/include" \
     "$here/test.cpp" -Wl,--start-group "${libs[@]}" -Wl,--end-group -lpthread -ldl -o "$work/test" 2> cc.log || { grep -m5 error cc.log; exit 1; }
 
-timeout 40 ./test 2> err.log || { echo "disc-images: FAILED"; grep -m5 "runtime error\|ERROR: " err.log; exit 1; }
+timeout 40 ./test 2> err.log || { echo "disc-images: FAILED"; grep -m1 -A22 "runtime error\|ERROR: " err.log; exit 1; }

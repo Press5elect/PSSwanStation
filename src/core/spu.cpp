@@ -105,6 +105,7 @@ void SPU::Reset()
   }
 
   m_transfer_fifo.Clear();
+  m_transfer_ticks_owed = 0;
   m_transfer_event->Deactivate();
   m_ram.fill(0);
   UpdateEventInterval();
@@ -169,6 +170,7 @@ bool SPU::DoState(StateWrapper& sw)
   }
 
   sw.Do(&m_transfer_fifo);
+  sw.DoEx(&m_transfer_ticks_owed, 59, 0);
   sw.DoBytes(m_ram.data(), RAM_SIZE);
 
   if (sw.IsReading())
@@ -220,15 +222,19 @@ uint16_t SPU::ReadRegister(uint32_t offset)
       return m_reverb_registers.vROUT;
 
     case 0x1F801D88 - SPU_BASE:
+      GeneratePendingSamples(); // keys taken since then are cleared from it
       return static_cast<uint16_t>(m_key_on_register);
 
     case 0x1F801D8A - SPU_BASE:
+      GeneratePendingSamples(); // keys taken since then are cleared from it
       return static_cast<uint16_t>(m_key_on_register >> 16);
 
     case 0x1F801D8C - SPU_BASE:
+      GeneratePendingSamples(); // keys taken since then are cleared from it
       return static_cast<uint16_t>(m_key_off_register);
 
     case 0x1F801D8E - SPU_BASE:
+      GeneratePendingSamples(); // keys taken since then are cleared from it
       return static_cast<uint16_t>(m_key_off_register >> 16);
 
     case 0x1F801D90 - SPU_BASE:
@@ -750,6 +756,10 @@ void ALWAYS_INLINE SPU::ExecuteFIFOWriteToRAM(TickCount& ticks)
 
 void SPU::ExecuteTransfer(TickCount ticks)
 {
+  // A game that polls the status in short steps must not make it faster.
+  ticks += m_transfer_ticks_owed;
+  m_transfer_ticks_owed = 0;
+
   const RAMTransferMode mode = m_SPUCNT.ram_transfer_mode;
 
   if (mode == RAMTransferMode::DMARead)
@@ -770,6 +780,7 @@ void SPU::ExecuteTransfer(TickCount ticks)
       return;
     }
 
+    m_transfer_ticks_owed = std::min<TickCount>(ticks, 0);
     m_SPUSTAT.transfer_busy = true;
     const TickCount ticks_until_complete =
       TickCount(m_transfer_fifo.GetSpace() * uint32_t(TRANSFER_TICKS_PER_HALFWORD)) + ((ticks < 0) ? -ticks : 0);
@@ -794,6 +805,7 @@ void SPU::ExecuteTransfer(TickCount ticks)
       return;
     }
 
+    m_transfer_ticks_owed = std::min<TickCount>(ticks, 0);
     m_SPUSTAT.transfer_busy = true;
     const TickCount ticks_until_complete =
       TickCount(m_transfer_fifo.GetSize() * uint32_t(TRANSFER_TICKS_PER_HALFWORD)) + ((ticks < 0) ? -ticks : 0);
@@ -1316,11 +1328,13 @@ int32_t SPU::Voice::Interpolate() const
   const uint8_t i  = counter.interpolation_index;
   const uint32_t s = NUM_SAMPLES_FROM_LAST_ADPCM_BLOCK + static_cast<uint32_t>(counter.sample_index.GetValue());
 
-  int32_t out     = int32_t(gauss[0x0FF - i]) * int32_t(current_block_samples[s - 3]);
-  out        += int32_t(gauss[0x1FF - i]) * int32_t(current_block_samples[s - 2]);
-  out        += int32_t(gauss[0x100 + i]) * int32_t(current_block_samples[s - 1]);
-  out        += int32_t(gauss[0x000 + i]) * int32_t(current_block_samples[s - 0]);
-  return out >> 15;
+  // Each product keeps one bit more than the sum: compared with console
+  // recordings at four pitches, every sample is the same.
+  int32_t out = (int32_t(gauss[0x0FF - i]) * int32_t(current_block_samples[s - 3])) >> 14;
+  out += (int32_t(gauss[0x1FF - i]) * int32_t(current_block_samples[s - 2])) >> 14;
+  out += (int32_t(gauss[0x100 + i]) * int32_t(current_block_samples[s - 1])) >> 14;
+  out += (int32_t(gauss[0x000 + i]) * int32_t(current_block_samples[s - 0])) >> 14;
+  return out >> 1;
 }
 
 void SPU::ReadADPCMBlock(uint16_t address, ADPCMBlock* block)

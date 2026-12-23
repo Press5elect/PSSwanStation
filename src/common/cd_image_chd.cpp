@@ -7,6 +7,7 @@
 #include "libchdr/chd.h"
 #include "log.h"
 #include "platform.h"
+#include "string_util.h"
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
@@ -146,6 +147,8 @@ public:
 
   bool ReadSubChannelQ(SubChannelQ* subq, const Index& index, LBA lba_in_index) override;
   bool HasNonStandardSubchannel() const override;
+  // A copy in memory has no room for the sub-channel.
+  bool AllowsPreload() const override { return m_stored_subchannel == StoredSubChannel::None; }
   bool SetReplacementSubChannelQ(const std::vector<uint8_t>& sbi) override
   {
     return m_sbi.LoadSBIData(sbi.data(), sbi.size(), "an .sbi made from a LibCrypt magic word");
@@ -158,7 +161,20 @@ private:
   static constexpr uint32_t CHD_CD_SECTOR_DATA_SIZE = 2352 + 96, CHD_CD_TRACK_ALIGNMENT = 4;
 
   bool ReadHunk(uint32_t hunk_index);
+  // The sub-channel Q the file keeps beside a sector (96 bytes of eight
+  // channels, each in 12 bytes or bit by bit).
+  enum class StoredSubChannel : uint8_t
+  {
+    None,
+    Separate,
+    Interleaved
+  };
+  bool ReadStoredSubChannelQ(StoredSubChannel kind, SubChannelQ* subq, const Index& index, LBA lba_in_index);
+  void FindStoredSubChannel();
+  // A CHD that holds only the differences from another: that one, in its folder.
+  chd_file* OpenParent(const char* filename);
 
+  StoredSubChannel m_stored_subchannel = StoredSubChannel::None;
   RFILE* m_fp = nullptr;
   chd_file* m_chd = nullptr;
   uint32_t m_hunk_size = 0;
@@ -190,6 +206,11 @@ bool CDImageCHD::Open(const char* filename, Common::Error* error)
   }
 
   chd_error err = chd_open_file(m_fp, CHD_OPEN_READ, nullptr, &m_chd);
+  if (err == CHDERR_REQUIRES_PARENT)
+  {
+    if (chd_file* parent = OpenParent(filename))
+      err = chd_open_file(m_fp, CHD_OPEN_READ, parent, &m_chd); // (closes the parent itself, opened or not)
+  }
   if (err != CHDERR_NONE)
   {
     Log_ErrorPrintf("Failed to open CHD '%s': %s", filename, chd_error_string(err));
@@ -386,8 +407,91 @@ bool CDImageCHD::Open(const char* filename, Common::Error* error)
   AddLeadOutIndex();
 
   m_sbi.LoadSBIFromImagePath(filename);
+  FindStoredSubChannel();
 
   return Seek(1, Position{0, 0, 0});
+}
+
+bool CDImageCHD::ReadStoredSubChannelQ(StoredSubChannel kind, SubChannelQ* subq, const Index& index, LBA lba_in_index)
+{
+  const uint32_t disc_frame = static_cast<LBA>(index.file_offset) + lba_in_index;
+  const uint32_t hunk_index = disc_frame / m_sectors_per_hunk;
+  if (m_current_hunk_index != hunk_index && !ReadHunk(hunk_index))
+    return false;
+
+  const uint8_t* const channels =
+    &m_hunk_buffer[(disc_frame % m_sectors_per_hunk) * CHD_CD_SECTOR_DATA_SIZE + RAW_SECTOR_SIZE];
+  if (kind == StoredSubChannel::Separate)
+  {
+    std::memcpy(subq->data.data(), channels + SUBCHANNEL_BYTES_PER_FRAME, SUBCHANNEL_BYTES_PER_FRAME);
+  }
+  else
+  {
+    subq->data.fill(0);
+    for (uint32_t bit = 0; bit < 96; bit++)
+      subq->data[bit / 8] |= static_cast<uint8_t>(((channels[bit] >> 6) & 1) << (7 - (bit % 8)));
+  }
+
+  // Nothing kept for this sector.
+  return std::any_of(subq->data.begin(), subq->data.end(), [](uint8_t value) { return value != 0; });
+}
+
+void CDImageCHD::FindStoredSubChannel()
+{
+  // Taken only when the first sectors' checksums are right: what a file says
+  // of its sub-channel says nothing about what is in it.
+  const Index* index = nullptr;
+  for (const Index& it : m_indices)
+  {
+    if (it.track_number == 1 && it.index_number == 1)
+      index = &it;
+  }
+  if (!index || index->length < 16)
+    return;
+
+  for (const StoredSubChannel kind : {StoredSubChannel::Separate, StoredSubChannel::Interleaved})
+  {
+    uint32_t right = 0;
+    for (uint32_t i = 0; i < 16; i++)
+    {
+      SubChannelQ subq;
+      right += ReadStoredSubChannelQ(kind, &subq, *index, i) && subq.IsCRCValid();
+    }
+    if (right >= 12)
+    {
+      m_stored_subchannel = kind;
+      Log_InfoPrintf("The CHD keeps the disc's sub-channel, used");
+      return;
+    }
+  }
+}
+
+chd_file* CDImageCHD::OpenParent(const char* filename)
+{
+  chd_header child;
+  if (chd_read_header(filename, &child) != CHDERR_NONE)
+    return nullptr;
+
+  const std::string path(filename);
+  const size_t slash = path.find_last_of("/\\");
+  FileSystem::FindResultsArray files;
+  FileSystem::FindFiles((slash == std::string::npos) ? "." : path.substr(0, slash).c_str(), "*",
+                        FILESYSTEM_FIND_FILES | FILESYSTEM_FIND_HIDDEN_FILES, &files);
+  for (const FILESYSTEM_FIND_DATA& file : files)
+  {
+    chd_header header;
+    chd_file* parent = nullptr;
+    const size_t length = file.FileName.size();
+    if (length > 4 && StringUtil::Strcasecmp(file.FileName.c_str() + length - 4, ".chd") == 0 && file.FileName != path &&
+        chd_read_header(file.FileName.c_str(), &header) == CHDERR_NONE &&
+        std::memcmp(header.sha1, child.parentsha1, sizeof(header.sha1)) == 0 &&
+        chd_open(file.FileName.c_str(), CHD_OPEN_READ, nullptr, &parent) == CHDERR_NONE)
+    {
+      Log_InfoPrintf("'%s' is the parent of '%s'", file.FileName.c_str(), filename);
+      return parent;
+    }
+  }
+  return nullptr;
 }
 
 bool CDImageCHD::ReadSubChannelQ(SubChannelQ* subq, const Index& index, LBA lba_in_index)
@@ -395,14 +499,18 @@ bool CDImageCHD::ReadSubChannelQ(SubChannelQ* subq, const Index& index, LBA lba_
   if (m_sbi.GetReplacementSubChannelQ(index.start_lba_on_disc + lba_in_index, subq))
     return true;
 
-  // TODO: Read subchannel data from CHD
+  if (m_stored_subchannel != StoredSubChannel::None && index.file_sector_size > 0 &&
+      ReadStoredSubChannelQ(m_stored_subchannel, subq, index, lba_in_index))
+  {
+    return true;
+  }
 
   return CDImage::ReadSubChannelQ(subq, index, lba_in_index);
 }
 
 bool CDImageCHD::HasNonStandardSubchannel() const
 {
-  return (m_sbi.GetReplacementSectorCount() > 0);
+  return (m_sbi.GetReplacementSectorCount() > 0) || m_stored_subchannel != StoredSubChannel::None;
 }
 
 // CHD stores CD audio sectors in big-endian byte order, so on
@@ -452,6 +560,7 @@ bool CDImageCHD::ReadSectorFromIndex(void* buffer, const Index& index, LBA lba_i
   else
     std::memcpy(buffer, &m_hunk_buffer[hunk_offset], RAW_SECTOR_SIZE);
 
+  RebuildSector(buffer, index.mode, index.start_lba_on_disc + lba_in_index);
   return true;
 }
 

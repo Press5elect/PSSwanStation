@@ -45,10 +45,10 @@ bool ISOReader::ReadPVD()
       return false;
 
     const ISOVolumeDescriptorHeader* header = reinterpret_cast<ISOVolumeDescriptorHeader*>(buffer);
-    if (header->type_code != 1)
-      continue;
-    else if (header->type_code == 255)
+    if (std::memcmp(buffer + 1, "CD001", 5) != 0 || header->type_code == 255)
       break;
+    else if (header->type_code != 1)
+      continue;
 
     std::memcpy(&m_pvd, buffer, sizeof(ISOPrimaryVolumeDescriptor));
     return true;
@@ -146,7 +146,7 @@ std::optional<ISOReader::ISODirectoryEntry> ISOReader::LocateFile(const char* pa
       {
         // compare filename
         if (!FilenamesEqual(de_filename, path_component_start, path_component_length) ||
-            de_filename[path_component_length] != ';')
+            (de->filename_length != path_component_length && de_filename[path_component_length] != ';'))
         {
           continue;
         }

@@ -144,8 +144,24 @@ TickCount GetMaxSliceTicks(void)
   return s_max_slice_ticks;
 }
 
-void UpdateOverclock(void)
+void UpdateOverclock(const Settings* before)
 {
+  if (before)
+  {
+    // What has passed is counted at the clock it passed at.
+    const bool active = g_settings.cpu_overclock_active;
+    const uint32_t numerator = g_settings.cpu_overclock_numerator, denominator = g_settings.cpu_overclock_denominator;
+    g_settings.cpu_overclock_active = before->cpu_overclock_active;
+    g_settings.cpu_overclock_numerator = before->cpu_overclock_numerator;
+    g_settings.cpu_overclock_denominator = before->cpu_overclock_denominator;
+    g_gpu->SynchronizeCRTC();
+    g_spu.GeneratePendingSamples();
+    g_timers.Settle();
+    g_settings.cpu_overclock_active = active;
+    g_settings.cpu_overclock_numerator = numerator;
+    g_settings.cpu_overclock_denominator = denominator;
+  }
+
   g_ticks_per_second = ScaleTicksToOverclock(MASTER_CLOCK);
   s_max_slice_ticks = ScaleTicksToOverclock(MASTER_CLOCK / 10);
   g_spu.CPUClockChanged();

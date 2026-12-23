@@ -2173,9 +2173,9 @@ struct retro_core_option_v2_definition option_defs_us[] = {
   {"swanstation_Hacks_OldMDECRoutines",
    "Use Old MDEC Routines",
    NULL,
-   "Use old routines for MDEC content. The newer routines may look better with some games, worse with others. "
-   "As VRAM write texture replacements require either the old or new routines to function, it's adviced to toggle "
-   "this setting to the routines required.",
+   "Only for texture packs made with the older film decoder. Films are normally decoded with the console's own "
+   "arithmetic. A pack that replaces pictures written to video memory finds them by what the decoder gave when it was "
+   "made: with this enabled, the older routines are used while such a pack is loaded, and only then.",
    NULL,
    "advanced",
    {

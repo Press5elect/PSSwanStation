@@ -32,6 +32,7 @@ private:
   static constexpr uint32_t DATA_OUT_FIFO_SIZE = 768;
   static constexpr uint32_t NUM_BLOCKS = 6;
   static constexpr TickCount TICKS_PER_BLOCK = 448;
+  static constexpr uint32_t MONO_WORDS_WAITED_FOR = 32;
 
   enum DataOutputDepth : uint8_t
   {
@@ -103,6 +104,8 @@ private:
   uint32_t ReadDataRegister();
   void WriteCommandRegister(uint32_t value);
   void Execute();
+
+  static bool UseOldRoutines();
 
   bool HandleDecodeMacroblockCommand();
   void HandleSetQuantTableCommand();

@@ -147,6 +147,35 @@ Build 33
     switches something on as "true" does.
   - Texture packs: a folder "dumps" is left out, as "dump" is.
   - Cue sheets and M3U lists that begin with a UTF-8 mark open.
+  - Films are decoded with the console's own arithmetic. Compared with a
+    console's picture of 320 x 240: 39 of 76800 pixels differ, each by one
+    step of colour, where 61626 did. In 24 bits, 180 of 115200 values. "Use
+    Old MDEC Routines" (Settings, Console, CPU) is now only for texture
+    packs that replace pictures in video memory, and used only with one.
+  - Grey films take the console's time, and a game that fetches them by DMA
+    gets whole blocks.
+  - Sound is interpolated as the console does it: 512 of 512 samples of
+    four console recordings are the same, where 56 to 103 differed by one.
+  - A game that asks the sound processor over and over whether its data has
+    arrived no longer makes it arrive sooner, and reads back the voices it
+    started as the console gives them.
+  - Music tracks at the drive's double speed play twice as fast, a drive
+    that changes speed while it reads goes on at the new speed, and a
+    command with too many parameters is refused.
+  - With the processor overclocked, a change of clock while playing no
+    longer moves the timers and the sound.
+  Disc images
+  - Sectors stored short (2048, 2324, 2332 or 2336 bytes: most .iso files,
+    MODE1/2048 and others in a cue sheet) are made whole, so a program that
+    reads whole sectors finds their headers.
+  - Cue sheets: remarks, and lines of other tools, no longer stop a disc
+    from opening, and sound tracks in .wav files play.
+  - .bin and .ecm files are as long as they are: the last two seconds of the
+    disc were missing.
+  - A .chd made from another (a "parent") opens when the other is in the
+    same folder. The sub-channel that some .chd files keep is used.
+  - A .ppf patch reaches the sectors it names, and one with a part past the
+    disc's end is applied without that part.
   - The compiler could leave out a write to one bit of a register. It no
     longer may: found in the timers, and possible anywhere in the emulator.
   Changed

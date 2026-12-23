@@ -449,20 +449,20 @@ bool CDImageEcm::Open(const char* filename, Common::Error* error)
     return false;
   }
 
-  m_lba_count = disc_offset / RAW_SECTOR_SIZE;
+  const uint32_t file_sectors = disc_offset / RAW_SECTOR_SIZE;
   if ((disc_offset % RAW_SECTOR_SIZE) != 0)
     Log_WarningPrintf("ECM image is misaligned with offset %u", disc_offset);
-  if (m_lba_count == 0)
+  if (file_sectors == 0)
     return false;
 
   SubChannelQ::Control control = {};
   TrackMode mode = TrackMode::Mode2Raw;
   control.data = mode != TrackMode::Audio;
 
-  // Two seconds default pregap.
+  // Two seconds default pregap, not in the file (silence).
   const uint32_t pregap_frames = 2 * FRAMES_PER_SECOND;
+  m_lba_count = pregap_frames + file_sectors;
   Index pregap_index = {};
-  pregap_index.file_sector_size = RAW_SECTOR_SIZE;
   pregap_index.start_lba_on_disc = 0;
   pregap_index.start_lba_in_track = static_cast<LBA>(-static_cast<int32_t>(pregap_frames));
   pregap_index.length = pregap_frames;
@@ -482,14 +482,14 @@ bool CDImageEcm::Open(const char* filename, Common::Error* error)
   data_index.track_number = 1;
   data_index.index_number = 1;
   data_index.start_lba_in_track = 0;
-  data_index.length = m_lba_count;
+  data_index.length = file_sectors;
   data_index.mode = mode;
   data_index.control.bits = control.bits;
   m_indices.push_back(data_index);
 
   // Assume a single track.
   m_tracks.push_back(
-    Track{static_cast<uint32_t>(1), data_index.start_lba_on_disc, static_cast<uint32_t>(0), m_lba_count, mode, control});
+    Track{static_cast<uint32_t>(1), data_index.start_lba_on_disc, static_cast<uint32_t>(1), m_lba_count, mode, control});
 
   AddLeadOutIndex();
 
