@@ -5,6 +5,7 @@
 #include "common/string_util.h"
 #include "common/timer.h"
 #include "core/host_interface.h"
+#include "gpu_types.h"
 #include "host_interface.h"
 #include "settings.h"
 #include "xxhash.h"
@@ -334,6 +335,51 @@ void TextureReplacements::DumpTextureBlock(uint32_t bits, uint64_t hash, const u
     Log_InfoPrintf("Wrote out texture block %s", path.c_str());
 }
 
+static constexpr size_t MAX_TEXUPLOADS_SEEN = 4096;
+static constexpr char TEXUPLOAD_SEEN_FORMAT[] = "P%u %016" PRIX64 " %ux%u at %u,%u: %u,%u %ux%u %016" PRIX64;
+
+std::string TextureReplacements::TexuploadPlacesPath() const
+{
+  return GetSourceDirectory() + FS_OSPATH_SEPARATOR_STR "texupload-places.txt";
+}
+
+std::vector<TextureReplacements::TexuploadSeen> TextureReplacements::GetTexuploadsSeen() const
+{
+  std::vector<TexuploadSeen> seen;
+  for (const std::string& line : m_texuploads_seen)
+  {
+    TexuploadSeen t{};
+    if (std::sscanf(line.c_str(), "P%u %16" SCNx64 " %ux%u at %u,%u: %u,%u %ux%u %16" SCNx64, &t.bits, &t.upload_hash,
+                    &t.upload_width, &t.upload_height, &t.upload_x, &t.upload_y, &t.offset_x, &t.offset_y,
+                    &t.rect_width, &t.rect_height, &t.texels) == 11)
+      seen.push_back(t);
+  }
+  return seen;
+}
+
+void TextureReplacements::KeepTexuploadsSeen(const std::vector<TexuploadSeen>& seen)
+{
+  std::string lines;
+  for (const TexuploadSeen& t : seen)
+  {
+    if (m_texuploads_seen.size() >= MAX_TEXUPLOADS_SEEN)
+      break;
+    const std::string line = StringUtil::StdStringFromFormat(
+      TEXUPLOAD_SEEN_FORMAT, t.bits, t.upload_hash, t.upload_width, t.upload_height, t.upload_x, t.upload_y, t.offset_x,
+      t.offset_y, t.rect_width, t.rect_height, t.texels);
+    if (m_texuploads_seen.insert(line).second)
+      lines += line + "\n";
+  }
+  if (lines.empty())
+    return;
+  // (A pack on a drive that cannot be written: known for this run only.)
+  if (FILE* file = std::fopen(TexuploadPlacesPath().c_str(), "ab"))
+  {
+    std::fwrite(lines.data(), 1, lines.size(), file);
+    std::fclose(file);
+  }
+}
+
 void TextureReplacements::Reload()
 {
   m_vram_write_replacements.clear();
@@ -341,6 +387,8 @@ void TextureReplacements::Reload()
   m_texture_blocks_dumped.clear();
   m_texpage_names.clear();
   m_texpage_paths.clear();
+  m_texupload_sizes.clear();
+  m_texuploads_seen.clear();
   m_generation++;
 
   if (g_settings.texture_replacements.AnyReplacementsEnabled())
@@ -348,8 +396,26 @@ void TextureReplacements::Reload()
   else if (!m_game_id.empty())
     Log_InfoPrintf("Texture replacement off (texture blocks and VRAM write replacements); '%s' not read",
                    GetSourceDirectory().c_str());
-  if (!m_texpage_names.empty())
-    Log_InfoPrintf("Texpage hash finder: %zu texpage- names in the pack", m_texpage_names.size());
+  const size_t uploads = static_cast<size_t>(
+    std::count_if(m_texpage_names.begin(), m_texpage_names.end(), [](const TexpageName& n) { return n.upload; }));
+  if (m_texpage_names.size() > uploads)
+    Log_InfoPrintf("Texpage hash finder: %zu texpage- names in the pack", m_texpage_names.size() - uploads);
+  if (uploads > 0)
+  {
+    if (const auto data = FileSystem::ReadBinaryFile(TexuploadPlacesPath().c_str()))
+    {
+      const std::string text(data->begin(), data->end());
+      for (size_t at = 0; at < text.size() && m_texuploads_seen.size() < MAX_TEXUPLOADS_SEEN;)
+      {
+        const size_t end = std::min(text.find('\n', at), text.size());
+        if (end > at)
+          m_texuploads_seen.insert(text.substr(at, end - at));
+        at = end + 1;
+      }
+    }
+    Log_InfoPrintf("%zu texupload- names in the pack, %zu places of theirs known from before", uploads,
+                   m_texuploads_seen.size());
+  }
 
   if (g_settings.texture_replacements.preload_textures)
     PreloadTextures();
@@ -425,20 +491,26 @@ bool TextureReplacements::ParseReplacementFilename(const std::string& filename,
 
 bool TextureReplacements::ParseTexpageName(const char* title, TexpageName* out)
 {
-  if (StringUtil::Strncasecmp(title, "texpage-P", 9) != 0)
-    return false;
   TexpageName n{};
+  n.upload = StringUtil::Strncasecmp(title, "texupload-P", 11) == 0;
+  if (!n.upload && StringUtil::Strncasecmp(title, "texpage-P", 9) != 0)
+    return false;
   char texture[17] = {}, palette[17] = {};
   int end = 0;
-  if (std::sscanf(title + 9, "%u-%16[0-9a-fA-F]-%16[0-9a-fA-F]-%ux%u-%u-%u-%ux%u-P%u-%u.%n", &n.bits, texture, palette,
+  if (std::sscanf(title + (n.upload ? 11 : 9), "%u-%16[0-9a-fA-F]-%16[0-9a-fA-F]-%ux%u-%u-%u-%ux%u-P%u-%u.%n", &n.bits, texture, palette,
                   &n.source_width, &n.source_height, &n.offset_x, &n.offset_y, &n.rect_width, &n.rect_height,
                   &n.palette_first, &n.palette_last, &end) != 11 ||
       end == 0)
     return false;
   if ((n.bits != 4 && n.bits != 8) || std::strlen(texture) != 16 || std::strlen(palette) != 16 ||
       n.source_width == 0 || n.source_height == 0 || n.rect_width == 0 || n.rect_height == 0 ||
-      // A page is 256 texels each way.
-      n.offset_x > 255 || n.offset_y > 255 || n.rect_width > 256 || n.rect_height > 256 ||
+      // A page is 256 texels each way; an upload's rectangle lies within the upload.
+      n.rect_width > 256 || n.rect_height > 256 ||
+      (n.upload ? (n.source_width > VRAM_WIDTH || n.source_height > VRAM_HEIGHT ||
+                   n.offset_x >= n.source_width * (16 / n.bits) || n.offset_y >= n.source_height ||
+                   n.offset_x + n.rect_width > n.source_width * (16 / n.bits) ||
+                   n.offset_y + n.rect_height > n.source_height) :
+                  (n.offset_x > 255 || n.offset_y > 255)) ||
       n.palette_first > n.palette_last || n.palette_last >= (n.bits == 4 ? 16u : 256u))
     return false;
   n.texture_hash = std::strtoull(texture, nullptr, 16);
@@ -463,7 +535,7 @@ void TextureReplacements::FindTextures(const std::string& dir)
     {
       const char* title = std::strrchr(fd.FileName.c_str(), '/');
       title = title ? title + 1 : fd.FileName.c_str();
-      // texpage-...: its name kept for the hash finder (HasTexpageNames).
+      // texpage-... or texupload-...: its name kept (HasTexpageNames).
       TexpageName texpage;
       if (ParseTexpageName(title, &texpage) &&
           !is_dumped)
@@ -473,6 +545,8 @@ void TextureReplacements::FindTextures(const std::string& dir)
         {
           m_texpage_names.push_back(texpage);
           m_texpage_paths.push_back(fd.FileName);
+          if (texpage.upload)
+            m_texupload_sizes.insert((texpage.source_width << 16) | texpage.source_height);
         }
         else
           texpage_names_unused++;
@@ -522,7 +596,7 @@ void TextureReplacements::FindTextures(const std::string& dir)
                  g_settings.texture_replacements.enable_texture_blocks ? "on" : "off",
                  g_settings.texture_replacements.enable_vram_write_replacements ? "on" : "off");
   if (texpage_names_unused > 0)
-    Log_WarningPrintf("Texpage hash finder: %zu texpage- names in the pack, not shown while texture blocks "
+    Log_WarningPrintf("Texpage hash finder: %zu texpage- and texupload- names in the pack, not shown while texture blocks "
                       "(\"HD Texture Packs\") are off",
                       texpage_names_unused);
 }

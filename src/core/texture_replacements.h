@@ -87,8 +87,26 @@ public:
     uint32_t offset_x, offset_y;
     uint32_t rect_width, rect_height;
     uint32_t palette_first, palette_last;
+    bool upload; // texupload-: the rectangle is of an upload of source size, the texture hash of all of it
   };
+  // Where an upload's named rectangle was seen in video memory, and the hash of the halfwords it lies
+  // in there: kept in the pack's folder (texupload-places.txt), as a state loaded later has the
+  // texture but not its upload.
+  struct TexuploadSeen
+  {
+    uint64_t upload_hash;
+    uint32_t upload_width, upload_height, upload_x, upload_y; // halfwords, rows
+    uint32_t bits, offset_x, offset_y, rect_width, rect_height;
+    uint64_t texels;
+  };
+  std::vector<TexuploadSeen> GetTexuploadsSeen() const;
+  void KeepTexuploadsSeen(const std::vector<TexuploadSeen>& seen);
   bool HasTexpageNames() const { return !m_texpage_names.empty(); }
+  // Whether a texupload- name is of an upload this size (halfwords x rows).
+  bool IsTexuploadSize(uint32_t width, uint32_t height) const
+  {
+    return !m_texupload_sizes.empty() && m_texupload_sizes.count((width << 16) | height) != 0;
+  }
   const std::vector<TexpageName>& GetTexpageNames() const { return m_texpage_names; }
   // The picture of GetTexpageNames()[index] (gpu_hw_texture_pages.cpp).
   bool LoadTexpage(size_t index, TextureReplacementTexture* out) const;
@@ -116,6 +134,7 @@ private:
   static bool ParseReplacementFilename(const std::string& filename, TextureReplacementHash* replacement_hash,
                                        ReplacmentType* replacement_type);
 
+  std::string TexuploadPlacesPath() const;
   std::string GetSourceDirectory() const;
 
   TextureReplacementHash GetVRAMWriteHash(uint32_t width, uint32_t height, const void* pixels) const;
@@ -140,6 +159,8 @@ private:
   std::unordered_map<uint64_t, bool> m_texture_blocks_dumped;
   std::vector<TexpageName> m_texpage_names;
   std::vector<std::string> m_texpage_paths; // the file of each name
+  std::unordered_set<std::string> m_texuploads_seen; // the lines of texupload-places.txt
+  std::unordered_set<uint32_t> m_texupload_sizes; // (width << 16) | height of the texupload- names' uploads
   uint32_t m_generation = 1;
 };
 

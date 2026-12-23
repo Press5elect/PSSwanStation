@@ -63,6 +63,21 @@ struct GPU_HW::TextureBlockState
     std::vector<uint32_t> names;   // indices into the pack's names
   };
   std::vector<TexpageRect> texpage_rects[2];
+  // texupload- pictures: the names of each upload (by its size and hash), and where in video memory
+  // the rectangles they name were uploaded, by depth and the 64 x 256 page they start in. A place
+  // shows its picture while its texels are those of the upload.
+  struct TexuploadPlace
+  {
+    uint32_t name;
+    uint32_t x, y;      // the rectangle's corner: x in texels of its depth, y in rows of video memory
+    uint64_t texels;    // hash of the halfwords it lies in, as uploaded
+  };
+  std::unordered_map<uint64_t, std::vector<uint32_t>> texupload_names;
+  std::vector<uint32_t> texupload_sizes;  // (width << 16) | height
+  std::array<std::vector<TexuploadPlace>, 32> texupload_places[2];
+  uint32_t texupload_num_places = 0;
+  uint32_t texupload_look = ~0u; // pages (a bit each) whose corner may hold an upload not seen here
+  uint64_t texupload_looked = 0; // when a state was last loaded (Common::Timer::Value)
   uint32_t texpage_generation = 0;
   struct Hashed
   {
@@ -70,7 +85,7 @@ struct GPU_HW::TextureBlockState
     uint64_t hash;
     bool valid; // not drawn by the GPU
   };
-  std::unordered_map<uint64_t, Hashed> texpage_textures, texpage_palettes;
+  std::unordered_map<uint64_t, Hashed> texpage_textures, texpage_palettes, texupload_textures;
   // The names whose pictures were shown (each said once in the log, the first 100), and a count
   // said when the game stops.
   std::unordered_set<uint32_t> texpage_shown;

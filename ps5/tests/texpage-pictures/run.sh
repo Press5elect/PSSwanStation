@@ -38,6 +38,14 @@
 #  12 a resolution scale changed while the game runs is drawn at;
 #  13 with Downsampling "Adaptive" the game runs on (it ended there: two of
 #     its shaders read a texture the renderer does not give them).
+#  14 texupload- names (the hash of a whole upload, the rectangle within it):
+#     shown, also when the upload came before anything textured was drawn,
+#     when another part of it was written over since, when it lies elsewhere
+#     than at a page's corner, and when the setting is turned on after it;
+#     also in another run that resumes the game's state (where the upload
+#     lay is kept in the pack's folder, texupload-places.txt);
+#     not shown when the hash is not the upload's, when its rectangle was
+#     written over, or when the shape reads beyond it.
 #   5 a picture that cannot be read is not shown, and the game goes on.
 # Needs the PC build (build-host), python3 with Pillow, pycdlib and a C compiler.
 #
@@ -79,6 +87,9 @@ python3 "$ps5/tools/make-test-disc.py" "$work/copy/Page Test (Europe).cue" --ser
     --texpage-copy >/dev/null
 python3 "$ps5/tools/make-test-disc.py" "$work/polygon/Page Test (Europe).cue" --serial $serial --texpage "$work/polygon" \
     --texpage-polygon >/dev/null
+mkdir -p "$work/early"
+python3 "$ps5/tools/make-test-disc.py" "$work/early/Page Test (Europe).cue" --serial $serial --texpage "$work/early" \
+    --texpage-early >/dev/null
 # The sprite's rectangle: 128 x 128 texels at 0,0 of the 4-bit page, 32 halfwords a row.
 python3 - "$work" <<'PY'
 import sys
@@ -100,6 +111,7 @@ rect65=$("$work/hash" "$work/rect65.bin")
 clut49=$("$work/hash" "$work/clut4-9.bin")
 clut05=$("$work/hash" "$work/clut0-5.bin")
 clut=$("$work/hash" "$work/clut.bin")
+page=$("$work/hash" "$work/page.bin")
 python3 - "$work/picture.png" <<'PY'
 import sys
 from PIL import Image
@@ -115,7 +127,7 @@ PY
 # run NAME ENABLE [FILE...]: the game with these pack files; the screen in NAME.png
 # (the disc in $disc_dir)
 # ($extra: more lines of options.cfg, $steps: of the script)
-disc_dir=$games extra= steps= game_file="Page Test (Europe).cue"
+disc_dir=$games extra= steps= frontend= game_file="Page Test (Europe).cue"
 run()
 {
     local name=$1 enable=$2 root="$work/root-$1"
@@ -128,6 +140,7 @@ run()
         else cp -- "$work/picture.png" "$root/textures/$serial/$f"; fi
     done
     printf 'splash = 0\nseen_build = 1000000\nupdate_check = 0\ncovers = 0\n' > "$root/frontend.cfg"
+    printf '%s' "$frontend" >> "$root/frontend.cfg"
     printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_EnableTextureBlocks = "%s"\n' \
         "$enable" > "$root/data/options.cfg"
     printf '%s' "$extra" >> "$root/data/options.cfg"
@@ -223,6 +236,67 @@ echo "  the copy: $g green, $m magenta"
 check "a rectangle a row larger than the polygon reads: shown (log)" "$(shown "$rect65-$clut" copy)"
 check "the same texels elsewhere, other texels around: shown (log)" "$(grep -q "Texpage picture shown by the texels it matched before: texpage-P4-$rect65-$clut-.*, at 0,128 of page 640,0" "$work/root-copy/psswanstation-boot.log" && echo 1 || echo 0)"
 check "the same texels elsewhere, other texels around: on the screen" "$([[ $g -gt 300 && $m -gt 300 ]] && echo 1 || echo 0)"
+
+# 14: texupload- names. The page is one upload of 64 x 256 halfwords; the third disc's copy one of
+# 16 x 64 at 0,128 of it, over what the first upload had there.
+uploaded() { grep -q "Texpage picture shown: texupload-P4-$1" "$work/root-$2/psswanstation-boot.log" && echo 1 || echo 0; }
+up="texupload-P4-$page-$clut-64x256-0-0-128x128-P0-15.png"
+run upload true "$up"
+read -r g m left < <(colours upload)
+check "an upload's rectangle: shown ($g green, $m magenta)" $((g > 2000 && m > 2000 && left == 1 && $(uploaded "$page-$clut" upload)))
+check "an upload's rectangle: the name counted" "$(grep -q "1 texupload- names in the pack" "$work/root-upload/psswanstation-boot.log" && echo 1 || echo 0)"
+disc_dir="$work/early"
+run uploadearly true "$up"
+disc_dir=$games
+read -r g m left < <(colours uploadearly)
+check "uploaded before anything textured was drawn: shown" $((g > 2000 && m > 2000 && left == 1))
+steps=$'300 option swanstation_TextureReplacements_EnableTextureBlocks true\n' run uploadlate false "$up"
+read -r g m left < <(colours uploadlate)
+check "the setting turned on after the upload: shown" $((g > 2000 && m > 2000 && left == 1))
+run uploadoff false "$up"
+read -r g m _ < <(colours uploadoff)
+check "off: an upload's rectangle not shown" $((g < 50 && m < 50))
+run uploadother true "texupload-P4-$rect-$clut-64x256-0-0-128x128-P0-15.png"
+read -r g m _ < <(colours uploadother)
+check "the hash of the rectangle, not of the upload: not shown" $((g < 50 && m < 50))
+run uploadbeyond true "texupload-P4-$page-$clut-64x256-0-0-64x64-P0-15.png"
+read -r g m _ < <(colours uploadbeyond)
+check "a shape reading beyond an upload's rectangle: not shown, said why" $((g < 50 && m < 50 && $(grep -c "Texpage picture not shown: texupload-P4-$page-$clut-.*beyond the rectangle" "$work/root-uploadbeyond/psswanstation-boot.log") == 1))
+disc_dir="$work/copy"
+run uploadpart true "$up"
+read -r g m _ < <(colours uploadpart)
+# (green and magenta lie anyhow here: the polygons show the picture's left half as well)
+check "another part of the upload written over since: shown ($g green, $m magenta)" $((g > 2000 && m > 2000))
+# resumed NAME: the game left and resumed in another run, whose uploads came before it
+resumed()
+{
+    local root="$work/root-$1"
+    rm -f "$root/$1.png"
+    printf '100 shot %s\n' "$1" > "$root/script.txt"
+    SWANSTATION_RESUME=1 SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_SCRIPT="$root/script.txt" \
+        SWANSTATION_FRAMES=120 SWANSTATION_SIZE=1280x720 SWANSTATION_GAME="$disc_dir/$game_file" \
+        timeout 300 "$build/swanstation" > "$root/run.log" 2>&1 || true
+    grep -q "state: slot .* loaded" "$root/psswanstation-boot.log" || echo "  (no state was loaded)"
+}
+frontend=$'auto_save = 1\n' run uploadstate true "$up"
+places="$work/root-uploadstate/textures/$serial/texupload-places.txt"
+check "where the upload lay is kept with the pack" "$(grep -q "^P4 $page 64x256 at 640,0: 0,0 128x128 [0-9A-F]*$" "$places" && echo 1 || echo 0)"
+resumed uploadstate
+read -r g m _ < <(colours uploadstate)
+check "resumed in another run, the upload partly written over: shown" $((g > 2000 && m > 2000))
+# a file of nonsense, and places outside video memory: nothing shown for them, and the game goes on
+printf 'P4 %s 64x256 at 4294967295,4294967295: 0,0 128x128 0\nP4 %s 64x256 at 640,0: 0,0 128x128 0123456789ABCDEF\n\nx\nP4' \
+    "$page" "$page" > "$places"
+resumed uploadstate
+read -r g m _ < <(colours uploadstate)
+check "a damaged list of places: not shown, the game runs on" $((g < 50 && m < 50))
+run uploadcopy true "texupload-P4-$rect64-$clut-16x64-0-0-64x64-P0-15.png"
+read -r g m < <(lower uploadcopy)
+check "an upload within a page: shown where it lies ($g green, $m magenta)" $((g > 300 && m > 300 && $(uploaded "$rect64-$clut" uploadcopy)))
+run uploadover true "texupload-P4-$page-$clut-64x256-0-128-64x64-P0-15.png"
+read -r g m < <(lower uploadover)
+check "an upload's rectangle written over since: not shown" $((g < 50 && m < 50))
+disc_dir=$games
 
 disc_dir="$work/polygon"
 run unknown true "texpage-P4-0123456789ABCDEF-$clut-64x256-0-0-64x65-P0-15.png"

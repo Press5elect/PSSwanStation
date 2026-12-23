@@ -43,6 +43,7 @@
 
 #include "gpu_hw_texture_blocks.h"
 #include "common/log.h"
+#include "common/timer.h"
 #include "stb_image_resize.h"
 #include "texture_replacements.h"
 #include "xxhash.h"
@@ -234,6 +235,10 @@ void GPU_HW::TextureBlocksFill(uint32_t x, uint32_t y, uint32_t width, uint32_t 
 void GPU_HW::TextureBlocksUpdate(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const void* data,
                                  bool set_mask, bool check_mask)
 {
+  // An upload a texupload- name may be of can come long before the first textured shape.
+  const bool texupload = g_texture_replacements.IsTexuploadSize(width, height);
+  if (texupload)
+    UpdateTextureBlocksActive();
   if (!m_texture_blocks_active)
     return;
   TextureBlockState& s = *m_texture_blocks;
@@ -245,6 +250,17 @@ void GPU_HW::TextureBlocksUpdate(uint32_t x, uint32_t y, uint32_t width, uint32_
     TexpageFinderUpload(x, y, width, height, data);
   // With the mask test, pixels the GPU drew may have been kept.
   TouchTiles(s, x, y, width, height, check_mask ? -1 : 1);
+  if (texupload)
+    NoteTexupload(x, y, width, height, static_cast<const uint16_t*>(data), set_mask);
+  else if (width == VRAM_WIDTH && height == VRAM_HEIGHT && !s.texupload_names.empty())
+  {
+    // A state loaded: its uploads may not have been seen here. (Not at every step of Rewind: those
+    // states are of this run, whose uploads were.)
+    const Common::Timer::Value now = Common::Timer::GetValue();
+    if (now - s.texupload_looked >= Common::Timer::ConvertSecondsToValue(1.0))
+      s.texupload_look = ~0u;
+    s.texupload_looked = now;
+  }
 }
 
 void GPU_HW::TextureBlocksCopy(uint32_t src_x, uint32_t src_y, uint32_t dst_x, uint32_t dst_y, uint32_t width,

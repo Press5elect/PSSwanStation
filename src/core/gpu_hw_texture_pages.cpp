@@ -1,4 +1,4 @@
-// PSSwanStation - texture packs of texpage-*.png pictures.
+// PSSwanStation - texture packs of texpage-*.png and texupload-*.png pictures.
 //
 // Such a pack names each picture
 //   texpage-P<4|8>-<texture hash>-<palette hash>-<W>x<H>-<X>-<Y>-<W>x<H>-P<first>-<last>.png
@@ -47,6 +47,15 @@
 // palette is the picture's; one name, or names that disagree, do not.
 // Each group's files are read once, when first asked.
 //
+// The other kind of name, texupload-..., has the same fields, but its first
+// size is of an upload to video memory (halfwords x rows), the offset is
+// within that upload, and the texture hash is of all the upload's halfwords as
+// the CPU sent them. Where the upload lies is known only when it comes
+// (NoteTexupload); its rectangles are then followed there, each by a hash of
+// its own texels, as other parts of the upload may be written over since. The
+// places are kept in the pack's folder for a state loaded in a later run
+// (TextureReplacements::KeepTexuploadsSeen).
+//
 // The picture goes into the texture blocks' atlas (gpu_hw_texture_blocks.cpp),
 // in as many 256 x 256 slots as it needs (at most 4 x 4: a picture larger than
 // 1024 is made smaller, keeping its shape; its sides are made multiples of
@@ -75,6 +84,7 @@ Log_SetChannel(GPU_HW);
 
 namespace {
 constexpr uint32_t MAX_PICTURE = 1024; // 4 x 4 slots
+constexpr uint32_t MAX_UPLOAD_PLACES = 16384;
 
 // Whether the GPU drew into any of these rows' halfwords [x, x + width).
 // (State: GPU_HW::TextureBlockState, which is the renderer's own.)
@@ -124,7 +134,148 @@ uint64_t HashRect(const std::vector<uint16_t>& vram, uint32_t x, uint32_t y, uin
       data[static_cast<size_t>(row) * width + col] = vram[(y + row) * VRAM_WIDTH + (x + col) % VRAM_WIDTH];
   return XXH3_64bits(data.data(), data.size() * sizeof(uint16_t));
 }
+
+const char* KindOf(const TextureReplacements::TexpageName& n)
+{
+  return n.upload ? "texupload" : "texpage";
+}
+
+// An upload, by its size (halfwords x rows) and the hash of its halfwords.
+uint64_t UploadKey(uint32_t width, uint32_t height, uint64_t hash)
+{
+  const uint64_t parts[2] = {hash, (uint64_t(width) << 32) | height};
+  return XXH3_64bits(parts, sizeof(parts));
+}
 } // namespace
+
+// The pack's names, once a pack.
+void GPU_HW::SyncTexpageNames()
+{
+  TextureBlockState& s = *m_texture_blocks;
+  const auto& names = g_texture_replacements.GetTexpageNames();
+  const uint32_t generation = g_texture_replacements.GetGeneration();
+  if (s.texpage_generation == generation)
+    return;
+  s.texpage_generation = generation;
+  s.texpage_textures.clear();
+  s.texpage_palettes.clear();
+  s.texpage_areas.clear();
+  s.texpage_unknown.clear();
+  s.texpage_unknown_said.clear();
+  s.texpage_learned.clear();
+  s.texpage_learned_sizes.clear();
+  for (auto& rects : s.texpage_rects)
+    rects.clear();
+  s.texpage_palette_groups.clear();
+  s.texpage_shown_by_palette.clear();
+  s.texupload_names.clear();
+  s.texupload_sizes.clear();
+  s.texupload_textures.clear();
+  for (auto& depth : s.texupload_places)
+    for (auto& page : depth)
+      page.clear();
+  s.texupload_num_places = 0;
+  s.texupload_look = ~0u;
+  for (uint32_t i = 0; i < names.size(); i++)
+  {
+    const TextureReplacements::TexpageName& n = names[i];
+    if (n.upload)
+    {
+      s.texupload_names[UploadKey(n.source_width, n.source_height, n.texture_hash)].push_back(i);
+      const uint32_t size = (n.source_width << 16) | n.source_height;
+      if (std::find(s.texupload_sizes.begin(), s.texupload_sizes.end(), size) == s.texupload_sizes.end())
+        s.texupload_sizes.push_back(size);
+      continue;
+    }
+    if (n.offset_x + n.rect_width > 256 || n.offset_y + n.rect_height > 256)
+      continue; // not within a page
+    s.texpage_palette_groups[PaletteGroupKey(n)].names.push_back(i);
+    auto& rects = s.texpage_rects[n.bits == 8 ? 1 : 0];
+    auto it = std::find_if(rects.begin(), rects.end(), [&n](const TextureBlockState::TexpageRect& r) {
+      return r.u == n.offset_x && r.v == n.offset_y && r.width == n.rect_width && r.height == n.rect_height;
+    });
+    if (it == rects.end())
+      it = rects.insert(rects.end(), {n.offset_x, n.offset_y, n.rect_width, n.rect_height, {}});
+    it->names.push_back(i);
+  }
+
+  // Where uploads of these names lay before (another run of the game).
+  for (const TextureReplacements::TexuploadSeen& t : g_texture_replacements.GetTexuploadsSeen())
+  {
+    const auto uploaded = s.texupload_names.find(UploadKey(t.upload_width, t.upload_height, t.upload_hash));
+    if (uploaded == s.texupload_names.end() || t.upload_x >= VRAM_WIDTH || t.upload_y >= VRAM_HEIGHT ||
+        t.upload_x + t.upload_width > VRAM_WIDTH || t.upload_y + t.upload_height > VRAM_HEIGHT)
+      continue;
+    for (const uint32_t i : uploaded->second)
+    {
+      const TextureReplacements::TexpageName& n = names[i];
+      if (n.bits == t.bits && n.offset_x == t.offset_x && n.offset_y == t.offset_y && n.rect_width == t.rect_width &&
+          n.rect_height == t.rect_height)
+        AddTexuploadPlace(i, t.upload_x, t.upload_y, t.texels);
+    }
+  }
+}
+
+// A name's rectangle of an upload at x, y, its halfwords there hashing to this.
+void GPU_HW::AddTexuploadPlace(uint32_t name, uint32_t x, uint32_t y, uint64_t texels)
+{
+  TextureBlockState& s = *m_texture_blocks;
+  const TextureReplacements::TexpageName& n = g_texture_replacements.GetTexpageNames()[name];
+  const uint32_t per_halfword = 16 / n.bits;
+  const TextureBlockState::TexuploadPlace place{name, x * per_halfword + n.offset_x, y + n.offset_y, texels};
+  auto& places = s.texupload_places[n.bits == 8 ? 1 : 0][(place.y / 256) * 16 + place.x / per_halfword / 64];
+  const bool known = std::any_of(places.begin(), places.end(), [&place](const TextureBlockState::TexuploadPlace& p) {
+    return p.name == place.name && p.x == place.x && p.y == place.y && p.texels == place.texels;
+  });
+  if (known)
+    return;
+  if (s.texupload_num_places >= MAX_UPLOAD_PLACES)
+  {
+    // A game sending its uploads to ever new places: from here on again.
+    for (auto& depth : s.texupload_places)
+      for (auto& page : depth)
+        page.clear();
+    s.texupload_num_places = 0;
+  }
+  places.push_back(place);
+  s.texupload_num_places++;
+}
+
+// An upload of a size the pack's texupload- names have, just written to video memory: when its
+// halfwords as the CPU sent them give a name's hash, where the rectangles of its names lie now.
+void GPU_HW::NoteTexupload(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const uint16_t* data,
+                           bool set_mask)
+{
+  if (x + width > VRAM_WIDTH || y + height > VRAM_HEIGHT)
+    return;
+  SyncTexpageNames();
+  TextureBlockState& s = *m_texture_blocks;
+  const uint64_t hash = XXH3_64bits(data, size_t(width) * height * sizeof(uint16_t));
+  const auto uploaded = s.texupload_names.find(UploadKey(width, height, hash));
+  if (uploaded == s.texupload_names.end())
+    return;
+
+  std::vector<uint16_t> texels;
+  std::vector<TextureReplacements::TexuploadSeen> seen;
+  for (const uint32_t i : uploaded->second)
+  {
+    // The halfwords the rectangle lies in, as video memory has them after this upload.
+    const TextureReplacements::TexpageName& n = g_texture_replacements.GetTexpageNames()[i];
+    const uint32_t per_halfword = 16 / n.bits;
+    const uint32_t first = n.offset_x / per_halfword;
+    const uint32_t count = (n.offset_x + n.rect_width + per_halfword - 1) / per_halfword - first;
+    texels.resize(size_t(count) * n.rect_height);
+    for (uint32_t row = 0; row < n.rect_height; row++)
+      for (uint32_t col = 0; col < count; col++)
+        texels[size_t(row) * count + col] =
+          data[size_t(n.offset_y + row) * width + first + col] | static_cast<uint16_t>(set_mask ? 0x8000u : 0u);
+    const uint64_t texels_hash = XXH3_64bits(texels.data(), texels.size() * sizeof(uint16_t));
+    AddTexuploadPlace(i, x, y, texels_hash);
+    seen.push_back({hash, width, height, x, y, n.bits, n.offset_x, n.offset_y, n.rect_width, n.rect_height,
+                    texels_hash});
+  }
+  g_texture_replacements.KeepTexuploadsSeen(seen);
+}
 
 bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
                            bool texture_window, uint32_t* replacement, uint32_t* replacement_slots)
@@ -135,37 +286,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
   TextureBlockState& s = *m_texture_blocks;
   const auto& names = g_texture_replacements.GetTexpageNames();
 
-  // The pack's rectangles, once a pack.
-  const uint32_t generation = g_texture_replacements.GetGeneration();
-  if (s.texpage_generation != generation)
-  {
-    s.texpage_generation = generation;
-    s.texpage_textures.clear();
-    s.texpage_palettes.clear();
-    s.texpage_areas.clear();
-    s.texpage_unknown.clear();
-    s.texpage_unknown_said.clear();
-    s.texpage_learned.clear();
-    s.texpage_learned_sizes.clear();
-    for (auto& rects : s.texpage_rects)
-      rects.clear();
-    s.texpage_palette_groups.clear();
-    s.texpage_shown_by_palette.clear();
-    for (uint32_t i = 0; i < names.size(); i++)
-    {
-      const TextureReplacements::TexpageName& n = names[i];
-      if (n.offset_x + n.rect_width > 256 || n.offset_y + n.rect_height > 256)
-        continue; // not within a page
-      s.texpage_palette_groups[PaletteGroupKey(n)].names.push_back(i);
-      auto& rects = s.texpage_rects[n.bits == 8 ? 1 : 0];
-      auto it = std::find_if(rects.begin(), rects.end(), [&n](const TextureBlockState::TexpageRect& r) {
-        return r.u == n.offset_x && r.v == n.offset_y && r.width == n.rect_width && r.height == n.rect_height;
-      });
-      if (it == rects.end())
-        it = rects.insert(rects.end(), {n.offset_x, n.offset_y, n.rect_width, n.rect_height, {}});
-      it->names.push_back(i);
-    }
-  }
+  SyncTexpageNames();
 
   const uint32_t bits = mode == 0 ? 4 : 8;
   const uint32_t page_x = m_draw_mode.texture_page_x, page_y = m_draw_mode.texture_page_y;
@@ -201,6 +322,109 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     const TextureBlockState::Hashed& older = palette_of(0, n.palette_last - n.palette_first);
     return older.hash == n.palette_hash ? older : named;
   };
+
+  // Why a name's picture is not shown, once a name and reason.
+  const auto not_shown = [&](uint32_t name, uint32_t reason, const char* why) {
+    if (!s.texpage_why_not.insert((uint64_t(name) << 8) | reason).second || s.texpage_why_not.size() > 200)
+      return;
+    const TextureReplacements::TexpageName& n = names[name];
+    Log_InfoPrintf("Texpage picture not shown: %s-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page "
+                   "%u,%u): %s",
+                   KindOf(n), n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width,
+                   n.rect_height, page_x, page_y, why);
+  };
+
+  // The rectangles of uploads (texupload- names) in this page.
+  int upload = -1;
+  uint32_t upload_u = 0, upload_v = 0;
+  if (!s.texupload_names.empty())
+  {
+    // Uploads from before the renderer followed them (HD Texture Packs just turned on, a state
+    // loaded): looked for once at the page's corner, where most textures go.
+    const uint32_t page_index = (page_y / 256) * 16 + page_x / 64;
+    if (s.texupload_look & (1u << page_index))
+    {
+      s.texupload_look &= ~(1u << page_index);
+      std::vector<uint16_t> data;
+      for (const uint32_t size : s.texupload_sizes)
+      {
+        const uint32_t width = size >> 16, height = size & 0xFFFFu;
+        if (page_x + width > VRAM_WIDTH || page_y + height > VRAM_HEIGHT)
+          continue;
+        data.resize(size_t(width) * height);
+        for (uint32_t row = 0; row < height; row++)
+          std::memcpy(&data[size_t(row) * width], &s.vram[(page_y + row) * VRAM_WIDTH + page_x],
+                      width * sizeof(uint16_t));
+        NoteTexupload(page_x, page_y, width, height, data.data(), false);
+      }
+    }
+
+    // (An 8-bit page is two of the 64 halfword columns wide.)
+    for (uint32_t column = 0; column < bits / 4 && page_x / 64 + column < 16; column++)
+    {
+      for (const TextureBlockState::TexuploadPlace& place : s.texupload_places[mode][page_index + column])
+      {
+        const TextureReplacements::TexpageName& n = names[place.name];
+        const uint32_t u = place.x - page_x * 16 / bits, v = place.y - page_y;
+        // A shape reading any texel of the rectangle.
+        if (read_max_u < u || min_u >= u + n.rect_width || read_max_v < v || min_v >= v + n.rect_height ||
+            u + n.rect_width > 256 || v + n.rect_height > 256 || clut_x + n.palette_last >= VRAM_WIDTH)
+          continue;
+        // Of several, the smallest.
+        if (upload >= 0 &&
+            n.rect_width * n.rect_height >= names[upload].rect_width * names[upload].rect_height)
+          continue;
+
+        // Its texels still those of the upload: hashed again when a tile under them changed.
+        const uint32_t x = place.x * bits / 16;
+        const uint32_t width = ((place.x + n.rect_width) * bits + 15) / 16 - x;
+        const uint64_t key = (uint64_t(mode) << 63) | (uint64_t(place.x) << 32) | (uint64_t(place.y) << 20) |
+                             ((n.rect_width - 1) << 8) | (n.rect_height - 1);
+        TextureBlockState::Hashed& texels = s.texupload_textures[key];
+        const uint32_t latest = Latest(s, x, place.y, width, n.rect_height);
+        if (texels.epoch == 0 || texels.epoch < latest)
+        {
+          texels.epoch = std::max(s.epoch, 1u);
+          texels.valid = !Drawn(s, x, place.y, width, n.rect_height);
+          texels.hash = HashRect(s.vram, x, place.y, width, n.rect_height);
+        }
+        if (texels.hash != place.texels)
+          continue;
+
+        const TextureBlockState::Hashed& palette = palette_for(n);
+        const bool within =
+          min_u >= u && read_max_u < u + n.rect_width && min_v >= v && read_max_v < v + n.rect_height;
+        char why[160];
+        if (palette.hash != n.palette_hash)
+        {
+          // (Another palette may be another name's.)
+          if (within)
+          {
+            std::snprintf(why, sizeof(why), "the palette at %u,%u is another (its hash %016" PRIX64 ")", clut_x,
+                          clut_y, palette.hash);
+            not_shown(place.name, 0, why);
+          }
+        }
+        else if (!within)
+        {
+          std::snprintf(why, sizeof(why), "the shape reads texels %u-%u x %u-%u, beyond the rectangle", min_u,
+                        read_max_u, min_v, read_max_v);
+          not_shown(place.name, 1, why);
+        }
+        else if (texture_window)
+          not_shown(place.name, 2, "drawn with a texture window");
+        else if (!texels.valid || !palette.valid)
+          not_shown(place.name, 3,
+                    !texels.valid ? "its texels were drawn by the GPU" : "its palette was drawn by the GPU");
+        else
+        {
+          upload = static_cast<int>(place.name);
+          upload_u = u;
+          upload_v = v;
+        }
+      }
+    }
+  }
 
   int found = -1;
   uint32_t found_u = 0, found_v = 0; // the rectangle's corner, for the shader
@@ -277,14 +501,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
         found_v = r.v;
         break;
       }
-      if (s.texpage_why_not.insert((uint64_t(i) << 8) | static_cast<uint32_t>(reason)).second &&
-          s.texpage_why_not.size() <= 200)
-      {
-        Log_InfoPrintf("Texpage picture not shown: texpage-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page "
-                       "%u,%u): %s",
-                       n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width, n.rect_height,
-                       page_x, page_y, why);
-      }
+      not_shown(i, static_cast<uint32_t>(reason), why);
     }
     if (found >= 0)
       break;
@@ -292,7 +509,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     // Within it, texels no name gives, and the shape's palette (over a range the names there
     // use) one the pack names in rectangles of this size, here or elsewhere: the first such, for
     // the pictures shown by palette (below).
-    if (!any_texels && within && texels.valid && !by_palette_key)
+    if (!any_texels && within && texels.valid && !by_palette_key && upload < 0)
     {
       for (const uint32_t i : r.names)
       {
@@ -328,7 +545,7 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
     const bool near = min_u + 2 >= r.u && read_max_u < r.u + r.width + 2 && min_v + 2 >= r.v &&
                       read_max_v < r.v + r.height + 2 &&
                       (read_max_u - min_u + 1) * (read_max_v - min_v + 1) * 4 >= r.width * r.height;
-    if (!any_texels && near && !r.names.empty() && s.texpage_unknown.size() < 200)
+    if (!any_texels && near && upload < 0 && !r.names.empty() && s.texpage_unknown.size() < 200)
     {
       uint32_t with_palette = 0;
       for (const uint32_t i : r.names)
@@ -354,6 +571,13 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
                        r.names.size());
       }
     }
+  }
+
+  if (found < 0 && upload >= 0)
+  {
+    found = upload;
+    found_u = upload_u;
+    found_v = upload_v;
   }
 
   // The texels the shape reads, as hashed for the names that matched them so far (only when they
@@ -566,19 +790,19 @@ bool GPU_HW::LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint3
   if (!learned && !by_palette && s.texpage_shown.insert(static_cast<uint32_t>(found)).second &&
       s.texpage_shown.size() <= 100)
   {
-    Log_InfoPrintf("Texpage picture shown: texpage-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page %u,%u, "
+    Log_InfoPrintf("Texpage picture shown: %s-P%u-%016" PRIX64 "-%016" PRIX64 "-...-%u-%u-%ux%u (page %u,%u, "
                    "palette %u,%u; %zu so far)",
-                   n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width, n.rect_height, page_x,
-                   page_y, clut_x, clut_y, s.texpage_shown.size());
+                   KindOf(n), n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width,
+                   n.rect_height, page_x, page_y, clut_x, clut_y, s.texpage_shown.size());
   }
   if (learned && s.texpage_shown_learned.insert((page_x << 20) ^ (page_y << 10) ^ (found_u << 8) ^ found_v ^
                                                 (static_cast<uint32_t>(found) << 24)).second &&
       s.texpage_shown_learned.size() <= 100)
   {
-    Log_InfoPrintf("Texpage picture shown by the texels it matched before: texpage-P%u-%016" PRIX64 "-%016" PRIX64
+    Log_InfoPrintf("Texpage picture shown by the texels it matched before: %s-P%u-%016" PRIX64 "-%016" PRIX64
                    "-...-%u-%u-%ux%u, at %u,%u of page %u,%u (palette %u,%u)",
-                   n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width, n.rect_height, found_u,
-                   found_v, page_x, page_y, clut_x, clut_y);
+                   KindOf(n), n.bits, n.texture_hash, n.palette_hash, n.offset_x, n.offset_y, n.rect_width,
+                   n.rect_height, found_u, found_v, page_x, page_y, clut_x, clut_y);
   }
 
   *replacement = 0x80000000u | 0x10000000u | first_slot | ((picture_width / 4 - 1) << 12) |

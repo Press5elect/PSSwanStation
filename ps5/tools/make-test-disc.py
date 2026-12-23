@@ -151,13 +151,14 @@ def texpage_data():
     return page, clut
 
 
-def texpage_program(colour, polygon=False, copy=False):
+def texpage_program(colour, polygon=False, copy=False, early=False):
     """A texture for the texpage hash finder's test: the page and the palette
     of texpage_data() uploaded by the CPU, then a 128 x 128 rectangle drawn
     from them, again and again (with polygon, also a 64 x 64 four-point
     polygon at 200, 32 from texture coordinates 0, 0 to 64, 64: its last
     texels 63, 63); with copy, those 64 x 64 texels also uploaded at 0, 128 of
-    the page, and a second such polygon drawn from them at 200, 120)."""
+    the page, and a second such polygon drawn from them at 200, 120); with
+    early, the uploads come before anything textured is drawn)."""
     code = []
 
     def li(reg, value):
@@ -188,7 +189,8 @@ def texpage_program(colour, polygon=False, copy=False):
 
     # One textured draw first: the texture blocks' copy of video memory (and
     # the finder with it) is made at the first, and sees uploads from then on.
-    gp0_words((0xE100040A, 0x64808080, 0x00200020, 0x78000000, 0x00100010))
+    if not early:
+        gp0_words((0xE100040A, 0x64808080, 0x00200020, 0x78000000, 0x00100010))
     data_at = len(code)
     li(T2, 0)											# the data's address, set below
     gp0_words((0xA0000000, 0x00000280, 0x01000040))		# CPU to VRAM: 64 x 256 at 640, 0
@@ -321,6 +323,8 @@ def main():
                              "palette are written to DIR as page.bin and clut.bin")
     parser.add_argument("--texpage-polygon", action="store_true",
                         help="with --texpage: a 64 x 64 polygon drawn from the texture as well")
+    parser.add_argument("--texpage-early", action="store_true",
+                        help="with --texpage: the uploads before the first textured shape")
     parser.add_argument("--texpage-copy", action="store_true",
                         help="with --texpage: that polygon's texels uploaded again lower in the page, and drawn from")
     parser.add_argument("--exe", metavar="FILE", help="a PS-X EXE to boot instead of the program of its own")
@@ -331,7 +335,8 @@ def main():
             exe = f.read()
         exe += b"\0" * (-len(exe) % 2048)
     if args.texpage:
-        exe = texpage_program(int(args.colour, 16), args.texpage_polygon or args.texpage_copy, args.texpage_copy)
+        exe = texpage_program(int(args.colour, 16), args.texpage_polygon or args.texpage_copy, args.texpage_copy,
+                              args.texpage_early)
         page, clut = texpage_data()
         with open(os.path.join(args.texpage, "page.bin"), "wb") as f:
             f.write(struct.pack("<%dH" % len(page), *page))

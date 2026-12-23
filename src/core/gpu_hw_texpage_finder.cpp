@@ -114,6 +114,8 @@ void GPU_HW::UpdateTexpageFinder()
   for (uint32_t i = 0; i < names.size(); i++)
   {
     const TextureReplacements::TexpageName& n = names[i];
+    if (n.upload)
+      continue; // (what their hashes are of is known: gpu_hw_texture_pages.cpp)
     const int d = n.bits == 8 ? 1 : 0;
     f.texture_hashes[d].insert(n.texture_hash);
     f.palette_hashes[d].insert(n.palette_hash);
@@ -128,11 +130,13 @@ void GPU_HW::UpdateTexpageFinder()
   f.window_start = f.last_summary = f.last_count = Common::Timer::GetValue();
   Log_InfoPrintf("Texpage hash finder on: %zu names (%zu of 4 bits, %zu of 8 bits); %zu+%zu source sizes, "
                  "%zu+%zu palette ranges. It replaces nothing.",
-                 names.size(), f.names[0].size(), f.names[1].size(), f.source_sizes[0].size(),
+                 f.names[0].size() + f.names[1].size(), f.names[0].size(), f.names[1].size(), f.source_sizes[0].size(),
                  f.source_sizes[1].size(), f.palette_ranges[0].size(), f.palette_ranges[1].size());
   for (uint32_t i = 0; i < names.size() && i < MAX_NAMES_LISTED; i++)
   {
     const TextureReplacements::TexpageName& n = names[i];
+    if (n.upload)
+      continue;
     Log_InfoPrintf("Texpage hash finder: name %u: P%u %016" PRIX64 " %016" PRIX64 " %ux%u %u,%u %ux%u P%u-%u", i + 1,
                    n.bits, n.texture_hash, n.palette_hash, n.source_width, n.source_height, n.offset_x, n.offset_y,
                    n.rect_width, n.rect_height, n.palette_first, n.palette_last);

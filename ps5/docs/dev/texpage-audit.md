@@ -99,6 +99,24 @@ It does not name the hash function. The finder already tries the page as hashed 
 halfwords) and palette ranges, with XXH3-64, XXH64 and both halves of XXH3-128, so it needs no
 change; the console run still decides which, if any, matches.
 
+## `texupload-` names (2026-12-23)
+
+Issue 9's follow-up gave two such names with a console log that had both hashes of one of them.
+The game's title screen, run on the PC with every upload's hash printed, settled the rest:
+- **Texture hash: XXH3-64 of the whole upload**, as the CPU sent it (before the mask bit is set),
+  not of the named rectangle: the font sheet's name (64x252, rectangle 252x108 at 0,0) has the hash
+  of all 252 rows. For the 75x150 picture, rectangle and upload are the same texels.
+- **Palette hash**: as in `texpage-` names (the font sheet's: entries 0-3).
+- The upload can be long before the texture is first drawn from (the font 1700 frames before), and
+  other parts of it can be written over in between (the cursor's sheet), so the hash cannot be
+  taken from video memory when it is needed. `NoteTexupload` looks at each upload of a size the
+  pack names, and keeps where its rectangles lie with a hash of their own texels; a shape is shown
+  the picture while those texels are there. The places are kept in the pack's folder
+  (`texupload-places.txt`) for a state loaded in a later run; without it, only an upload at a
+  page's corner that is still whole is found again.
+- The cursor's own name was not given: a stand-in was made from its upload's hash. Whether the
+  reporter's pack names it this way is not known.
+
 ## What the console showed (2026-12-21)
 
 Second console run (build32-test3, the issue's whole pack, 252 names: 2 of 4 bits, 250 of 8 bits;

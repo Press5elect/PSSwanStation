@@ -683,6 +683,9 @@ protected:
   // LookupTextureBlocks: a primitive reading only texels within one named rectangle whose
   // texels and palette entries hash to a name's.
   // With a texture window it shows nothing, and only says why in the log.
+  void SyncTexpageNames();
+  void AddTexuploadPlace(uint32_t name, uint32_t x, uint32_t y, uint64_t texels);
+  void NoteTexupload(uint32_t x, uint32_t y, uint32_t width, uint32_t height, const uint16_t* data, bool set_mask);
   bool LookupTexpage(uint32_t min_u, uint32_t max_u, uint32_t min_v, uint32_t max_v, bool polygon,
                      bool texture_window, uint32_t* replacement, uint32_t* replacement_slots);
 

@@ -141,7 +141,7 @@ printf 'swanstation_GPU_Renderer = "Vulkan"\nswanstation_TextureReplacements_Ena
 rm -f "$log"
 SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_FRAMES=300 \
     SWANSTATION_GAME="$root/games/Page Test (Europe).cue" "$build/swanstation" > "$root/run-off.log" 2>&1 || true
-check "off: the names counted and the setting named" "$(has "4 texpage- names in the pack, not shown while texture blocks")"
+check "off: the names counted and the setting named" "$(has "4 texpage- and texupload- names in the pack, not shown while texture blocks")"
 check "off: the finder not on" "$( ! grep -q "Texpage hash finder on" "$log" && echo 1 || echo 0)"
 
 # Both off: the folder is not read, and the log says so.

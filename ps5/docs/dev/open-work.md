@@ -457,8 +457,8 @@ Build 33, after the comparison with console recordings (PC only, nothing of it s
   checks it on the test disc (shown and the right way round, with a 1030-pixel picture; not with
   the setting off, another palette, a rectangle read beyond, a broken picture; why not, in the
   log; a polygon to the rectangle's far edges shown). Not done: shapes
-  reading across two named rectangles (kept as the game's), 15-bit (direct) pictures, `texupload-`
-  names, a pack's config.yaml. First console run (build32-test5, the issue's game and whole pack,
+  reading across two named rectangles (kept as the game's), 15-bit (direct) pictures, a
+  pack's config.yaml (`texupload-` names: done 2026-12-23, texpage-audit.md). First console run (build32-test5, the issue's game and whole pack,
 the menu): "Texpage picture shown" for the 4-bit 32x32 name (page 960,256, palette 256,480); the
 menu portraits' texels and palette matched too (finder lines), but the log said only the first
 picture. Now each picture shown is said (the first 100) and a count when the game stops. Not
