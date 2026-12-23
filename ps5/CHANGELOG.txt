@@ -223,6 +223,22 @@ Build 33
     still be reading.
   - When the graphics device is lost, the title closes in order, with the
     memory card written. It stood still for ever.
+  Interface and the rest
+  - RetroAchievements: when the network was not up at the start, the title
+    signs in when the next game starts. A sign-in the server refused is not
+    repeated.
+  - Rewinding takes back what the achievements had counted since. They went
+    on counting, also on the way back.
+  - A .bin file that a cue sheet names is no longer listed as a second game
+    when the two have different names (not on network shares).
+  - Shader presets with an afterglow no longer begin a game with the last
+    picture of the game before.
+  - A BIOS file that no PlayStation is known to have is named on the screen
+    when a game starts; OpenBIOS took its place without a word.
+  - The Disc tab says why drives cannot be read when the title is kept in
+    its sandbox. By chance it could say "Looking for drives..." for ever.
+  - Homebrew programs (.exe) load to their last byte, and PSF music that is
+    made of several files starts where its first library says.
   - The compiler could leave out a write to one bit of a register. It no
     longer may: found in the timers, and possible anywhere in the emulator.
   Changed

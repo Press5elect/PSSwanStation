@@ -44,7 +44,7 @@ static constexpr uint32_t VRAMRGBA5551ToRGBA8888(uint16_t color)
 
 std::string TextureReplacementHash::ToString() const
 {
-  return StringUtil::StdStringFromFormat("%" PRIx64 "%" PRIx64, high, low);
+  return StringUtil::StdStringFromFormat("%016" PRIx64 "%016" PRIx64, high, low);
 }
 
 bool TextureReplacementHash::ParseString(const std::string_view& sv)

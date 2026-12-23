@@ -30,7 +30,7 @@ std::string StdStringFromFormatV(const char* format, std::va_list ap)
 
 bool WildcardMatch(const char* subject, const char* mask, bool case_sensitive /*= true*/)
 {
-  if (case_sensitive)
+  if (!case_sensitive)
   {
     const char* cp = nullptr;
     const char* mp = nullptr;

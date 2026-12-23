@@ -388,7 +388,7 @@ static uint32_t RecursiveFindFiles(const char* OriginPath, const char* ParentPat
     // match the filename
     if (hasWildCards)
     {
-      if (!wildCardMatchAll && !StringUtil::WildcardMatch(pDirEnt->d_name, Pattern))
+      if (!wildCardMatchAll && !StringUtil::WildcardMatch(pDirEnt->d_name, Pattern, false))
         continue;
     }
     else
@@ -406,9 +406,9 @@ static uint32_t RecursiveFindFiles(const char* OriginPath, const char* ParentPat
     else
     {
       if (ParentPath != nullptr)
-        outData.FileName = StringUtil::StdStringFromFormat("%s\\%s\\%s", ParentPath, Path, pDirEnt->d_name);
+        outData.FileName = StringUtil::StdStringFromFormat("%s" FS_OSPATH_SEPARATOR_STR "%s" FS_OSPATH_SEPARATOR_STR "%s", ParentPath, Path, pDirEnt->d_name);
       else if (Path != nullptr)
-        outData.FileName = StringUtil::StdStringFromFormat("%s\\%s", Path, pDirEnt->d_name);
+        outData.FileName = StringUtil::StdStringFromFormat("%s" FS_OSPATH_SEPARATOR_STR "%s", Path, pDirEnt->d_name);
       else
         outData.FileName = pDirEnt->d_name;
     }

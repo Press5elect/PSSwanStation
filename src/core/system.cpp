@@ -1405,7 +1405,7 @@ static bool LoadEXEToRAM(const char* filename, bool patch_bios)
   }
 
   const uint32_t file_data_size = std::min<uint32_t>(file_size - sizeof(BIOS::PSEXEHeader), header.file_size);
-  if (file_data_size >= 4)
+  if (file_data_size > 0)
   {
     std::vector<uint32_t> data_words((file_data_size + 3) / 4);
     if (rfread(data_words.data(), file_data_size, 1, fp) != 1)
@@ -1421,6 +1421,10 @@ static bool LoadEXEToRAM(const char* filename, bool patch_bios)
       CPU::SafeWriteMemoryWord(address, data_words[i]);
       address += sizeof(uint32_t);
     }
+    // The last bytes of a program that does not end at a word.
+    const uint8_t* const data_bytes = reinterpret_cast<const uint8_t*>(data_words.data());
+    for (uint32_t i = num_words * 4; i < file_data_size; i++)
+      CPU::SafeWriteMemoryByte(address++, data_bytes[i]);
   }
 
   rfclose(fp);
@@ -1474,7 +1478,7 @@ bool InjectEXEFromBuffer(const void* buffer, uint32_t buffer_size, bool patch_bi
 
   // (file_size is without the header here already.)
   const uint32_t file_data_size = std::min<uint32_t>(file_size, header.file_size);
-  if (file_data_size >= 4)
+  if (file_data_size > 0)
   {
     std::vector<uint32_t> data_words((file_data_size + 3) / 4);
     if (file_size < file_data_size)
@@ -1489,6 +1493,10 @@ bool InjectEXEFromBuffer(const void* buffer, uint32_t buffer_size, bool patch_bi
       CPU::SafeWriteMemoryWord(address, data_words[i]);
       address += sizeof(uint32_t);
     }
+    // The last bytes of a program that does not end at a word.
+    const uint8_t* const data_bytes = reinterpret_cast<const uint8_t*>(data_words.data());
+    for (uint32_t i = num_words * 4; i < file_data_size; i++)
+      CPU::SafeWriteMemoryByte(address++, data_bytes[i]);
   }
 
   // patch the BIOS to jump to the executable directly

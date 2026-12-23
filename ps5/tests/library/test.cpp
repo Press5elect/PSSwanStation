@@ -62,6 +62,12 @@ int main()
 			&& fe::library::names::folderDisc("/g/Discworld/") == 0 && fe::library::names::folderDisc("/g/cd123/") == 0;
 	printf("%s folders named after a disc's number\n", cd ? "ok  " : "FAIL");
 	failures += cd ? 0 : 1;
+	// The files a cue sheet names.
+	const auto files = fe::library::names::cueFiles("\xEF\xBB\xBF""FILE \"GAME IMG.BIN\" BINARY\r\n  TRACK 01 MODE2/2352\r\n"
+			"file sub\\Track2.bin BINARY\n\tFILE  \"music/03.wav\"  WAVE\nFILE\nREM FILE \"no.bin\"\n");
+	const bool cue = files == std::vector<std::string>{ "game img.bin", "track2.bin", "03.wav" };
+	printf("%s a cue sheet's files\n", cue ? "ok  " : "FAIL");
+	failures += cue ? 0 : 1;
 	printf("%s\n", failures == 0 ? "all passed" : "FAILED");
 	return failures == 0 ? 0 : 1;
 }

@@ -1153,6 +1153,15 @@ bool rewindAllowed()
 	return options::frontend().rewind && !netOn && !restricted();
 }
 
+// Play goes on from where the rewinding ended: what the achievements had
+// counted by then goes with it.
+void rewindSettled()
+{
+	std::vector<uint8_t> progress;
+	if (rewind::takeProgress(progress))
+		achievements::loadProgress(progress.data(), progress.size());
+}
+
 // After an emulated frame: every few, the state is kept to step back to.
 void keepForRewind()
 {
@@ -1169,7 +1178,7 @@ void keepForRewind()
 	const size_t size = retro_serialize_size();
 	stateBuffer.resize(size);
 	if (retro_serialize(stateBuffer.data(), size))
-		rewind::push(stateBuffer);
+		rewind::push(stateBuffer, achievements::saveProgress());
 }
 
 // -------------------------------------------------------- memory card copies
@@ -1594,6 +1603,7 @@ void setPaused(bool paused)
 	{
 		// What was held when the menu opened is not held when it closes.
 		ffOn = rewindOn = false;
+		rewindSettled();
 		audio::setMuted(false);
 		clockNext = 0;
 		for (int i = 0; i < platform::MaxPads; i++)
@@ -2025,8 +2035,11 @@ void runOne(bool keep)
 	}
 	if (keep)
 		keepForRewind();
-	if (!netOn)
+	// (Not of the frames shown on the way back: rewindSettled() below.)
+	if (!netOn && !rewindOn)
 		achievements::frame();
+	else if (rewindOn)
+		achievements::idle();
 }
 
 // Netplay's part of a refresh: as many frames as are due and both players'
@@ -2092,6 +2105,8 @@ void runFrame()
 		ratio = 0.5;
 	if (rewindOn && !rewindAllowed())
 		rewindOn = false;
+	if (!rewindOn)
+		rewindSettled();
 
 	int ran = 0;
 	bool anyRate = false;

@@ -28,9 +28,19 @@ namespace
 
 std::vector<uint8_t> newest;
 bool haveNewest;
+std::vector<uint8_t> newestProgress;
+// Of the state last given back, until it is taken.
+std::vector<uint8_t> givenProgress;
+bool haveGiven;
 // What turns a state into the one before it: runs of [bytes to pass over,
 // bytes to put back, those bytes].
-std::deque<std::vector<uint8_t>> steps;
+struct Step
+{
+	std::vector<uint8_t> bytes;
+	std::vector<uint8_t> progress;	// of the state it leads to
+	size_t size() const { return bytes.size() + progress.size(); }
+};
+std::deque<Step> steps;
 size_t stepBytes;
 size_t budget = 256u << 20;
 
@@ -108,14 +118,16 @@ void clear()
 	haveNewest = false;
 	newest.clear();
 	newest.shrink_to_fit();
+	newestProgress.clear();
+	haveGiven = false;
 }
 
-void push(const std::vector<uint8_t>& state)
+void push(const std::vector<uint8_t>& state, std::vector<uint8_t> progress)
 {
 	if (haveNewest && newest.size() == state.size())
 	{
-		std::vector<uint8_t> step = difference(newest, state);
-		step.shrink_to_fit();
+		Step step{ difference(newest, state), std::move(newestProgress) };
+		step.bytes.shrink_to_fit();
 		stepBytes += step.size();
 		steps.push_back(std::move(step));
 	}
@@ -126,6 +138,7 @@ void push(const std::vector<uint8_t>& state)
 		stepBytes = 0;
 	}
 	newest = state;
+	newestProgress = std::move(progress);
 	haveNewest = true;
 	while (!steps.empty() && stepBytes + newest.size() > budget)
 	{
@@ -139,14 +152,28 @@ bool pop(std::vector<uint8_t>& state)
 	if (!haveNewest)
 		return false;
 	state = newest;
+	givenProgress = std::move(newestProgress);
+	newestProgress.clear();
+	haveGiven = true;
 	if (steps.empty())
 	{
 		haveNewest = false;
 		return true;
 	}
-	putBack(newest, steps.back());
+	putBack(newest, steps.back().bytes);
 	stepBytes -= steps.back().size();
+	newestProgress = std::move(steps.back().progress);
 	steps.pop_back();
+	return true;
+}
+
+bool takeProgress(std::vector<uint8_t>& progress)
+{
+	if (!haveGiven)
+		return false;
+	progress = std::move(givenProgress);
+	givenProgress.clear();
+	haveGiven = false;
 	return true;
 }
 

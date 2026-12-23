@@ -74,17 +74,13 @@ inline std::optional<T> FromChars(const std::string_view& str)
 template<>
 inline std::optional<bool> FromChars(const std::string_view& str, int base)
 {
-  if (Strncasecmp("true", str.data(), str.length()) == 0 || Strncasecmp("yes", str.data(), str.length()) == 0 ||
-      Strncasecmp("on", str.data(), str.length()) == 0 || Strncasecmp("1", str.data(), str.length()) == 0)
-  {
+  const auto is = [&str](const std::string_view& word) {
+    return str.length() == word.length() && Strncasecmp(word.data(), str.data(), word.length()) == 0;
+  };
+  if (is("true") || is("yes") || is("on") || is("1"))
     return true;
-  }
-
-  if (Strncasecmp("false", str.data(), str.length()) == 0 || Strncasecmp("no", str.data(), str.length()) == 0 ||
-      Strncasecmp("off", str.data(), str.length()) == 0 || Strncasecmp("0", str.data(), str.length()) == 0)
-  {
+  if (is("false") || is("no") || is("off") || is("0"))
     return false;
-  }
 
   return std::nullopt;
 }

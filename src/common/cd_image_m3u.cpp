@@ -89,10 +89,6 @@ bool CDImageM3u::Open(const char* path, Common::Error* error)
     while (std::isspace(line[end_offset]) && end_offset > start_offset)
       end_offset--;
 
-    // anything?
-    if (start_offset == end_offset)
-      continue;
-
     Entry entry;
     std::string entry_filename(line.begin() + start_offset, line.begin() + end_offset + 1);
     entry.title = FileSystem::GetFileTitleFromPath(entry_filename);

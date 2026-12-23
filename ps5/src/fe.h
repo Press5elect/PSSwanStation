@@ -894,11 +894,14 @@ namespace rewind
 // How much memory they may take, in bytes.
 void configure(size_t bytes);
 void clear();
-// The emulator's state now: the newest.
-void push(const std::vector<uint8_t>& state);
+// The emulator's state now: the newest, with the achievements' progress then.
+void push(const std::vector<uint8_t>& state, std::vector<uint8_t> progress);
 // The newest kept, which is then forgotten: the one before it is the newest.
 // False when there is none.
 bool pop(std::vector<uint8_t>& state);
+// The progress of the state last stepped back to, once; false when there was no
+// step since (or since clear()).
+bool takeProgress(std::vector<uint8_t>& progress);
 size_t count();
 size_t bytes();
 }

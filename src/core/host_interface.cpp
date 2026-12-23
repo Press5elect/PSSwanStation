@@ -185,7 +185,13 @@ std::optional<std::vector<uint8_t>> HostInterface::FindBIOSImageInDirectory(Cons
   }
 
   if (!fallback_info)
+  {
+    // (OpenBIOS takes its place, without a word until now.)
+    const size_t slash = fallback_path.find_last_of("/\\");
+    AddFormattedOSDMessage(10.0f, "The BIOS file %s is none that is known for a PlayStation: OpenBIOS is used.",
+                           fallback_path.c_str() + (slash == std::string::npos ? 0 : slash + 1));
     return std::nullopt;
+  }
 
   Log_WarningPrintf("Falling back to possibly-incompatible image '%s': %s", fallback_path.c_str(),
     fallback_info->description);

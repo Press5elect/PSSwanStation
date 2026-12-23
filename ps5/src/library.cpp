@@ -253,14 +253,17 @@ std::string safeName(std::string name)
 std::vector<Game> build(std::vector<Found> found, int source)
 {
 	// A .bin (or .img) beside a cue sheet of the same folder belongs to the
-	// cue; on a share the cue is not read for this, the names decide.
+	// cue that names it; on a share the cue is not read for this, the names decide.
 	std::set<std::string> cueFolders;
+	std::set<std::string> cueNames;
 	std::set<std::string> cueTitles;
 	for (const Found& file : found)
 		if (extension(file.path) == ".cue")
 		{
 			cueFolders.insert(folderOf(file.path));
 			cueTitles.insert(lowercase(folderOf(file.path) + fileTitle(file.path)));
+			for (const std::string& name : names::cueFiles(readSmall(file.path)))
+				cueNames.insert(lowercase(folderOf(file.path)) + name);
 		}
 
 	struct Disc
@@ -280,7 +283,7 @@ std::vector<Game> build(std::vector<Found> found, int source)
 		if (ext == ".bin" || ext == ".img")
 		{
 			const std::string lower = lowercase(title);
-			if (cueTitles.count(lowercase(folderOf(file.path) + title)) != 0)
+			if (cueTitles.count(lowercase(folderOf(file.path) + title)) != 0 || cueNames.count(lowercase(file.path)) != 0)
 				continue;
 			if (cueFolders.count(folderOf(file.path)) != 0 && lower.find("(track") != std::string::npos)
 				continue;

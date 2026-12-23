@@ -148,6 +148,8 @@ struct State
 	// The user. A login asked for while another is on its way waits for it.
 	bool loggingIn = false;
 	std::optional<Login> nextLogin;
+	std::optional<Login> tokenLogin;	// the one on its way, when it is with the kept token
+	std::optional<Login> tokenAgain;	// had no answer: tried again at the next game
 
 	// The running game: its disc, the disc's hash once the worker has it, and
 	// how far identifying it is.
@@ -705,6 +707,7 @@ void RC_CCONV loginCallback(int result, const char *error, rc_client_t *client, 
 {
 	State& s = *static_cast<State *>(userdata);
 	s.loggingIn = false;
+	const std::optional<Login> kept = std::exchange(s.tokenLogin, std::nullopt);
 	// Nothing is said of a login that was given up, or that another one
 	// replaced before its answer came.
 	if (s.stopping || result == RC_ABORTED || s.nextLogin.has_value())
@@ -715,6 +718,11 @@ void RC_CCONV loginCallback(int result, const char *error, rc_client_t *client, 
 		diag::mark("achievements: login failed: %s (%d)", why.c_str(), result);
 		s.lastError = why;
 		addEvent(s, Event::LoginFailed, "", why);
+		// The server said nothing against the kept token (the network was not up
+		// yet, say): it is tried again when the next game starts.
+		if (kept.has_value() && result != RC_INVALID_CREDENTIALS && result != RC_EXPIRED_TOKEN && result != RC_ACCESS_DENIED
+				&& result != RC_API_FAILURE)
+			s.tokenAgain = kept;
 		return;
 	}
 	const rc_client_user_t *user = rc_client_get_user_info(client);
@@ -734,6 +742,7 @@ void RC_CCONV loginCallback(int result, const char *error, rc_client_t *client, 
 void logOut(State& s)
 {
 	s.nextLogin.reset();
+	s.tokenAgain.reset();
 	s.retryAt = 0;
 	rc_client_logout(s.client);		// also unloads the game
 }
@@ -743,6 +752,10 @@ void beginLogin(State& s, const Login& login)
 	if (rc_client_get_user_info(s.client) != nullptr)
 		rc_client_logout(s.client);
 	s.loggingIn = true;
+	s.tokenAgain.reset();
+	s.tokenLogin.reset();
+	if (login.withToken)
+		s.tokenLogin = login;
 	if (login.withToken)
 		rc_client_begin_login_with_token(s.client, login.user.c_str(), login.secret.c_str(), loginCallback, &s);
 	else
@@ -1432,8 +1445,12 @@ void setUnofficial(bool on)
 void gameStarted(const std::string& discPath)
 {
 	std::lock_guard<std::mutex> lock(mutex);
-	if (state != nullptr)
-		startGame(*state, discPath);
+	if (state == nullptr)
+		return;
+	State& s = *state;
+	if (s.tokenAgain.has_value() && !s.loggingIn && rc_client_get_user_info(s.client) == nullptr)
+		beginLogin(s, Login(*s.tokenAgain));
+	startGame(s, discPath);
 }
 
 void gameStopped()

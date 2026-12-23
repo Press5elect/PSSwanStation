@@ -143,8 +143,8 @@ static bool LoadLibraryPSF(const char* path, bool use_pc_sp, uint32_t depth = 0)
   {
     const std::string lib_path(FileSystem::BuildRelativePath(path, lib_name.value()));
 
-    // We should use the initial SP/PC from the **first** parent lib.
-    const bool lib_use_pc_sp = (depth == 0);
+    // The start address and stack are those of the library loaded first, the deepest one.
+    const bool lib_use_pc_sp = use_pc_sp;
     if (!LoadLibraryPSF(lib_path.c_str(), lib_use_pc_sp, depth + 1))
       return false;
 

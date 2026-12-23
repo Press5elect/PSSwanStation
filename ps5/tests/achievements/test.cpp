@@ -794,6 +794,35 @@ void bareTransport()
 	ach::gameStopped();
 	ach::shutdown();
 	dropErrorBodies = false;
+
+	section("no network at the start: signed in when the next game starts");
+	control("op=down&value=1");
+	ach::init(hooks(), cacheDir);
+	ach::loginWithToken(User, token);
+	expect(Event::LoginFailed, 20, false);
+	control("op=down&value=0");
+	ach::gameStarted(disc);
+	expect(Event::LoggedIn, 10, false);
+	expect(Event::GameLoaded);
+	ach::gameStopped();
+	ach::shutdown();
+
+	section("a token the server refuses is not tried again");
+	ach::init(hooks(), cacheDir);
+	ach::loginWithToken(User, "n0t-the-token");
+	expect(Event::LoginFailed, 10, false);
+	const std::string logins = get("requests:login2");
+	ach::gameStarted(disc);
+	for (int i = 0; i < 60; i++)
+	{
+		step(false);
+		sleepMs(5);
+	}
+	CHECK_EQ(get("requests:login2"), logins);
+	CHECK(logins != "0");
+	CHECK(!ach::summary().loggingIn);
+	ach::gameStopped();
+	ach::shutdown();
 }
 
 void shutdownInFlight()

@@ -415,6 +415,9 @@ uint32_t String::Replace(const char* searchString, const char* replaceString)
   uint32_t nReplacements = 0;
   uint32_t searchStringLength = static_cast<uint32_t>(std::strlen(searchString));
 
+  if (searchStringLength == 0)
+    return 0;
+
   // TODO: Fastpath if strlen(searchString) == strlen(replaceString)
 
   String tempString;
@@ -433,7 +436,6 @@ uint32_t String::Replace(const char* searchString, const char* replaceString)
     tempString.AppendString(replaceString);
     pLast = pCurrent + searchStringLength;
     pStart = pLast;
-    nReplacements++;
 
     pCurrent = std::strstr(pLast, searchString);
   }

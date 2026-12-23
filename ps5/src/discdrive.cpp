@@ -1526,7 +1526,7 @@ void start()
 		diag::mark("disc drive: not watched (USB disc drive and USB drives are off)");
 		return;
 	}
-	if (watching.exchange(true))
+	if (watching)
 		return;
 #if defined(SWANSTATION_PS5)
 	const bool inSandbox = !platform::usbAvailable();
@@ -1539,9 +1539,11 @@ void start()
 		const std::string why = platform::drivesProblem();
 		diag::mark("disc drive: PSSwanStation is in its sandbox, so the drives cannot be read (%s)",
 				why.empty() ? "leaving it was not granted" : why.c_str());
-		watching = false;
 		return;
 	}
+	// (Only now: the library, reading the drives' state meanwhile, would say "Looking for drives..." for good.)
+	if (watching.exchange(true))
+		return;
 	diag::mark("disc drive: watching the drives");
 	watcher = std::thread(watch);
 }

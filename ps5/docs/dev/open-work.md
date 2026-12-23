@@ -393,6 +393,9 @@ Build 33, after the comparison with console recordings (PC only, nothing of it s
   are a step of 1 in 31 off, as before.
 - A lost device (`display::lost`) is tested with `SWANSTATION_LOSE_AT=<frame>` on the PC. Whether the console's driver
   reports one at all is not known. No resume state is written then.
+- One download holds every other request (`http_ps5.cpp`, one lock for the console's client): an unlock or a cover
+  waits until an update or a theme is there. Unlocks are kept meanwhile. A second connection beside it needs a test
+  on the console, so it is left.
 - Left alone: the time each drawing command takes (wants a console measurement of this renderer's games), a store that
   waits for the geometry engine, the idle loop that waits for the picture's end, breakpoints by COP0, the upper halves of
   I_MASK and timer 0's target, EXPANSION3.

@@ -915,6 +915,9 @@ VkImageView run(Chain *c, VkCommandBuffer cmd, VkImageView input, VkImageLayout 
 				return VK_NULL_HANDLE;
 			if (pass.previous.width != pass.output.width || pass.previous.height != pass.output.height)
 				pass.previousValid = false;
+			// The last game's picture is not this one's afterglow.
+			if (!pass.previousValid)
+				clearImage(cmd, pass.previous);
 		}
 		if (!ensureImage(*c, cmd, pass.output, w[p], h[p], levels, pass.format))
 		{

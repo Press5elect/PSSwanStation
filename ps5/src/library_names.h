@@ -16,6 +16,7 @@
 #include <cctype>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace fe::library::names
 {
@@ -35,6 +36,35 @@ inline std::string trimmed(const std::string& text)
 	while (last > first && (text[last - 1] == ' ' || text[last - 1] == '\t'))
 		last--;
 	return text.substr(first, last - first);
+}
+
+// The files a cue sheet names, without their folders, in small letters.
+inline std::vector<std::string> cueFiles(const std::string& text)
+{
+	std::vector<std::string> files;
+	for (size_t at = 0; at < text.size();)
+	{
+		size_t end = text.find_first_of("\r\n", at);
+		if (end == std::string::npos)
+			end = text.size();
+		std::string line = trimmed(text.substr(at, end - at));
+		at = end + 1;
+		if (line.rfind("\xEF\xBB\xBF", 0) == 0)
+			line = trimmed(line.substr(3));
+		if (line.size() < 6 || lower(line.substr(0, 4)) != "file" || (line[4] != ' ' && line[4] != '\t'))
+			continue;
+		line = trimmed(line.substr(5));
+		if (!line.empty() && line[0] == '"')
+			line = line.substr(1, line.find('"', 1) - 1);
+		else
+			line = trimmed(line.substr(0, line.find_last_of(" \t")));	// the type after it
+		const size_t slash = line.find_last_of("/\\");
+		if (slash != std::string::npos)
+			line.erase(0, slash + 1);
+		if (!line.empty())
+			files.push_back(lower(line));
+	}
+	return files;
 }
 
 // "Game (USA) (Disc 2)" -> "Game (USA)" and 2; 0 when the name has no disc.
