@@ -2626,7 +2626,7 @@ void CodeGenerator::EmitICacheCheckAndUpdate()
   }
 }
 
-void CodeGenerator::EmitStallUntilTick(uint32_t completion_tick_offset)
+void CodeGenerator::EmitStallUntilTick(uint32_t completion_tick_offset, uint32_t free_ticks)
 {
   m_emit->mov(GetHostReg32(RRETURN), m_emit->dword[GetCPUPtrReg() + offsetof(State, pending_ticks)]);
   m_emit->mov(GetHostReg32(RARG1), m_emit->dword[GetCPUPtrReg() + completion_tick_offset]);
@@ -2637,7 +2637,15 @@ void CodeGenerator::EmitStallUntilTick(uint32_t completion_tick_offset)
     m_delayed_cycles_add = 0;
   }
 
-  m_emit->cmp(GetHostReg32(RARG1), GetHostReg32(RRETURN));
+  if (free_ticks > 0)
+  {
+    m_emit->lea(GetHostReg32(RARG2), m_emit->dword[GetHostReg64(RRETURN) + free_ticks]);
+    m_emit->cmp(GetHostReg32(RARG1), GetHostReg32(RARG2));
+  }
+  else
+  {
+    m_emit->cmp(GetHostReg32(RARG1), GetHostReg32(RRETURN));
+  }
   m_emit->cmova(GetHostReg32(RRETURN), GetHostReg32(RARG1));
   m_emit->mov(m_emit->dword[GetCPUPtrReg() + offsetof(State, pending_ticks)], GetHostReg32(RRETURN));
 }

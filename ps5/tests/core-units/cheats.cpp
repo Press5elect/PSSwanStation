@@ -76,5 +76,14 @@ int main()
   run("false, ELSE IF false", FALSE_ONE A END ELSE_IF_FALSE B END C, 0, 0, 0x3333);
   run("false, ELSE IF false, ELSE", FALSE_ONE A ELSE_IF_FALSE A ELSE B END C, 0, 0x2222, 0x3333);
   run("a code after it that begins with F6", FALSE_ONE A END TRUE_ONE B END C, 0, 0x2222, 0x3333);
+  // A condition of one line before a code of several: all of its lines, or none.
+#define NO "D0002000 0001 "
+#define YES "D0002000 0000 "
+  run("one line, false, before a slide", NO "50000210 0000 " A C, 0, 0, 0x3333);
+  run("one line, true, before a slide", YES "50000210 0000 " A C, 0x1111, 0x1111, 0x3333);
+  run("two, false, before a slide", YES NO "50000210 0000 " A C, 0, 0, 0x3333);
+  run("one line, false, before a 53", NO "53000210 00000000 " A C, 0, 0, 0x3333);
+  run("one line, false, before an F3", NO "F3010000 00000000 " A C, 0, 0, 0x3333);
+  run("one line, false, before an F4", NO "F4010000 00010000 " A A A A C, 0, 0, 0x3333);
   return failures != 0;
 }

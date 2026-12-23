@@ -1367,6 +1367,7 @@ void init();
 // By the game's path in the library.
 Entry get(const std::string& gamePath);
 void begin(const std::string& gamePath);
+void keep();	// the time played so far into the file, and on
 void end();
 void setDisc(const std::string& gamePath, int disc);
 // The paths of the games played, the latest first.

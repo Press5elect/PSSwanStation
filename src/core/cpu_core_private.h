@@ -103,9 +103,11 @@ bool WriteMemoryWord(VirtualMemoryAddress addr, uint32_t value);
 void* GetDirectReadMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize size, TickCount* read_ticks);
 void* GetDirectWriteMemoryPointer(VirtualMemoryAddress address, MemoryAccessSize size);
 
+// An instruction that comes when the GTE needs one tick more does not wait (psxtest_gte's times from a console). As for
+// a multiplication, the instruction's own tick is counted before it runs.
 ALWAYS_INLINE void AddGTETicks(TickCount ticks)
 {
-  g_state.gte_completion_tick = g_state.pending_ticks + ticks + 1;
+  g_state.gte_completion_tick = g_state.pending_ticks + ticks;
 }
 
 // The CPU goes on while it multiplies or divides, and waits when hi or lo is read before that is done. The ticks between
@@ -143,8 +145,8 @@ ALWAYS_INLINE void StallUntilMulDivComplete()
 
 ALWAYS_INLINE void StallUntilGTEComplete()
 {
-  g_state.pending_ticks =
-    (g_state.gte_completion_tick > g_state.pending_ticks) ? g_state.gte_completion_tick : g_state.pending_ticks;
+  if (g_state.gte_completion_tick > g_state.pending_ticks)
+    g_state.pending_ticks = g_state.gte_completion_tick + 1;
 }
 
 } // namespace CPU

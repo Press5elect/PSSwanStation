@@ -10,6 +10,8 @@
 #include "common/state_wrapper.h"
 #include "core/host_interface.h"
 #include "core/memory_card.h"
+#include <csignal>
+#include <sys/resource.h>
 #include "core/save_state_version.h"
 #include "core/system.h"
 #include "core/timing_event.h"
@@ -247,6 +249,58 @@ int main(int, char** argv)
     check(late + ".new", "and what is saved is beside it", 0x77);
     std::printf("  %s  the player is told\n", said.empty() ? "FAIL" : "ok  ");
     failures += said.empty();
+  }
+  {
+    // The player's own load of an old state: the card stays as it is, and the game finds it taken out and put in again.
+    const std::string own = std::string(argv[1]) + "/own_1.mcd";
+    auto card = MemoryCard::Open(own);
+    auto old = stream_for_state();
+    save(*card, 0xC1);
+    pass(6);
+    state(*card, old.get(), StateWrapper::Mode::Write);
+    save(*card, 0xC2);
+    pass(6);
+    const auto tell = [](const char* what, bool ok) {
+      std::printf("  %s  %s\n", ok ? "ok  " : "FAIL", what);
+      failures += !ok;
+    };
+    uint8_t answer = 0;
+    MemoryCard::SetKeptWhenLoading(true);
+    state(*card, old.get(), StateWrapper::Mode::Read);
+    MemoryCard::SetKeptWhenLoading(false);
+    tell("an old state the player loads: the card keeps the newer save", card->GetData()[64 * 128 + 5] == 0xC2);
+    tell("the slot is empty at first", !card->Transfer(0x81, &answer));
+    pass(0.5);
+    tell("and half a second later", !card->Transfer(0x81, &answer));
+    pass(0.6);
+    tell("then a card is there", card->Transfer(0x81, &answer));
+    tell("a new one, by its flag", card->Transfer(0x52, &answer) && (answer & 8) != 0);
+    card->ResetTransferState();
+    for (int i = 0; i < 2; i++)
+      sector(*card, 64 + i, 0xC2);
+    pass(6);
+    check(own, "the game saves: the file has the newer save still", 0xC2);
+    state(*card, old.get(), StateWrapper::Mode::Write);
+    MemoryCard::SetKeptWhenLoading(true);
+    state(*card, old.get(), StateWrapper::Mode::Read);
+    MemoryCard::SetKeptWhenLoading(false);
+    tell("a state with the same card: it stays in its slot", card->Transfer(0x81, &answer));
+    card->ResetTransferState();
+
+    // A drive with no room for the new file.
+    std::signal(SIGXFSZ, SIG_IGN);
+    rlimit before{}, small{};
+    getrlimit(RLIMIT_FSIZE, &before);
+    small = before;
+    small.rlim_cur = 60000;
+    setrlimit(RLIMIT_FSIZE, &small);
+    save(*card, 0xC3);
+    pass(6);
+    setrlimit(RLIMIT_FSIZE, &before);
+    check(own, "a full drive: the file keeps the save it had", 0xC2);
+    save(*card, 0xC4);
+    pass(6);
+    check(own, "and takes the next one when there is room", 0xC4);
   }
   return failures != 0;
 }

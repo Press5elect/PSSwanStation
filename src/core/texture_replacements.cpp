@@ -417,6 +417,10 @@ void TextureReplacements::FindTextures(const std::string& dir)
 
   for (FILESYSTEM_FIND_DATA& fd : files)
   {
+    // What was written out of the game (dump here, dumps in other packs) is no replacement.
+    const bool is_dumped =
+      fd.FileName.find(FS_OSPATH_SEPARATOR_STR "dump" FS_OSPATH_SEPARATOR_STR, dir.size()) != std::string::npos ||
+      fd.FileName.find(FS_OSPATH_SEPARATOR_STR "dumps" FS_OSPATH_SEPARATOR_STR, dir.size()) != std::string::npos;
     // block-<bits>-<16 hex digits>.<image>: a texture cache block (GetTextureBlock).
     {
       const char* title = std::strrchr(fd.FileName.c_str(), '/');
@@ -424,7 +428,7 @@ void TextureReplacements::FindTextures(const std::string& dir)
       // texpage-...: its name kept for the hash finder (HasTexpageNames).
       TexpageName texpage;
       if (ParseTexpageName(title, &texpage) &&
-          fd.FileName.find(FS_OSPATH_SEPARATOR_STR "dump" FS_OSPATH_SEPARATOR_STR) == std::string::npos)
+          !is_dumped)
       {
         // Counted either way, so the log can say the setting is what keeps the finder off.
         if (g_settings.texture_replacements.enable_texture_blocks)
@@ -441,7 +445,7 @@ void TextureReplacements::FindTextures(const std::string& dir)
       if (g_settings.texture_replacements.enable_texture_blocks &&
           StringUtil::Strncasecmp(title, "block-", 6) == 0 && std::sscanf(title + 6, "%u-%16[0-9a-fA-F]", &bits, hex) == 2 &&
           (bits == 4 || bits == 8 || bits == 15) && std::strlen(hex) == 16 &&
-          fd.FileName.find(FS_OSPATH_SEPARATOR_STR "dump" FS_OSPATH_SEPARATOR_STR) == std::string::npos)
+          !is_dumped)
       {
         const uint64_t block_hash = std::strtoull(hex, nullptr, 16);
         m_texture_block_replacements.emplace(TextureBlockKey(bits, block_hash), fd.FileName);
@@ -451,7 +455,7 @@ void TextureReplacements::FindTextures(const std::string& dir)
 
     TextureReplacementHash hash;
     ReplacmentType type;
-    if (!ParseReplacementFilename(fd.FileName, &hash, &type))
+    if (is_dumped || !ParseReplacementFilename(fd.FileName, &hash, &type))
       continue;
 
     switch (type)

@@ -123,6 +123,8 @@ std::string token();
 // game runs resets the game through the hook.
 void setHardcore(bool on);
 bool hardcore();
+// Its rules hold for the running game: that has achievements, or it is not known yet.
+bool hardcoreHolds();
 // Whether unofficial achievements (ones still being tested, which the server
 // never records) are loaded too. Read when a game is loaded: a change shows
 // from the next game on.

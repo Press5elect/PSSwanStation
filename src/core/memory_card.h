@@ -30,6 +30,10 @@ public:
   void Reset();
   bool DoState(StateWrapper& sw);
 
+  /// Set while a player's saved state is loaded: a card with a file keeps what it holds, and the game is shown a card
+  /// that was taken out and put in again. (Rewinding and netplay take the state's card with the rest.)
+  static void SetKeptWhenLoading(bool kept);
+
   void ResetTransferState();
   bool Transfer(const uint8_t data_in, uint8_t* data_out);
 
@@ -82,6 +86,7 @@ private:
   void QueueFileSave();
   bool IsBeingWritten() const;
   void SaveWhenWritten();
+  bool IsOutOfSlot();
 
   std::unique_ptr<TimingEvent> m_save_event;
 
@@ -95,6 +100,9 @@ private:
   bool m_from_state = false;     // a loaded state's card, which the game has not saved to since: the file may differ
   bool m_file_was_absent = false; // when the card was opened, and nothing was saved to it since
   uint32_t m_last_write_tick = 0;
+  bool m_put_in_again = false;   // the game is to find the slot empty for a moment, and then a new card in it
+  bool m_out_of_slot = false;    // it has begun to
+  uint32_t m_out_since_tick = 0;
 
   MemoryCardImage::DataArray m_data{};
 

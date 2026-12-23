@@ -50,7 +50,11 @@ bool File::Parse(RFILE* fp, Common::Error* error)
   uint32_t line_number = 1;
   while (rfgets(line, sizeof(line), fp))
   {
-    if (!ParseLine(line, line_number, error))
+    // Some editors begin a text file with the three bytes of UTF-8's mark.
+    const char* text = line;
+    if (line_number == 1 && std::strncmp(text, "\xEF\xBB\xBF", 3) == 0)
+      text += 3;
+    if (!ParseLine(text, line_number, error))
       return false;
 
     line_number++;

@@ -31,8 +31,11 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
-set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-switch")
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-switch")
+# The emulator lays the fields of a register over one another in a union, each a
+# type of its own: with strict aliasing the compiler may leave out a write to
+# one of them (seen in the timers).
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wno-switch -fno-strict-aliasing")
+set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-switch -fno-strict-aliasing")
 
 # What SwanStation's own top-level CMakeLists.txt sets for its subdirectories.
 set(CPU_ARCH "x64")

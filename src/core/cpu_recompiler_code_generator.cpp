@@ -1091,15 +1091,15 @@ void CodeGenerator::StallUntilGTEComplete()
 {
   if (!m_gte_busy_cycles_dirty)
   {
-    // simple case - in block scheduling
-    if (m_gte_done_cycle > m_delayed_cycles_add)
-      m_delayed_cycles_add += (m_gte_done_cycle - m_delayed_cycles_add);
+    // simple case - in block scheduling (with one tick left there is no wait, see CPU::AddGTETicks)
+    if (m_gte_done_cycle > m_delayed_cycles_add + 1)
+      m_delayed_cycles_add = m_gte_done_cycle;
 
     return;
   }
 
   // switch to in block scheduling
-  EmitStallUntilTick(offsetof(State, gte_completion_tick));
+  EmitStallUntilTick(offsetof(State, gte_completion_tick), 1);
   m_gte_done_cycle = 0;
   m_gte_busy_cycles_dirty = false;
 }
@@ -1179,7 +1179,7 @@ void CodeGenerator::StallUntilMulDivComplete()
   AddPendingCycles(true);
   WriteOutGTETicks();
 
-  EmitStallUntilTick(offsetof(State, muldiv_completion_tick));
+  EmitStallUntilTick(offsetof(State, muldiv_completion_tick), 0);
   m_muldiv_max_ticks_left = 0;
 }
 

@@ -810,6 +810,21 @@ void shutdownInFlight()
 	CHECK(fe::now() - before < 4);
 	CHECK(!ach::summary().loggedIn);
 
+	section("hardcore mode holds from the start of a game until it is known to have no achievements");
+	ach::init(hooks(), cacheDir);
+	ach::setHardcore(true);
+	ach::gameStarted(disc);
+	CHECK(!ach::hardcoreHolds());	// nobody is signed in
+	ach::loginWithToken(User, token);
+	CHECK(ach::hardcoreHolds());	// signing in
+	expect(Event::GameLoaded, 15);
+	CHECK(ach::hardcoreHolds());
+	ach::gameStarted(otherDisc);
+	CHECK(ach::hardcoreHolds());
+	expect(Event::GameUnknown, 15);
+	CHECK(!ach::hardcoreHolds());
+	ach::shutdown();
+
 	section("shutdown while the disc is read");
 	control("op=slow&value=0");
 	ach::init(hooks(), cacheDir);
@@ -868,10 +883,16 @@ void shutdownInFlight()
 	poke(0x10, 1);
 	step();
 	CHECK_EQ(count(Event::Unlocked, offlineFrom), 1);
+	CHECK(fe::fileExists(unsent));	// at once: the console may close the title without a word
 	frames(30);
 	ach::shutdown();
 	control("op=down&value=0");
 	CHECK_EQ(get("award:1001:1"), "0");
+	CHECK(fe::fileExists(unsent));
+	// A run in which nobody signs in keeps it.
+	ach::init(hooks(), freshCache);
+	step(false);
+	ach::shutdown();
 	CHECK(fe::fileExists(unsent));
 	ach::init(hooks(), freshCache);
 	ach::loginWithToken(User, token);

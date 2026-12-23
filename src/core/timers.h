@@ -20,7 +20,8 @@ public:
   void Reset();
   bool DoState(StateWrapper& sw);
 
-  void SetGate(uint32_t timer, bool state);
+  /// ticks_late: how many system clock ticks ago it changed.
+  void SetGate(uint32_t timer, bool state, TickCount ticks_late = 0);
 
   void CPUClocksChanged();
 

@@ -541,7 +541,7 @@ int main(int argc, char **argv)
 		display::endFrame();
 		at[6] = now();
 		tuning::frame(at, playing);
-		// Settings are written when the title closes, and when the console's
+		// Settings and the time played are written when the title closes, and when the console's
 		// menu opens: the console may close the title from there. Asked twice
 		// a second.
 		{
@@ -552,7 +552,10 @@ int main(int argc, char **argv)
 				countdown = 30;
 				const int overlay = platform::systemUiOverlaid();
 				if (overlay == 1 && before != 1)
+				{
 					options::flush();
+					history::keep();
+				}
 				before = overlay;
 			}
 			else

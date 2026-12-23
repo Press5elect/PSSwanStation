@@ -217,20 +217,35 @@ public:
     // new save stranded in .tmp and the original untouched.  Flush
     // and close first, then rename through the VFS (which also
     // routes correctly for frontend-backed paths).
-    filestream_flush(m_pFile);
-    CloseFile();
+    //
+    // A drive that is full, or was taken away, may say so only here: what
+    // is in the temporary file is then not the whole, and stays out.
+    const bool flushed = !m_errorState && m_pFile && filestream_flush(m_pFile) == 0;
+    const bool closed = m_pFile && rfclose(m_pFile) == 0;
+    m_pFile = nullptr;
+    if (!flushed || !closed)
+    {
+      m_discarded = true;
+      filestream_delete(m_temporaryFileName.c_str());
+      return false;
+    }
 
     if (filestream_rename(m_temporaryFileName.c_str(), m_originalFileName.c_str()) != 0)
     {
       // A VFS backend without replace-existing rename semantics
       // (e.g. a frontend whose Windows rename is plain _wrename)
-      // fails when the destination exists: fall back to
-      // delete-then-rename.  Not atomic, but strictly better than
-      // losing the new data; the atomic single-rename path is
-      // preserved wherever the backend supports it.
-      filestream_delete(m_originalFileName.c_str());
-      if (filestream_rename(m_temporaryFileName.c_str(), m_originalFileName.c_str()) != 0)
+      // fails when the destination exists: the original is put aside
+      // first, and put back when the new one cannot take its place.
+      const std::string aside = m_originalFileName + ".old";
+      const bool moved = filestream_rename(m_originalFileName.c_str(), aside.c_str()) == 0;
+      if (moved && filestream_rename(m_temporaryFileName.c_str(), m_originalFileName.c_str()) == 0)
       {
+        filestream_delete(aside.c_str());
+      }
+      else
+      {
+        if (moved)
+          filestream_rename(aside.c_str(), m_originalFileName.c_str());
         m_discarded = true;
         filestream_delete(m_temporaryFileName.c_str());
         return false;

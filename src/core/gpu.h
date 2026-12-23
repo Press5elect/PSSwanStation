@@ -119,6 +119,12 @@ public:
   /// Synchronizes the CRTC, updating the hblank timer.
   void SynchronizeCRTC();
 
+  /// Plans the next look at the display's position, from what the timers wait for.
+  void UpdateCRTCTickEvent();
+
+  /// Outside of the columns that are displayed (GP1(06h)).
+  ALWAYS_INLINE bool IsInHBlank() const { return IsInHBlank(m_crtc_state.current_tick_in_scanline); }
+
   /// Recompile shaders/recreate framebuffers when needed.
   virtual void UpdateSettings();
 
@@ -188,7 +194,14 @@ protected:
   void UpdateCRTCDisplayParameters();
 
   // Update ticks for this execution slice
-  void UpdateCRTCTickEvent();
+  /// How far it is from there to where the horizontal blanking begins or ends next.
+  ALWAYS_INLINE bool IsInHBlank(TickCount tick_in_scanline) const
+  {
+    return (tick_in_scanline < m_crtc_state.horizontal_display_start ||
+            tick_in_scanline >= m_crtc_state.horizontal_display_end);
+  }
+  TickCount GetTicksUntilHBlankEdge(TickCount tick_in_scanline) const;
+  void AdvanceDotTimer(TickCount tick_in_scanline, TickCount ticks);
   void UpdateCommandTickEvent();
 
   // Updates dynamic bits in GPUSTAT (ready to send VRAM/ready to receive DMA)

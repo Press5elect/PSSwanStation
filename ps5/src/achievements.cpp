@@ -45,6 +45,7 @@
 #include <cstring>
 #include <ctime>
 #include <deque>
+#include <fcntl.h>
 #include <map>
 #include <sstream>
 #include <sys/stat.h>
@@ -52,6 +53,7 @@
 #include <optional>
 #include <set>
 #include <thread>
+#include <unistd.h>
 #include <utility>
 
 namespace fe::achievements
@@ -79,6 +81,12 @@ constexpr int LoadRetries = 3;
 // ServerCall::status when there is no HTTP status.
 constexpr int NoAnswer = -1;	// the request could not be made, or timed out
 constexpr int NotSent = -2;		// the module was shut down before it was sent
+
+// An unlock or a score that the server has not taken yet.
+struct Unsent
+{
+	std::string name, url;	// as in ServerCall
+};
 
 // A server call of rc_client: the request, then its answer.
 struct ServerCall
@@ -190,7 +198,7 @@ struct State
 	// request, which carries what the server checks): written at shutdown,
 	// sent again after the next login (RetroAchievements: unlocks earned
 	// offline are kept and sent when the connection returns).
-	std::map<std::string, std::string> unsent;
+	std::map<std::string, Unsent> unsent;	// by unsentKey()
 	bool replayed = false;
 
 	std::thread callThread, discThread, badgeThread[BadgeThreads];
@@ -198,7 +206,6 @@ struct State
 
 std::mutex mutex;
 State *state;	// from init() to shutdown()
-void replayUnsent(State& s);
 
 // ------------------------------------------------------------------- events
 void addEvent(State& s, Event::Kind kind, const std::string& title, const std::string& text, int points = 0,
@@ -660,6 +667,14 @@ void discHashed(State& s, const DiscResult& result)
 	identify(s);
 }
 
+// The game that runs is being looked up, or will be when the login has gone through.
+bool gameLoading(State& s)
+{
+	const bool loggedIn = rc_client_get_user_info(s.client) != nullptr;
+	return !s.discPath.empty() && !s.unknown && (loggedIn || s.loggingIn || s.nextLogin.has_value())
+			&& (s.hashing || loadInFlight(s) || s.retryAt != 0 || !loggedIn);
+}
+
 void startGame(State& s, const std::string& discPath)
 {
 	rc_client_unload_game(s.client);
@@ -682,6 +697,8 @@ void startGame(State& s, const std::string& discPath)
 	s.progressTold.clear();
 	identify(s);
 }
+
+void replayUnsent(State& s, const std::string& user);
 
 // ---------------------------------------------------------------- the user
 void RC_CCONV loginCallback(int result, const char *error, rc_client_t *client, void *userdata)
@@ -708,7 +725,7 @@ void RC_CCONV loginCallback(int result, const char *error, rc_client_t *client, 
 			user->score_softcore);
 	s.lastError.clear();
 	addEvent(s, Event::LoggedIn, safe(user->display_name), format("%u points", points), (int)points);
-	replayUnsent(s);
+	replayUnsent(s, safe(user->username));
 	startThread(s.callThread, callWorker, s);
 	s.callWake.notify_one();
 	identify(s);
@@ -767,6 +784,89 @@ std::string requestName(const char *query)
 	return "request";
 }
 
+// The value of one of a request's parameters.
+std::string parameterOf(const std::string& url, const std::string& name)
+{
+	const std::string wanted = name + "=";
+	for (size_t at = url.find('?'); at != std::string::npos; at = url.find('&', at))
+	{
+		at++;
+		if (url.compare(at, wanted.size(), wanted) == 0)
+			return url.substr(at + wanted.size(), url.find('&', at) - at - wanted.size());
+	}
+	return "";
+}
+
+// What a kept request is about. One that is tried again is made anew, with the
+// seconds that have passed since (and the check of the whole): it is the same.
+std::string unsentKey(const std::string& url)
+{
+	std::string key;
+	for (const char *name : { "r", "u", "a", "i", "s", "h" })
+		key += parameterOf(url, name) + "&";
+	return key;
+}
+
+std::string unsentFile()
+{
+	return rootDir + "data/achievements-unsent.txt";
+}
+
+// The kept unlocks and scores, written where only this console reads them
+// (each request carries the account's token, as the login file does).
+void writeUnsent(State& s)
+{
+	const std::string file = unsentFile();
+	std::map<std::string, Unsent> unsent;
+	{
+		std::lock_guard<std::mutex> lock(s.queueMutex);
+		unsent = s.unsent;
+	}
+	if (unsent.empty())
+	{
+		remove(file.c_str());
+		return;
+	}
+	const std::string temporary = file + ".tmp";
+	remove(temporary.c_str());
+	const int handle = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+	FILE *f = handle >= 0 ? fdopen(handle, "w") : nullptr;
+	if (f == nullptr)
+	{
+		if (handle >= 0)
+			close(handle);
+		return;
+	}
+	bool written = true;
+	for (const auto& [key, request] : unsent)
+		written = fprintf(f, "%s\t%s\n", request.name.c_str(), request.url.c_str()) > 0 && written;
+	written = fclose(f) == 0 && written;
+	if (!written || rename(temporary.c_str(), file.c_str()) != 0)
+		remove(temporary.c_str());
+}
+
+// What an earlier run could not send, taken up at the start: it is sent after
+// a login, and stays in the file until then.
+void readUnsent(State& s)
+{
+	std::vector<uint8_t> bytes;
+	if (!readFile(unsentFile(), bytes))
+		return;
+	std::istringstream in(std::string(bytes.begin(), bytes.end()));
+	std::string line;
+	std::lock_guard<std::mutex> lock(s.queueMutex);
+	while (std::getline(in, line))
+	{
+		const size_t tab = line.find('\t');
+		if (tab == std::string::npos)
+			continue;
+		const Unsent request{ line.substr(0, tab), line.substr(tab + 1) };
+		if (request.url.rfind("https://", 0) != 0 && request.url.rfind("http://", 0) != 0)
+			continue;
+		s.unsent[unsentKey(request.url)] = request;
+	}
+}
+
 // Runs inside a call into rc_client, so with `mutex` held.
 void RC_CCONV serverCall(const rc_api_request_t *request, rc_client_server_callback_t callback, void *callbackData,
 		rc_client_t *client)
@@ -797,74 +897,39 @@ void RC_CCONV serverCall(const rc_api_request_t *request, rc_client_server_callb
 		s.answers.push_back(std::move(call));
 		return;
 	}
+	bool keep = false;
 	{
 		std::lock_guard<std::mutex> lock(s.queueMutex);
 		if (call.lastCall)
-			s.unsent[call.url] = call.name;
+			s.unsent[unsentKey(call.url)] = { call.name, call.url };
+		keep = call.lastCall;
 		s.calls.push_back(std::move(call));
 	}
+	if (keep)
+		writeUnsent(s); // now: the title may be closed from the console's menu
 	startThread(s.callThread, callWorker, s);
 	s.callWake.notify_one();
 }
 
-std::string unsentFile()
-{
-	return rootDir + "data/achievements-unsent.txt";
-}
-
-// The kept unlocks and scores, written where only this console reads them
-// (each request carries the account's token, as the login file does).
-void writeUnsent(State& s)
-{
-	const std::string file = unsentFile();
-	std::map<std::string, std::string> unsent;
-	{
-		std::lock_guard<std::mutex> lock(s.queueMutex);
-		unsent = s.unsent;
-	}
-	if (unsent.empty())
-	{
-		remove(file.c_str());
-		return;
-	}
-	FILE *f = fopen(file.c_str(), "w");
-	if (f == nullptr)
-		return;
-	for (const auto& [url, name] : unsent)
-		fprintf(f, "%s\t%s\n", name.c_str(), url.c_str());
-	fclose(f);
-	chmod(file.c_str(), 0600);
-	diag::mark("achievements: %d unlock(s) or score(s) not taken by the server yet; kept to send at the next login",
-			(int)unsent.size());
-}
-
-// After a login: what an earlier run could not send goes now, once.
-void replayUnsent(State& s)
+// After a login: what an earlier run could not send goes now, once. Another
+// account's stays for when that one signs in.
+void replayUnsent(State& s, const std::string& user)
 {
 	if (s.replayed)
 		return;
 	s.replayed = true;
-	std::vector<uint8_t> bytes;
-	if (!readFile(unsentFile(), bytes))
-		return;
-	std::istringstream in(std::string(bytes.begin(), bytes.end()));
-	std::string line;
 	int queued = 0;
 	std::lock_guard<std::mutex> lock(s.queueMutex);
-	while (std::getline(in, line))
+	for (const auto& [key, request] : s.unsent)
 	{
-		const size_t tab = line.find('\t');
-		if (tab == std::string::npos)
+		if (lowercase(parameterOf(request.url, "u")) != lowercase(user))
 			continue;
 		ServerCall call;
-		call.name = line.substr(0, tab);
-		call.url = line.substr(tab + 1);
-		if (call.url.rfind("https://", 0) != 0 && call.url.rfind("http://", 0) != 0)
-			continue;
+		call.name = request.name;
+		call.url = request.url;
 		call.replay = true;
 		call.lastCall = true;
 		call.unlock = call.name == "awardachievement";
-		s.unsent[call.url] = call.name;
 		s.calls.push_back(std::move(call));
 		queued++;
 	}
@@ -1091,8 +1156,11 @@ void answer(State& s, ServerCall& call)
 	if (call.lastCall && call.status != NoAnswer && call.status != NotSent &&
 			(call.status < 500 && call.status != 429))
 	{
-		std::lock_guard<std::mutex> lock(s.queueMutex);
-		s.unsent.erase(call.url);
+		{
+			std::lock_guard<std::mutex> lock(s.queueMutex);
+			s.unsent.erase(unsentKey(call.url));
+		}
+		writeUnsent(s);
 	}
 	if (call.replay)
 	{
@@ -1225,6 +1293,7 @@ void init(const Hooks& hooks, const std::string& cacheDir)
 	char clause[64];
 	rc_client_get_user_agent_clause(s->client, clause, sizeof(clause));
 	diag::mark("achievements: ready (%s)", clause);
+	readUnsent(*s);
 	state = s;
 }
 
@@ -1272,7 +1341,9 @@ void shutdown()
 		for (ServerCall& call : answers)
 			answer(s, call);
 	}
-	writeUnsent(s);
+	if (const size_t left = s.unsent.size(); left > 0)
+		diag::mark("achievements: %d unlock(s) or score(s) not taken by the server yet; kept to send at the next login",
+				(int)left);
 	rc_client_destroy(s.client);
 #if !defined(SWANSTATION_PS5)
 	rc_api_set_image_host(nullptr);
@@ -1340,6 +1411,15 @@ bool hardcore()
 {
 	std::lock_guard<std::mutex> lock(mutex);
 	return state != nullptr && rc_client_get_hardcore_enabled(state->client) != 0;
+}
+
+// Whether hardcore mode's rules hold for the game that runs: it has achievements,
+// or it is not known yet.
+bool hardcoreHolds()
+{
+	std::lock_guard<std::mutex> lock(mutex);
+	return state != nullptr && rc_client_get_hardcore_enabled(state->client) != 0
+			&& (rc_client_is_game_loaded(state->client) != 0 || gameLoading(*state));
 }
 
 void setUnofficial(bool on)
@@ -1490,8 +1570,7 @@ Summary summary()
 		out.richPresence = s.presence;
 	}
 	else
-		out.gameLoading = !s.discPath.empty() && !s.unknown && (out.loggedIn || out.loggingIn)
-				&& (s.hashing || loadInFlight(s) || s.retryAt != 0 || !out.loggedIn);
+		out.gameLoading = gameLoading(s);
 	out.lastError = s.lastError;
 	return out;
 }

@@ -83,15 +83,22 @@ void begin(const std::string& gamePath)
 	save();
 }
 
-void end()
+void keep()
 {
 	if (playing.empty())
 		return;
 	Entry& entry = entries[playing];
-	entry.seconds += (uint64_t)std::max(now() - playingSince, 0.0);
+	const uint64_t seconds = (uint64_t)std::max(now() - playingSince, 0.0);
+	entry.seconds += seconds;
+	playingSince += (double)seconds;
 	entry.lastPlayed = (int64_t)time(nullptr);
-	playing.clear();
 	save();
+}
+
+void end()
+{
+	keep();
+	playing.clear();
 }
 
 void setDisc(const std::string& gamePath, int disc)

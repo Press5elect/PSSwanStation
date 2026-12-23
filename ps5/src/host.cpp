@@ -55,6 +55,7 @@
 #include <libretro_vulkan.h>
 
 #include "common/vulkan/context.h"
+#include "core/memory_card.h"
 #include "core/system.h"
 #include "core/libcrypt_game_codes.h"
 #include "core/texture_replacements.h"
@@ -209,6 +210,7 @@ struct Cadence
 } cadence;
 uint64_t emulatedFrames;
 double clockNext;			// pacing by the clock: when the next frame is due
+int stateWaiting = -1;		// the state slot to load when hardcore mode turns out not to hold
 int lastSlot = -1;			// the state slot used last, for the shortcuts
 
 // Each player's light gun aim, -1..1 across and down the picture.
@@ -1422,6 +1424,7 @@ void achievementEvents()
 			addNotice("RetroAchievements", "Signed in as " + event.title + (event.text.empty() ? "" : "  \xc2\xb7  " + event.text));
 			break;
 		case E::LoginFailed:
+			cheats::apply();
 			addNotice("RetroAchievements", "Signing in failed: " + event.text, "", 7.0);
 			break;
 		case E::GameLoaded:
@@ -1430,10 +1433,12 @@ void achievementEvents()
 				notify::gameLoaded();
 			// Which mode the game is played in, said as it starts (RetroAchievements asks for it).
 			addNotice(event.title, event.text + (achievements::hardcore() ? "  \xc2\xb7  Hardcore mode" : "  \xc2\xb7  Softcore"));
+			cheats::apply();
 			if (achievements::hardcore())
 				addMessage("Hardcore mode: loading states, cheats, mods, rewind and recordings are off.", 5.0);
 			break;
 		case E::GameUnknown:
+			cheats::apply(); // those that hardcore mode held back until this was known
 			addMessage("RetroAchievements has no achievements for this disc.", 4.0);
 			break;
 		case E::Unlocked:
@@ -1792,8 +1797,15 @@ bool start(const std::string& path, int stateSlot, int disc, const std::string& 
 	}
 	if (options::frontend().achievements && !path.empty())
 		achievements::gameStarted(trayPath());
+	stateWaiting = -1;
 	if (stateSlot != -1 && stateExists(stateSlot))
-		loadState(stateSlot);
+	{
+		// In hardcore mode it waits until it is known whether the game has achievements.
+		if (restricted())
+			stateWaiting = stateSlot;
+		else
+			loadState(stateSlot);
+	}
 	return true;
 }
 
@@ -1876,8 +1888,8 @@ void reset()
 	}
 	stopRecorder("the game was reset");
 	retro_reset();
-	if (!restricted() && !netOn)
-		cheats::apply();
+	if (!netOn)
+		cheats::apply(); // none in hardcore mode: apply() sees to it
 	audio::clear();
 	rewind::clear();
 	achievements::gameReset();
@@ -2653,7 +2665,7 @@ void setQuickSlot(int slot)
 bool restricted()
 {
 	return isRunning && options::frontend().achievements && achievements::hardcore()
-			&& achievements::summary().gameLoaded;
+			&& achievements::hardcoreHolds();
 }
 
 bool capture(int maxHeight, std::vector<uint8_t>& rgba, int& width, int& height)
@@ -2950,7 +2962,7 @@ namespace
 {
 // A state file's contents into the emulator. False when it is not one, or
 // the emulator refused it.
-bool applyState(const std::vector<uint8_t>& packed)
+bool applyState(const std::vector<uint8_t>& packed, bool keepCards = false)
 {
 	if (packed.size() < sizeof(StateMagic) + 8)
 		return false;
@@ -2975,7 +2987,12 @@ bool applyState(const std::vector<uint8_t>& packed)
 	mz_ulong got = (mz_ulong)rawSize;
 	if (mz_uncompress(raw.data(), &got, packed.data() + header, (mz_ulong)packedSize) != MZ_OK)
 		return false;
-	if (!retro_unserialize(raw.data(), got))
+	// The memory cards stay as they are now: an old state would bring back
+	// its old card, and the game's next save would write that over the file.
+	MemoryCard::SetKeptWhenLoading(keepCards);
+	const bool taken = retro_unserialize(raw.data(), got);
+	MemoryCard::SetKeptWhenLoading(false);
+	if (!taken)
 		return false;
 	audio::clear();
 	cheats::apply();
@@ -3152,7 +3169,7 @@ bool loadState(int slot)
 	if (!readFile(statePath(slot), packed))
 		return false;
 	stopRecorder("a state was loaded");
-	const bool ok = applyState(packed);
+	const bool ok = applyState(packed, true);
 	if (ok)
 		speedrun::markPractice("a state was loaded");
 	diag::mark("state: slot %d %s", slot, ok ? "loaded" : "refused by the emulator");
@@ -3298,7 +3315,10 @@ void achievementsApply()
 	if (!achievementsStarted)
 		return;
 	const options::Frontend& settings = options::frontend();
+	const bool wasHardcore = achievements::hardcore();
 	achievements::setHardcore(settings.achievements && settings.hardcore);
+	if (isRunning && wasHardcore != achievements::hardcore())
+		cheats::apply();
 	achievements::setUnofficial(settings.unofficial);
 	const achievements::Summary now_ = achievements::summary();
 	if (!settings.achievements)
@@ -3379,6 +3399,12 @@ void tick()
 		if (!isRunning || isPaused)
 			achievements::idle();
 		achievementEvents();
+	}
+	if (stateWaiting != -1 && (!isRunning || !achievements::summary().gameLoading))
+	{
+		const int slot = std::exchange(stateWaiting, -1);
+		if (isRunning)
+			loadState(slot); // or says that hardcore mode allows none
 	}
 }
 

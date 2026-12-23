@@ -71,7 +71,8 @@ public:
   void EmitMoveNextInterpreterLoadDelay();
   void EmitCancelInterpreterLoadDelayForReg(Reg reg);
   void EmitICacheCheckAndUpdate();
-  void EmitStallUntilTick(uint32_t completion_tick_offset);
+  /// Waits for what completes at the tick stored there, unless no more than free_ticks are left.
+  void EmitStallUntilTick(uint32_t completion_tick_offset, uint32_t free_ticks);
   void EmitLoadCPUStructField(HostReg host_reg, RegSize size, uint32_t offset);
   void EmitStoreCPUStructField(uint32_t offset, const Value& value);
   void EmitAddCPUStructField(uint32_t offset, const Value& value);

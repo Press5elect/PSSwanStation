@@ -65,6 +65,10 @@ bool CDImageM3u::Open(const char* path, Common::Error* error)
     return false;
   }
 
+  // Some editors begin a text file with the three bytes of UTF-8's mark.
+  if (m3u_file->compare(0, 3, "\xEF\xBB\xBF") == 0)
+    m3u_file->erase(0, 3);
+
   std::istringstream ifs(m3u_file.value());
   m_filename = path;
 

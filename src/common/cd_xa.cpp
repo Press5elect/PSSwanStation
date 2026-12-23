@@ -48,17 +48,19 @@ static void DecodeXA_ADPCMChunk(const uint8_t* chunk_ptr, int16_t* samples, int3
 
       // extract nibble from block
       const uint32_t nibble = IS_8BIT ? ((word_data >> (block * 8)) & 0xFF) : ((word_data >> (block * 4)) & 0x0F);
-      const int16_t sample = static_cast<int16_t>(static_cast<uint16_t>(nibble << 12)) >> shift;
+      // The sample is at the top of the 16 bits: 4 bits go up by 12, 8 by 8 (psx-spx, "XA-ADPCM Header Bytes").
+      const int16_t sample = static_cast<int16_t>(static_cast<uint16_t>(nibble << (IS_8BIT ? 8 : 12))) >> shift;
 
       // mix in previous values
       int32_t* prev = IS_STEREO ? &last_samples[(block & 1) * 2] : last_samples;
-      const int32_t interp_sample = int32_t(sample) + ((prev[0] * filter_pos) + (prev[1] * filter_neg) + 32) / 64;
+      const int32_t interp_sample = std::clamp<int32_t>(
+        int32_t(sample) + ((prev[0] * filter_pos) + (prev[1] * filter_neg) + 32) / 64, -0x8000, 0x7FFF);
 
       // update previous values
       prev[1] = prev[0];
       prev[0] = interp_sample;
 
-      *out_samples_ptr = static_cast<int16_t>(std::clamp<int32_t>(interp_sample, -0x8000, 0x7FFF));
+      *out_samples_ptr = static_cast<int16_t>(interp_sample);
       out_samples_ptr += out_samples_increment;
     }
   }

@@ -55,6 +55,13 @@ void MemoryCard::Reset()
 static constexpr uint8_t WRITE_GOOD = 0x47;
 static constexpr uint8_t WRITE_BAD_CHECKSUM = 0x4E;
 
+static bool s_kept_when_loading = false;
+
+void MemoryCard::SetKeptWhenLoading(bool kept)
+{
+  s_kept_when_loading = kept;
+}
+
 bool MemoryCard::DoState(StateWrapper& sw)
 {
   // Run-ahead goes back a few frames and runs them again: what is to be written then, and when, is the state's.
@@ -68,6 +75,17 @@ bool MemoryCard::DoState(StateWrapper& sw)
       SaveIfChanged(true);
     if (m_changed)
       m_unwritten = std::make_unique<MemoryCardImage::DataArray>(m_data);
+  }
+
+  // An old state must not bring its old card back: the game's next save would put that in the file, and every save made
+  // since would be gone.
+  std::unique_ptr<MemoryCardImage::DataArray> kept;
+  const bool kept_changed = m_changed, kept_from_state = m_from_state;
+  if (sw.IsReading() && !rolls_back)
+  {
+    m_put_in_again = m_out_of_slot = false;
+    if (s_kept_when_loading && !m_filename.empty())
+      kept = std::make_unique<MemoryCardImage::DataArray>(m_data);
   }
 
   sw.Do(&m_state);
@@ -88,7 +106,16 @@ bool MemoryCard::DoState(StateWrapper& sw)
 
   if (sw.IsReading())
   {
-    if (!rolls_back)
+    if (kept && *kept != m_data)
+    {
+      m_data = *kept;
+      m_changed = kept_changed;
+      m_from_state = kept_from_state;
+      m_unwritten.reset();
+      ResetTransferState();
+      m_put_in_again = true;
+    }
+    else if (!rolls_back)
     {
       // A state's card is not written to the file for being loaded: it can be half a save (rewinding goes through
       // those), or an old one. It is written when the game saves; or when it is what was to be written before.
@@ -246,6 +273,12 @@ bool MemoryCard::Transfer(const uint8_t data_in, uint8_t* data_out)
       // select device
       if (data_in == 0x81)
       {
+        if (IsOutOfSlot())
+        {
+          *data_out = 0xFF;
+          break;
+        }
+
         *data_out = 0xFF;
         ack = true;
         m_state = State::Command;
@@ -393,6 +426,26 @@ bool MemoryCard::SaveIfChanged(bool display_osd_message)
   m_file_was_absent = false;
 
   return true;
+}
+
+bool MemoryCard::IsOutOfSlot()
+{
+  if (!m_put_in_again)
+    return false;
+
+  // A second from when the game first asks: it has then seen the slot empty, and forgets what it knew of the card.
+  const uint32_t now = TimingEvents::GetGlobalTickCounter();
+  if (!m_out_of_slot)
+  {
+    m_out_of_slot = true;
+    m_out_since_tick = now;
+  }
+  if (static_cast<int32_t>(now - m_out_since_tick) < System::g_ticks_per_second)
+    return true;
+
+  m_put_in_again = m_out_of_slot = false;
+  m_FLAG.no_write_yet = true;
+  return false;
 }
 
 bool MemoryCard::IsBeingWritten() const

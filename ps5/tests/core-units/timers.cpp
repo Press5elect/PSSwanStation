@@ -58,5 +58,11 @@ int main()
     t.AddSysClkTicks(150);
     check("an arming gives nothing at once and one interrupt at its target", at_once == 0 && interrupts == 1);
   }
+  // In one-shot mode with the toggled signal, the line goes low once and stays (ps1-tests' "timer-dump").
+  t.WriteRegister(0x24, 0x0098);
+  interrupts = 0;
+  t.AddSysClkTicks(500);
+  check("one-shot, toggled: one interrupt in several turns, and the line stays low",
+        interrupts == 1 && (t.m_states[2].mode.bits & 0x400) == 0);
   return failures != 0;
 }

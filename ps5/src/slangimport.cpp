@@ -220,6 +220,13 @@ std::string get(const Preset& preset, const std::string& key, const std::string&
 	return it != preset.end() ? it->second.text : otherwise;
 }
 
+// A preset's switch: "true", and "1" as many are written.
+bool isOn(const std::string& value)
+{
+	const std::string word = lowercase(trim(value));
+	return word == "true" || word == "1" || word == "yes" || word == "on";
+}
+
 bool has(const Preset& preset, const std::string& key)
 {
 	return preset.find(key) != preset.end();
@@ -703,9 +710,9 @@ bool importNow(const std::string& presetPath, const std::string& wantedName, std
 			}
 		}
 		std::string fmt = source.format;
-		if (get(preset, format("float_framebuffer%d", n)) == "true")
+		if (isOn(get(preset, format("float_framebuffer%d", n))))
 			fmt = "R16G16B16A16_SFLOAT";
-		else if (get(preset, format("srgb_framebuffer%d", n)) == "true")
+		else if (isOn(get(preset, format("srgb_framebuffer%d", n))))
 			fmt = "R8G8B8A8_SRGB";
 		if (fmt.empty())
 			fmt = "R8G8B8A8_UNORM";
@@ -739,8 +746,8 @@ bool importNow(const std::string& presetPath, const std::string& wantedName, std
 			alias = "-";
 		const std::string wrap = get(preset, format("wrap_mode%d", n), "clamp_to_border");
 		passLines.push_back(format("pass %d p%d.vert.spv p%d.frag.spv %s %d %s %d %d %s %s %s %s %s", n, n, n, fmt.c_str(),
-				get(preset, format("filter_linear%d", n)) == "true" ? 1 : 0, wrap.c_str(),
-				get(preset, format("mipmap_input%d", n)) == "true" ? 1 : 0, atoi(get(preset, format("frame_count_mod%d", n), "0").c_str()),
+				isOn(get(preset, format("filter_linear%d", n))) ? 1 : 0, wrap.c_str(),
+				isOn(get(preset, format("mipmap_input%d", n))) ? 1 : 0, atoi(get(preset, format("frame_count_mod%d", n), "0").c_str()),
 				alias.c_str(), types[0].c_str(), number(values[0]).c_str(), types[1].c_str(), number(values[1]).c_str()));
 		// The two stages together: a member either reads is set for both.
 		std::map<std::string, std::pair<uint32_t, std::string>> push, ubo;
@@ -783,22 +790,11 @@ bool importNow(const std::string& presetPath, const std::string& wantedName, std
 			passLines.push_back(format("sampler %u %s", binding, sampler.c_str()));
 	}
 	std::string chain = "chain " + name + "\n";
-	// The preset's own values for the parameters it lists.
+	// The preset's own values, whether it lists the parameters or only names them (as presets that refer to another do).
 	std::map<std::string, double> overrides;
-	{
-		const std::string listed = get(preset, "parameters");
-		size_t start = 0;
-		while (start <= listed.size())
-		{
-			size_t end = listed.find(';', start);
-			if (end == std::string::npos)
-				end = listed.size();
-			const std::string key = trim(listed.substr(start, end - start));
-			if (!key.empty() && has(preset, key))
-				overrides[key] = atof(get(preset, key).c_str());
-			start = end + 1;
-		}
-	}
+	for (const Parameter& p : parameters)
+		if (has(preset, p.name))
+			overrides[p.name] = atof(get(preset, p.name).c_str());
 	for (const Parameter& p : parameters)
 		chain += "param " + p.name + " " + number(overrides.count(p.name) ? overrides[p.name] : p.value) + " " + number(p.low)
 				+ " " + number(p.high) + "\n";
@@ -832,8 +828,8 @@ bool importNow(const std::string& presetPath, const std::string& wantedName, std
 				removeTree(out);
 				return false;
 			}
-			chain += "lut " + lut + " " + file + " " + (get(preset, lut + "_linear") == "true" ? "1" : "0") + " "
-					+ (get(preset, lut + "_mipmap") == "true" ? "1" : "0") + " " + get(preset, lut + "_wrap_mode", "clamp_to_border")
+			chain += "lut " + lut + " " + file + " " + (isOn(get(preset, lut + "_linear")) ? "1" : "0") + " "
+					+ (isOn(get(preset, lut + "_mipmap")) ? "1" : "0") + " " + get(preset, lut + "_wrap_mode", "clamp_to_border")
 					+ "\n";
 		}
 	}

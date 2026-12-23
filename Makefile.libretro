@@ -277,6 +277,10 @@ endif
 LDFLAGS += $(fpic) $(SHARED)
 FLAGS   += $(fpic)
 
+# The fields of a register lie over one another in a union, each a type of its
+# own: with strict aliasing GCC leaves out writes to them (seen in the timers).
+FLAGS   += -fno-strict-aliasing
+
 # Hide non-`retro_` symbols, matching what the CMake build does.
 FLAGS   += -fvisibility=hidden
 CXXFLAGS += -fvisibility-inlines-hidden

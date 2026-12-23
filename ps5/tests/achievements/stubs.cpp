@@ -85,6 +85,14 @@ bool dirExists(const std::string& path)
 	return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+std::string lowercase(std::string text)
+{
+	for (char& c : text)
+		if (c >= 'A' && c <= 'Z')
+			c = (char)(c - 'A' + 'a');
+	return text;
+}
+
 void makeDir(const std::string& path)
 {
 	if (path.empty() || dirExists(path))

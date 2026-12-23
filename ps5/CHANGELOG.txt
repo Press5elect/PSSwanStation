@@ -116,6 +116,39 @@ Build 33
     could stop the title for good. It says so now instead.
   - The web panel does not give out kept copies of files with passwords,
     and the boot log does not repeat a line of network.cfg it cannot read.
+  Fixed after comparing the emulator with console recordings and with another
+  emulator's behaviour. Checked on the PC, not yet on a console.
+  - The geometry engine takes the console's time for each of its 22 commands
+    (9 were a step too slow or too fast for what follows), in all three CPU
+    modes. Checked with a public test program that holds a console's times.
+  - Timer 0 follows the picture's horizontal blanking: two of its modes never
+    counted, one never paused. A timer that asks for one interrupt only, in
+    turns, asks once.
+  - With the processor overclocked, the timers that count dots and lines keep
+    to the picture.
+  - Loading a save state keeps the memory card you have now. The old card
+    came back with the state before, and the game's next save wrote it over
+    the file. The game sees the card taken out for a second and put in again.
+    Rewinding is as before.
+  - A memory card is never lost when its file cannot be written: a full drive
+    is noticed, and the old file stays.
+  - RetroAchievements: an unlock made without a connection is kept at once
+    and not only when the title is closed; it is no longer forgotten by a
+    run in which nobody signs in, or sent by another account.
+  - Hardcore mode holds from the first moment of a game. A saved state
+    could be loaded, and cheats that were on kept running, while the game
+    was still being identified. If it has no achievements, the state you
+    asked for is loaded then.
+  - Time played is kept when the title is closed from the console's menu.
+  - Cheats: a condition of one line that is not met skips all lines of the
+    code after it, not only its first.
+  - Sound stored with 8 bits in films and speech (rare) was noise.
+  - Shader presets keep their own values when they only name them, and "1"
+    switches something on as "true" does.
+  - Texture packs: a folder "dumps" is left out, as "dump" is.
+  - Cue sheets and M3U lists that begin with a UTF-8 mark open.
+  - The compiler could leave out a write to one bit of a register. It no
+    longer may: found in the timers, and possible anywhere in the emulator.
   Changed
   - The recompiler reads and writes the game's main memory by itself, where
     it called a function each time: about 20 percent less work for the
@@ -141,7 +174,7 @@ Build 33
     write correctly against real servers. Not yet tried on a console.
   - Only what the PS5 needs is left in the source: SwanStation's OpenGL and
     Direct3D renderers, its ARM recompilers and its other platforms are
-    gone (110,000 lines). What the title does is the same.
+    gone (about 1.1 million lines). What the title does is the same.
   Note
   - Save states of earlier builds load. Those made with this build do not
     load in earlier ones.

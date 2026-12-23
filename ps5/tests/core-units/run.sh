@@ -17,7 +17,7 @@ out=${OUT:-$(mktemp -d)}
 mkdir -p "$out"
 cd "$src"
 [[ -f src/common/string.o ]] || { echo "core-units: build the test core first (make -f Makefile.libretro)"; exit 2; }
-flags="-std=c++20 -g -O1 -fsanitize=address,undefined -fno-access-control -Isrc -Idep/libretro-common/include"
+flags="-std=c++20 -g -O1 -fsanitize=address,undefined -fno-access-control -fno-strict-aliasing -Isrc -Idep/libretro-common/include"
 common="src/common/string.o src/common/string_util.o src/common/byte_stream.o src/common/file_system.o src/common/log.o
     src/common/state_wrapper.o $(echo dep/libretro-common/*/*.o)"
 build() { # name, the emulator's files
@@ -33,7 +33,7 @@ build() { # name, the emulator's files
 # The processor with its recompiler: as the test core compiles it (no
 # sanitizer: the code it writes is not theirs).
 cpu() {
-    local flags="-std=gnu++17 -g -O1 -w -DWITH_RECOMPILER=1 -DRETRO_ATOMIC_FORCE_GCC_NEW -Isrc -Idep/xbyak/xbyak -Idep/libretro-common/include" file
+    local flags="-std=gnu++17 -g -O1 -w -fno-strict-aliasing -DWITH_RECOMPILER=1 -DRETRO_ATOMIC_FORCE_GCC_NEW -Isrc -Idep/xbyak/xbyak -Idep/libretro-common/include" file
     for file in cpu_core cpu_code_cache cpu_types cpu_recompiler_code_generator cpu_recompiler_code_generator_generic \
         cpu_recompiler_code_generator_x64 cpu_recompiler_register_cache bus gte pgxp timing_event settings; do
         echo "src/core/$file.cpp $out/cpu-$file.o"
@@ -44,10 +44,11 @@ cpu() {
     g++ -no-pie "$out"/cpu-*.o ${common/src\/common\/log.o/} -Wl,--unresolved-symbols=ignore-all -lpthread -o "$out/cpu"
 }
 build cheats cheats & build card memory_card memory_card_image & build timers timers & cpu &
+g++ ${flags/c++20/c++17} -w "$here/xa.cpp" src/common/cd_xa.cpp $common -Wl,--unresolved-symbols=ignore-all -o "$out/xa" &
 for job in $(jobs -p); do wait "$job"; done
 status=0
 rm -rf "$out/cards"; mkdir -p "$out/cards"
-for test in cheats "card $out/cards" timers cpu; do
+for test in cheats "card $out/cards" timers cpu xa; do
     echo "${test%% *}"
     "$out/"$test || status=1
 done

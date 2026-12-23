@@ -231,6 +231,25 @@ static bool IsConditionalInstruction(CheatCode::InstructionCode code)
   }
 }
 
+// How many lines a code takes: some have a second one, or four more, with what to write.
+static uint32_t GetInstructionLines(CheatCode::InstructionCode code)
+{
+  switch (code)
+  {
+    case CheatCode::InstructionCode::Slide:                   // 50
+    case CheatCode::InstructionCode::ExtImprovedSlide:        // 53
+    case CheatCode::InstructionCode::MemoryCopy:              // C2
+    case CheatCode::InstructionCode::ExtConstantForceRange16: // F3
+      return 2;
+
+    case CheatCode::InstructionCode::ExtFindAndReplace: // F4
+      return 5;
+
+    default:
+      return 1;
+  }
+}
+
 uint32_t CheatCode::GetNextNonConditionalInstruction(uint32_t index) const
 {
   const uint32_t count = static_cast<uint32_t>(instructions.size());
@@ -238,8 +257,8 @@ uint32_t CheatCode::GetNextNonConditionalInstruction(uint32_t index) const
   {
     if (!IsConditionalInstruction(instructions[index].code))
     {
-      // we've found the first non conditional instruction in the chain, so skip over the instruction following it
-      return index + 1;
+      // we've found the first non conditional instruction in the chain, so skip over it, with all of its lines
+      return index + GetInstructionLines(instructions[index].code);
     }
   }
 

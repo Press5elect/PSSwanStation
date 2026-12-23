@@ -88,37 +88,75 @@ void Timers::CPUClocksChanged()
   m_syclk_ticks_carry = 0;
 }
 
-void Timers::SetGate(uint32_t timer, bool state)
+static ALWAYS_INLINE_RELEASE TickCount UnscaleTicksToOverclock(TickCount ticks, TickCount* remainder)
+{
+  const uint64_t num =
+    (static_cast<uint32_t>(ticks) * static_cast<uint64_t>(g_settings.cpu_overclock_denominator)) + static_cast<uint32_t>(*remainder);
+  const TickCount t = static_cast<uint32_t>(num / g_settings.cpu_overclock_numerator);
+  *remainder = static_cast<uint32_t>(num % g_settings.cpu_overclock_numerator);
+  return t;
+}
+
+void Timers::SetGate(uint32_t timer, bool state, TickCount ticks_late)
 {
   CounterState& cs = m_states[timer];
   if (cs.gate == state)
     return;
 
+  if (!cs.mode.sync_enable)
+  {
+    cs.gate = state;
+    return;
+  }
+
+  // Every counter is brought up to now first, also when this one stands still: the time it stood is not to be counted
+  // afterwards, and the other timers' interrupts are planned again below.
+  m_sysclk_event->InvokeEarly();
   cs.gate = state;
 
-  if (!cs.mode.sync_enable)
-    return;
-
-  if (cs.counting_enabled && !cs.use_external_clock)
-    m_sysclk_event->InvokeEarly();
-
+  const bool counted = cs.counting_enabled;
+  bool was_reset = false;
   if (state)
   {
     switch (cs.mode.sync_mode)
     {
       case SyncMode::ResetOnGate:
       case SyncMode::ResetAndRunOnGate:
-        cs.counter = 0;
-        cs.held_ticks = 0;
+        was_reset = true;
         break;
 
       case SyncMode::FreeRunOnGate:
         cs.mode.sync_enable = false;
         break;
+
+      default:
+        break;
     }
+  }
+  else if (cs.mode.sync_mode == SyncMode::ResetAndRunOnGate)
+  {
+    // Outside of the blanking it stands at 0, not at what it had reached (ps1-tests' "timers", from a console).
+    was_reset = true;
   }
 
   UpdateCountingEnabled(cs);
+
+  if (was_reset)
+  {
+    cs.counter = 0;
+    cs.held_ticks = 0;
+  }
+  if (!cs.use_external_clock && ticks_late > 0)
+  {
+    // The system clock's ticks since the change belong to the time after it.
+    TickCount remainder = 0;
+    const TickCount late = g_settings.cpu_overclock_active ? UnscaleTicksToOverclock(ticks_late, &remainder) : ticks_late;
+    if (cs.counting_enabled && (was_reset || !counted))
+      AddTicks(timer, late);
+    else if (!cs.counting_enabled && counted && !was_reset)
+      cs.counter -= std::min<uint32_t>(cs.counter, static_cast<uint32_t>(late));
+  }
+
   UpdateSysClkEvent();
 }
 
@@ -260,21 +298,13 @@ void Timers::RaiseIRQ(uint32_t timer, bool reached_target, bool reached_overflow
       UpdateIRQ(timer);
       cs.mode.interrupt_request_n = true;
     }
-    else
+    else if (cs.mode.irq_repeat || !cs.irq_done)
     {
+      // In one-shot mode it stays low after the first (ps1-tests' "timer-dump", from a console).
       cs.mode.interrupt_request_n ^= true;
       UpdateIRQ(timer);
     }
   }
-}
-
-static ALWAYS_INLINE_RELEASE TickCount UnscaleTicksToOverclock(TickCount ticks, TickCount* remainder)
-{
-  const uint64_t num =
-    (static_cast<uint32_t>(ticks) * static_cast<uint64_t>(g_settings.cpu_overclock_denominator)) + static_cast<uint32_t>(*remainder);
-  const TickCount t = static_cast<uint32_t>(num / g_settings.cpu_overclock_numerator);
-  *remainder = static_cast<uint32_t>(num % g_settings.cpu_overclock_numerator);
-  return t;
 }
 
 void Timers::AddSysClkTicks(TickCount sysclk_ticks)
@@ -312,10 +342,10 @@ uint32_t Timers::ReadRegister(uint32_t offset)
   {
     case 0x00:
     {
-      if (timer_index < 2 && cs.external_counting_enabled)
+      if (timer_index < 2 && (cs.external_counting_enabled || cs.mode.sync_enable))
       {
         // timers 0/1 depend on the GPU
-        if (timer_index == 0 || g_gpu->IsCRTCScanlinePending())
+        if (timer_index == 0 || cs.mode.sync_enable || g_gpu->IsCRTCScanlinePending())
           g_gpu->SynchronizeCRTC();
       }
 
@@ -326,10 +356,10 @@ uint32_t Timers::ReadRegister(uint32_t offset)
 
     case 0x04:
     {
-      if (timer_index < 2 && cs.external_counting_enabled)
+      if (timer_index < 2 && (cs.external_counting_enabled || cs.mode.sync_enable))
       {
         // timers 0/1 depend on the GPU
-        if (timer_index == 0 || g_gpu->IsCRTCScanlinePending())
+        if (timer_index == 0 || cs.mode.sync_enable || g_gpu->IsCRTCScanlinePending())
           g_gpu->SynchronizeCRTC();
       }
 
@@ -360,11 +390,10 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
   CounterState& cs = m_states[timer_index];
 
   // Timers 0/1 depend on the GPU. One that is only now given its clock must not count what has passed before.
-  if (timer_index < 2 && (cs.external_counting_enabled || port_offset == 0x04))
-  {
-    if (timer_index == 0 || g_gpu->IsCRTCScanlinePending())
-      g_gpu->SynchronizeCRTC();
-  }
+  const bool depends_on_gpu =
+    (timer_index < 2 && (cs.external_counting_enabled || cs.mode.sync_enable || port_offset == 0x04));
+  if (depends_on_gpu)
+    g_gpu->SynchronizeCRTC();
 
   m_sysclk_event->InvokeEarly();
 
@@ -385,6 +414,10 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
       static constexpr uint32_t WRITE_MASK = 0b1110001111111111;
 
       cs.mode.bits = (value & WRITE_MASK) | (cs.mode.bits & ~WRITE_MASK);
+      if (timer_index == 0)
+        cs.gate = g_gpu->IsInHBlank(); // only followed while it matters
+      if (timer_index < 2 && cs.mode.sync_enable && cs.mode.sync_mode == SyncMode::FreeRunOnGate && cs.gate)
+        cs.mode.sync_enable = false; // what it waits for is there already
       cs.use_external_clock = (cs.mode.clock_source & (timer_index == 2 ? 2 : 1)) != 0;
       cs.counter = 0;
       cs.held_ticks = cs.use_external_clock ? 0 : 1;
@@ -410,6 +443,10 @@ void Timers::WriteRegister(uint32_t offset, uint32_t value)
     default:
       break;
   }
+
+  // When the GPU looks at them next hangs on what was written.
+  if (depends_on_gpu)
+    g_gpu->UpdateCRTCTickEvent();
 }
 
 void Timers::UpdateCountingEnabled(CounterState& cs)
