@@ -101,6 +101,7 @@ void GPU::SoftReset()
   m_GPUSTAT.pal_mode = System::IsPALRegion();
   m_GPUSTAT.display_area_color_depth_24 = false;
   m_GPUSTAT.vertical_interlace = false;
+  m_GPUSTAT.interlaced_field = 1;
   m_GPUSTAT.display_disable = true;
   m_GPUSTAT.interrupt_request = false; // a reset acknowledges it too (psx-spx, GP1(00h))
   m_GPUSTAT.dma_direction = DMADirection::Off;
@@ -108,8 +109,8 @@ void GPU::SoftReset()
   m_drawing_area_changed = true;
   m_drawing_offset = {};
   std::memset(&m_crtc_state.regs, 0, sizeof(m_crtc_state.regs));
-  m_crtc_state.regs.horizontal_display_range = 0xC60260;
-  m_crtc_state.regs.vertical_display_range = 0x3FC10;
+  m_crtc_state.regs.horizontal_display_range = 0xC00200;
+  m_crtc_state.regs.vertical_display_range = 0x40010;
   m_blitter_state = BlitterState::Idle;
   m_pending_command_ticks = 0;
   m_command_total_words = 0;
@@ -1000,7 +1001,7 @@ void GPU::CRTCTickEvent(TickCount ticks)
       else
       {
         m_crtc_state.interlaced_field = 0;
-        m_GPUSTAT.interlaced_field = 0u; // new GPU = 1, old GPU = 0
+        m_GPUSTAT.interlaced_field = 1u; // (0 on the first model)
       }
     }
   }
@@ -1015,7 +1016,8 @@ void GPU::CRTCTickEvent(TickCount ticks)
   else
   {
     m_crtc_state.active_line_lsb = 0;
-    m_GPUSTAT.display_line_lsb = static_cast<bool>((m_crtc_state.regs.Y + m_crtc_state.current_scanline) & uint32_t(1));
+    m_GPUSTAT.display_line_lsb =
+      !m_crtc_state.in_vblank && static_cast<bool>((m_crtc_state.regs.Y + m_crtc_state.current_scanline) & uint32_t(1));
   }
 
   UpdateCRTCTickEvent();
@@ -1290,14 +1292,21 @@ void GPU::WriteGP1(uint32_t value)
     case 0x1E:
     case 0x1F:
     {
-	    const uint8_t subcommand = static_cast<uint8_t>(value & 0x07);
+	    const uint8_t subcommand = static_cast<uint8_t>(value & 0x0F);
 	    switch (subcommand)
 	    {
 		    case 0x00:
 		    case 0x01:
 		    case 0x06:
-		    case 0x07:
 			    // leave GPUREAD intact
+			    break;
+
+		    case 0x07: // the GPU's version
+			    m_GPUREAD_latch = 2;
+			    break;
+
+		    case 0x08:
+			    m_GPUREAD_latch = 0;
 			    break;
 
 		    case 0x02: // Get Texture Window

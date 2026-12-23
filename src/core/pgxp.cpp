@@ -27,7 +27,7 @@
 #include <cstring>
 namespace PGXP {
 
-inline constexpr uint32_t VERTEX_CACHE_WIDTH = 0x800 * 2, VERTEX_CACHE_HEIGHT = 0x800 * 2,
+inline constexpr uint32_t VERTEX_CACHE_WIDTH = 0x400 * 2, VERTEX_CACHE_HEIGHT = 0x400 * 2, // the GTE's -400h..3FFh
                      VERTEX_CACHE_SIZE = VERTEX_CACHE_WIDTH * VERTEX_CACHE_HEIGHT,
                      PGXP_MEM_SIZE = (Bus::RAM_8MB_SIZE + CPU::DCACHE_SIZE) / 4,
                      PGXP_MEM_SCRATCH_OFFSET = Bus::RAM_8MB_SIZE / 4;
@@ -265,7 +265,10 @@ ALWAYS_INLINE_RELEASE void WriteMem(const PGXP_value* value, uint32_t addr)
   PGXP_value* pMem = GetPtr(addr);
 
   if (pMem)
+  {
     *pMem = *value;
+    pMem->compFlags[3] = (value->compFlags[2] == VALID) ? 3 : 0;
+  }
 }
 
 ALWAYS_INLINE_RELEASE static void WriteMem16(const PGXP_value* src, uint32_t addr)
@@ -293,14 +296,21 @@ ALWAYS_INLINE_RELEASE static void WriteMem16(const PGXP_value* src, uint32_t add
       dest->value = (dest->value & UINT32_C(0xFFFF0000)) | static_cast<uint32_t>(half);
     }
 
-    // overwrite z/w if valid
+    // The depth goes with the halves that brought one (in memory, the fourth flag says which: 1 the lower,
+    // 2 the upper); when both were written over without, the old one is not this value's.
+    const uint8_t half_bit = ((addr % 4) == 2) ? 2 : 1;
     if (src->compFlags[2] == VALID)
     {
       dest->z = src->z;
-      dest->compFlags[2] = src->compFlags[2];
+      dest->compFlags[2] = VALID;
+      dest->compFlags[3] |= half_bit;
     }
-
-    // dest->valid = dest->valid && src->valid;
+    else
+    {
+      dest->compFlags[3] &= ~half_bit;
+      if (dest->compFlags[3] == 0)
+        dest->compFlags[2] = 0;
+    }
   }
 }
 
@@ -527,19 +537,19 @@ void CPU_SWC2(uint32_t instr, uint32_t rtVal, uint32_t addr)
 
 ALWAYS_INLINE_RELEASE void PGXP_CacheVertex(int16_t sx, int16_t sy, const PGXP_value& vertex)
 {
-  if (sx >= -0x800 && sx <= 0x7ff && sy >= -0x800 && sy <= 0x7ff)
+  if (sx >= -0x400 && sx <= 0x3ff && sy >= -0x400 && sy <= 0x3ff)
   {
     // Write vertex into cache
-    vertexCache[(sy + 0x800) * VERTEX_CACHE_WIDTH + (sx + 0x800)] = vertex;
+    vertexCache[(sy + 0x400) * VERTEX_CACHE_WIDTH + (sx + 0x400)] = vertex;
   }
 }
 
 static ALWAYS_INLINE_RELEASE PGXP_value* PGXP_GetCachedVertex(short sx, short sy)
 {
-  if (sx >= -0x800 && sx <= 0x7ff && sy >= -0x800 && sy <= 0x7ff)
+  if (sx >= -0x400 && sx <= 0x3ff && sy >= -0x400 && sy <= 0x3ff)
   {
     // Return pointer to cache entry
-    return &vertexCache[(sy + 0x800) * VERTEX_CACHE_WIDTH + (sx + 0x800)];
+    return &vertexCache[(sy + 0x400) * VERTEX_CACHE_WIDTH + (sx + 0x400)];
   }
 
   return nullptr;
@@ -638,7 +648,14 @@ void CPU_LHx(uint32_t instr, uint32_t rtVal, uint32_t addr)
 
 void CPU_SB(uint32_t instr, uint8_t rtVal, uint32_t addr)
 {
-  WriteMem(&PGXP_value_invalid, addr);
+  // Only the half with the byte in it is the CPU's now.
+  PGXP_value* dest = GetPtr(addr);
+  if (!dest)
+    return;
+
+  const uint32_t shift = (addr & 3u) * 8u;
+  dest->value = (dest->value & ~(UINT32_C(0xFF) << shift)) | (static_cast<uint32_t>(rtVal) << shift);
+  dest->compFlags[(addr >> 1) & 1u] = 0;
 }
 
 void CPU_SH(uint32_t instr, uint16_t rtVal, uint32_t addr)
@@ -682,13 +699,13 @@ void CPU_ADDI(uint32_t instr, uint32_t rsVal)
     ret.x += (float)tempImm.w.l;
 
     // carry on over/underflow
-    float of = (ret.x > USHRT_MAX) ? 1.f : (ret.x < 0) ? -1.f : 0.f;
+    float of = (ret.x >= USHRT_MAX + 1) ? 1.f : (ret.x < 0) ? -1.f : 0.f;
     ret.x = (float)f16Sign(ret.x);
     // ret.x -= of * (USHRT_MAX + 1);
     ret.y += tempImm.sw.h + of;
 
     // truncate on overflow/underflow
-    ret.y += (ret.y > SHRT_MAX) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
+    ret.y += (ret.y >= SHRT_MAX + 1) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
   }
 
   CPU_reg[rt(instr)] = ret;
@@ -719,6 +736,9 @@ void CPU_ANDI(uint32_t instr, uint32_t rsVal)
       // if saturated then x == x
       break;
     default:
+      // a mask that changes no bit leaves x as it is
+      if (((rsVal ^ rtVal) & 0xFFFFu) == 0 && ret.compFlags[0] == VALID)
+        break;
       // otherwise x is low precision value
       ret.x = vRt.sw.l;
       ret.flags |= VALID_0;
@@ -748,6 +768,9 @@ void CPU_ORI(uint32_t instr, uint32_t rsVal)
       // if 0 then x == x
       break;
     default:
+      // a mask that changes no bit leaves x as it is
+      if (((rsVal ^ rtVal) & 0xFFFFu) == 0 && ret.compFlags[0] == VALID)
+        break;
       // otherwise x is low precision value
       ret.x = vRt.sw.l;
       ret.flags |= VALID_0;
@@ -775,6 +798,9 @@ void CPU_XORI(uint32_t instr, uint32_t rsVal)
       // if 0 then x == x
       break;
     default:
+      // a mask that changes no bit leaves x as it is
+      if (((rsVal ^ rtVal) & 0xFFFFu) == 0 && ret.compFlags[0] == VALID)
+        break;
       // otherwise x is low precision value
       ret.x = vRt.sw.l;
       ret.flags |= VALID_0;
@@ -838,13 +864,13 @@ void CPU_ADD(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
     ret.x += (float)f16Unsign(CPU_reg[rt(instr)].x);
 
     // carry on over/underflow
-    float of = (ret.x > USHRT_MAX) ? 1.f : (ret.x < 0) ? -1.f : 0.f;
+    float of = (ret.x >= USHRT_MAX + 1) ? 1.f : (ret.x < 0) ? -1.f : 0.f;
     ret.x = (float)f16Sign(ret.x);
     // ret.x -= of * (USHRT_MAX + 1);
     ret.y += CPU_reg[rt(instr)].y + of;
 
     // truncate on overflow/underflow
-    ret.y += (ret.y > SHRT_MAX) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
+    ret.y += (ret.y >= SHRT_MAX + 1) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
 
     // The depth of the one that has it: a vertex moved by a constant, in either order.
     if (ret.compFlags[2] != VALID && CPU_reg[rt(instr)].compFlags[2] == VALID)
@@ -885,13 +911,13 @@ void CPU_SUB(uint32_t instr, uint32_t rsVal, uint32_t rtVal)
   ret.x -= (float)f16Unsign(CPU_reg[rt(instr)].x);
 
   // carry on over/underflow
-  float of = (ret.x > USHRT_MAX) ? 1.f : (ret.x < 0) ? -1.f : 0.f;
+  float of = (ret.x >= USHRT_MAX + 1) ? 1.f : (ret.x < 0) ? -1.f : 0.f;
   ret.x = (float)f16Sign(ret.x);
   // ret.x -= of * (USHRT_MAX + 1);
   ret.y -= CPU_reg[rt(instr)].y - of;
 
   // truncate on overflow/underflow
-  ret.y += (ret.y > SHRT_MAX) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
+  ret.y += (ret.y >= SHRT_MAX + 1) ? -(USHRT_MAX + 1) : (ret.y < SHRT_MIN) ? USHRT_MAX + 1 : 0.f;
 
   ret.halfFlags[0] &= CPU_reg[rt(instr)].halfFlags[0];
 

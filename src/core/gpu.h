@@ -78,7 +78,11 @@ public:
   // DMA access
   void DMARead(uint32_t* words, uint32_t word_count);
 
-  ALWAYS_INLINE bool BeginDMAWrite() const { return (m_GPUSTAT.dma_direction == DMADirection::CPUtoGP0); }
+  ALWAYS_INLINE bool BeginDMAWrite() const
+  {
+    // ("FIFO" asks for data as well.)
+    return (m_GPUSTAT.dma_direction == DMADirection::CPUtoGP0 || m_GPUSTAT.dma_direction == DMADirection::FIFO);
+  }
   ALWAYS_INLINE void DMAWrite(uint32_t address, uint32_t value)
   {
     /* Only a block or manual transfer far larger than any game uses fills the FIFO; past that the words are

@@ -26,9 +26,15 @@ mkdir -p "$out"
 
 flags="--target=mipsel-unknown-none -march=mips1 -mno-abicalls -fno-pic -G0 -O2 -ffreestanding -fno-builtin -nostdlib"
 clang $flags -c "$guest/crt0.S" -o "$out/crt0.o" 2>/dev/null
-clang $flags -c "$here/gpu_scenes.c" -o "$out/gpu_scenes.o" 2> >(grep -v experimental >&2)
-ld.lld -T "$guest/rom.ld" "$out/crt0.o" "$out/gpu_scenes.o" -o "$out/gpu_scenes.elf"
-llvm-objcopy -O binary -j .reset -j .magic -j .params -j .exc -j .text -j .rodata "$out/gpu_scenes.elf" "$out/gpu_scenes.rom"
+program()
+{
+    clang $flags -c "$here/$1.c" -o "$out/$1.o" 2> >(grep -v experimental >&2)
+    ld.lld -T "$guest/rom.ld" "$out/crt0.o" "$out/$1.o" -o "$out/$1.elf"
+    llvm-objcopy -O binary -j .reset -j .magic -j .params -j .exc -j .text -j .rodata "$out/$1.elf" "$out/$1.rom"
+}
+program gpu_scenes
+program copies
+rom=gpu_scenes
 
 # run NAME RENDERER SCALE: one run in a root of its own; video memory in NAME.vram, the screen in NAME.png
 run()
@@ -36,7 +42,7 @@ run()
     local name=$1 renderer=$2 scale=$3 root="$out/root-$1"
     rm -rf "$root"
     mkdir -p "$root/bios" "$root/data"
-    python3 "$guest/mkrom.py" "$out/gpu_scenes.rom" "$root/bios/scph5501.bin" 1 "${MODE:-0}"
+    python3 "$guest/mkrom.py" "$out/$rom.rom" "$root/bios/scph5501.bin" 1 "${MODE:-0}"
     cp -- "$src/ps5/CHANGELOG.txt" "$root/"
     {
         echo "splash = 0"
@@ -63,3 +69,19 @@ for scale in "${scales[@]}"; do
     run "hw$scale" Vulkan "$scale"
 done
 python3 -I "$here/compare.py" "$out" "${scales[@]}"
+
+# What is drawn, copied and sampled again at once (copies.c): the same video memory to the word at 1x.
+[[ -z ${MODE:-} && -z ${GPU_OPTIONS:-} ]] || exit 0
+rom=copies
+run copies-sw Software 1
+run copies-hw Vulkan 1
+python3 -I - "$out" <<'PY'
+import struct, sys
+a, b = (open("%s/copies-%s.vram" % (sys.argv[1], n), "rb").read() for n in ("sw", "hw"))
+n = len(a) // 2
+a, b = struct.unpack("<%dH" % n, a), struct.unpack("<%dH" % n, b)
+wrong = [i for i in range(n) if a[i] != b[i]]
+drawn = sum(1 for v in a if v != a[500 * 1024 + 900])
+print("  copies: %d words of %d differ, %d drawn%s" % (len(wrong), n, drawn, "" if not wrong else ", first at %d,%d" % (wrong[0] % 1024, wrong[0] // 1024)))
+sys.exit(1 if wrong or drawn < 20000 else 0)
+PY

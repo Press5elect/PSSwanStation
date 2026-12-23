@@ -604,9 +604,15 @@ void Context::WaitForGPUIdle()
 void Context::WaitForCommandBufferCompletion(uint32_t index)
 {
   // Wait for this command buffer to be completed.
-  VkResult res = vkWaitForFences(m_device, 1, &m_frame_resources[index].fence, VK_TRUE, UINT64_MAX);
-  if (res != VK_SUCCESS)
-    LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
+  if (!m_lost)
+  {
+    VkResult res = vkWaitForFences(m_device, 1, &m_frame_resources[index].fence, VK_TRUE, UINT64_MAX);
+    if (res != VK_SUCCESS)
+    {
+      LOG_VULKAN_ERROR(res, "vkWaitForFences failed: ");
+      m_lost = true;
+    }
+  }
 
   // Clean up any resources for command buffers between the last known completed buffer and this
   // now-completed command buffer. If we use >2 buffers, this may be more than one buffer.
@@ -671,9 +677,14 @@ void Context::DoSubmitCommandBuffer(uint32_t index, VkSemaphore wait_semaphore, 
     submit_info.pSignalSemaphores = &signal_semaphore;
   }
 
+  if (m_lost)
+    return;
+
   VkResult res = vkQueueSubmit(m_graphics_queue, 1, &submit_info, resources.fence);
   if (res != VK_SUCCESS)
   {
+    // (Its fence will never be signalled: waiting for it would be for ever.)
+    m_lost = true;
     LOG_VULKAN_ERROR(res, "vkQueueSubmit failed: ");
   }
 }

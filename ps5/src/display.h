@@ -45,6 +45,7 @@ void hdrTest(int kind, int nits);
 
 // Starts a frame: waits for a swapchain image, begins ImGui's frame.
 bool beginFrame();
+bool lost(); // the graphics device took no more work: nothing can be shown until the next start
 // Ends it: ImGui's draw data into the swapchain image, submit, present.
 void endFrame();
 uint64_t frameCount();

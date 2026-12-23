@@ -194,6 +194,35 @@ Build 33
     does not work, also when it has data lines.
   - A save state made on another disc of a game brings that disc's cheats,
     settings and achievements too.
+  Processor and picture
+  - A program that uses a part of the processor it has switched off, or one
+    a PlayStation does not have, is stopped as on the console; and an
+    interrupt that a program allows is taken at once. 17 of 17 checks of a
+    public test program are as on the console, where 4 failed.
+  - Registers of the controllers' port, the serial port, the film decoder
+    and the graphics chip hold only the bits that the console's do. The
+    graphics chip's status in 240-line modes and between two pictures is
+    the console's.
+  - PGXP: positions with fractions next to a whole number are added up
+    without a jump, values stored or masked in parts keep what is still
+    true of them, and corners near the edge of the console's range keep
+    their fractions.
+  - The Vulkan renderer: what is copied straight after it was drawn waits
+    for the drawing. A GPU could copy too soon. The Vulkan checker found
+    this in a small test program, and nothing after the change. Shapes
+    without a texture that take light away are drawn together, with the
+    same result.
+  - Drawing areas that end below video memory's last line, and textures drawn
+    and used again after the texture cache is cleared, as on the console.
+  - xBR texture filter: one of its four corners was judged by the wrong side.
+  - Texture packs: later discs of a game use the first disc's pack when they
+    have none. A picture that cannot be read is tried once, not at every
+    use. "Preload Texture Replacements" also reads the pictures of blocks
+    and pages, up to 256 MB (off by default, as before).
+  - The interface's moving pictures no longer change one that the GPU may
+    still be reading.
+  - When the graphics device is lost, the title closes in order, with the
+    memory card written. It stood still for ever.
   - The compiler could leave out a write to one bit of a register. It no
     longer may: found in the timers, and possible anywhere in the emulator.
   Changed

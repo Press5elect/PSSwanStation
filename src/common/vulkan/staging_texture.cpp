@@ -111,6 +111,14 @@ void StagingTexture::CopyFromTexture(VkCommandBuffer command_buffer, Texture& sr
   vkCmdCopyImageToBuffer(command_buffer, src_texture.GetImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                          m_staging_buffer.GetBuffer(), 1, &image_copy);
 
+  // The CPU reads it once the fence says it is done.
+  const VkBufferMemoryBarrier to_host = {VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER, nullptr,
+                                         VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_HOST_READ_BIT,
+                                         VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
+                                         m_staging_buffer.GetBuffer(), 0, VK_WHOLE_SIZE};
+  vkCmdPipelineBarrier(command_buffer, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 0, nullptr, 1,
+                       &to_host, 0, nullptr);
+
   // Restore old source texture layout.
   src_texture.TransitionToLayout(command_buffer, old_layout);
 }

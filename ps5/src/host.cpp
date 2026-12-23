@@ -1754,6 +1754,7 @@ bool start(const std::string& path, int stateSlot, int disc, const std::string& 
 		if (const std::string serial = readSerial(first); !serial.empty())
 			firstDiscSerial = serial;
 	}
+	g_texture_replacements.SetFirstDiscID(firstDiscSerial);
 	current.serial = traySerial();
 	diag::mark("game: running, serial %s, disc %d of %d, %.2f fps, %u x %u; the start took %.1f s", current.serial.c_str(),
 			discIndex() + 1, std::max(discCount(), 1), av.timing.fps, av.geometry.base_width, av.geometry.base_height,
@@ -1826,7 +1827,8 @@ void stop()
 	netEnd();
 	stopRecorder("the game was closed");
 	waitForResume();
-	if (options::frontend().autoSaveOnExit && !current.path.empty() && !restricted())
+	// (Of a graphics device that is gone, no state can be made.)
+	if (options::frontend().autoSaveOnExit && !current.path.empty() && !restricted() && !display::lost())
 		saveState(ResumeSlot);
 	// Closed by the player: nothing to offer at the next start.
 	forgetInterruptedGame();

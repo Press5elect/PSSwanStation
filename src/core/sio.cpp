@@ -72,11 +72,12 @@ void SIO::WriteRegister(uint32_t offset, uint32_t value)
       m_SIO_CTRL.bits = static_cast<uint16_t>(value);
       if (m_SIO_CTRL.RESET)
         SoftReset();
+      m_SIO_CTRL.bits &= UINT16_C(0x1FAF);
 
       break;
 
     case 0x08: // SIO_MODE
-      m_SIO_MODE.bits = static_cast<uint16_t>(value);
+      m_SIO_MODE.bits = static_cast<uint16_t>(value) & UINT16_C(0x00FF);
       break;
 
     case 0x0E:

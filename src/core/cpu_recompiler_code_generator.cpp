@@ -1698,8 +1698,9 @@ bool CodeGenerator::Compile_LoadLeftRight(const CodeBlockInstruction& cbi)
     // we don't actually care if it's our target reg or not, if it's not, it won't affect anything
     if (m_load_delay_dirty)
     {
+      // (Any register can be the one being loaded, the base of the next instruction's address too.)
       EmitFlushInterpreterLoadDelay();
-      m_register_cache.InvalidateGuestRegister(cbi.instruction.r.rt);
+      m_register_cache.InvalidateAllNonDirtyGuestRegisters();
       m_load_delay_dirty = false;
     }
 

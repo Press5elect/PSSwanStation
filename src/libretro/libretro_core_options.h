@@ -2122,7 +2122,7 @@ struct retro_core_option_v2_definition option_defs_us[] = {
   {"swanstation_TextureReplacements_PreloadTextures",
    "Preload Texture Replacements",
    NULL,
-   "Preload VRAM write replacement textures to RAM",
+   "Preload a texture pack's pictures to RAM (up to 256 MB) when the game starts, so that none is read while it runs",
    NULL,
    "advanced",
    {

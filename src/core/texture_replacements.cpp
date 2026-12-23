@@ -84,6 +84,16 @@ void TextureReplacements::SetGameID(std::string game_id)
   Reload();
 }
 
+void TextureReplacements::SetFirstDiscID(std::string id)
+{
+  if (m_first_disc_id == id)
+    return;
+  m_first_disc_id = std::move(id);
+  // Started on a later disc: its folder was looked for before the first disc was known.
+  if (!m_game_id.empty() && m_first_disc_id != m_game_id)
+    Reload();
+}
+
 const TextureReplacementTexture* TextureReplacements::GetVRAMWriteReplacement(uint32_t width, uint32_t height, const void* pixels)
 {
   const TextureReplacementHash hash = GetVRAMWriteHash(width, height, pixels);
@@ -99,7 +109,9 @@ void TextureReplacements::Shutdown()
 {
   m_texture_cache.clear();
   m_vram_write_replacements.clear();
+  m_failed_files.clear();
   m_game_id.clear();
+  m_first_disc_id.clear();
 }
 
 std::string TextureReplacements::GetSourceDirectory() const
@@ -112,22 +124,28 @@ std::string TextureReplacements::GetSourceDirectory() const
   {
     const std::string& all = m_source_directories;
     std::string first;
-    size_t start = 0;
-    while (start <= all.size())
+    // (A game's later discs without a folder of their own have the first disc's.)
+    for (const std::string& id : {m_game_id, m_first_disc_id})
     {
-      size_t end = all.find(';', start);
-      if (end == std::string::npos)
-        end = all.size();
-      if (end > start)
+      if (id.empty())
+        continue;
+      size_t start = 0;
+      while (start <= all.size())
       {
-        const std::string candidate = all.substr(start, end - start) + FS_OSPATH_SEPARATOR_STR + m_game_id;
-        if (first.empty())
-          first = candidate;
-        struct stat st;
-        if (stat(candidate.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
-          return candidate;
+        size_t end = all.find(';', start);
+        if (end == std::string::npos)
+          end = all.size();
+        if (end > start)
+        {
+          const std::string candidate = all.substr(start, end - start) + FS_OSPATH_SEPARATOR_STR + id;
+          if (first.empty())
+            first = candidate;
+          struct stat st;
+          if (stat(candidate.c_str(), &st) == 0 && S_ISDIR(st.st_mode))
+            return candidate;
+        }
+        start = end + 1;
       }
-      start = end + 1;
     }
     if (!first.empty())
       return first;
@@ -159,6 +177,11 @@ bool TextureReplacements::LoadTextureBlock(uint32_t bits, uint64_t hash, Texture
   const auto it = m_texture_block_replacements.find(TextureBlockKey(bits, hash));
   if (it == m_texture_block_replacements.end())
     return false;
+  if (const auto kept = m_texture_cache.find(it->second); kept != m_texture_cache.end())
+  {
+    *out = kept->second;
+    return true;
+  }
   if (!Common::LoadImageFromFile(out, it->second.c_str()) || out->GetWidth() == 0 || out->GetHeight() == 0)
   {
     Log_ErrorPrintf("Failed to load '%s'", it->second.c_str());
@@ -171,6 +194,11 @@ bool TextureReplacements::LoadTexpage(size_t index, TextureReplacementTexture* o
 {
   if (index >= m_texpage_paths.size())
     return false;
+  if (const auto kept = m_texture_cache.find(m_texpage_paths[index]); kept != m_texture_cache.end())
+  {
+    *out = kept->second;
+    return true;
+  }
   if (!Common::LoadImageFromFile(out, m_texpage_paths[index].c_str()) || out->GetWidth() == 0 ||
       out->GetHeight() == 0)
   {
@@ -332,14 +360,24 @@ void TextureReplacements::Reload()
 void TextureReplacements::PurgeUnreferencedTexturesFromCache()
 {
   TextureCache old_map = std::move(m_texture_cache);
-  for (const auto& it : m_vram_write_replacements)
-  {
-    auto it2 = old_map.find(it.second);
-    if (it2 != old_map.end())
+  m_texture_cache.clear();
+  const auto keep = [&](const std::string& path) {
+    auto it = old_map.find(path);
+    if (it != old_map.end())
     {
-      m_texture_cache[it.second] = std::move(it2->second);
-      old_map.erase(it2);
+      m_texture_cache[path] = std::move(it->second);
+      old_map.erase(it);
     }
+  };
+  for (const auto& it : m_vram_write_replacements)
+    keep(it.second);
+  // (The renderer keeps the pictures of blocks and texpages itself; here they are only when preloaded.)
+  if (g_settings.texture_replacements.preload_textures)
+  {
+    for (const auto& it : m_texture_block_replacements)
+      keep(it.second);
+    for (const std::string& path : m_texpage_paths)
+      keep(path);
   }
 }
 
@@ -495,10 +533,14 @@ const TextureReplacementTexture* TextureReplacements::LoadTexture(const std::str
   if (it != m_texture_cache.end())
     return &it->second;
 
+  if (m_failed_files.count(filename))
+    return nullptr;
+
   Common::RGBA8Image image;
   if (!Common::LoadImageFromFile(&image, filename.c_str()))
   {
-    Log_ErrorPrintf("Failed to load '%s'", filename.c_str());
+    Log_ErrorPrintf("Failed to load '%s' (PNG, JPEG, TGA and BMP pictures are read)", filename.c_str());
+    m_failed_files.insert(filename);
     return nullptr;
   }
 
@@ -512,7 +554,8 @@ void TextureReplacements::PreloadTextures()
   const Common::Timer::Value update_interval = Common::Timer::ConvertSecondsToValue(1.0);
   Common::Timer::Value last_update_time = Common::Timer::GetValue();
   uint32_t num_textures_loaded = 0;
-  const uint32_t total_textures = static_cast<uint32_t>(m_vram_write_replacements.size());
+  const uint32_t total_textures = static_cast<uint32_t>(m_vram_write_replacements.size() +
+                                                        m_texture_block_replacements.size() + m_texpage_paths.size());
 
 #define UPDATE_PROGRESS()                                                                                              \
   if ((Common::Timer::GetValue() - last_update_time) >= update_interval)                                              \
@@ -529,6 +572,33 @@ void TextureReplacements::PreloadTextures()
     LoadTexture(it.second);
     num_textures_loaded++;
   }
+
+  // Pictures of blocks and texpages, as many as fit: a whole pack unpacked can be larger than the memory.
+  constexpr size_t MAX_PRELOADED_BYTES = 256u * 1024u * 1024u;
+  size_t bytes = 0;
+  for (const auto& it : m_texture_cache)
+    bytes += static_cast<size_t>(it.second.GetByteStride()) * it.second.GetHeight();
+  std::vector<const std::string*> pictures;
+  for (const auto& it : m_texture_block_replacements)
+    pictures.push_back(&it.second);
+  for (const std::string& path : m_texpage_paths)
+    pictures.push_back(&path);
+  size_t pictures_loaded = 0;
+  for (const std::string* path : pictures)
+  {
+    if (bytes >= MAX_PRELOADED_BYTES)
+      break;
+    UPDATE_PROGRESS();
+
+    const bool kept = m_texture_cache.count(*path) != 0;
+    if (const TextureReplacementTexture* picture = LoadTexture(*path); picture && !kept)
+      bytes += static_cast<size_t>(picture->GetByteStride()) * picture->GetHeight();
+    num_textures_loaded++;
+    pictures_loaded++;
+  }
+  if (!pictures.empty())
+    Log_InfoPrintf("Preloaded %zu of %zu pictures of texture blocks and texpages (%zu MB)", pictures_loaded,
+                   pictures.size(), bytes >> 20);
 
 #undef UPDATE_PROGRESS
 }

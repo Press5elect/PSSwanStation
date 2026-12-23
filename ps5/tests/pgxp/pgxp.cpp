@@ -256,6 +256,68 @@ int main()
   CPU_LHx((0x21u << 26) | Instr(0, 3, 0), 0xFFFFFFFB, 0x80001070);
   Check("a signed half", Is(CPU_reg[3], 0xFFFFFFFB));
 
+  // The carry between the halves is the CPU's: an X just below 0 has not passed 0 yet.
+  Put(1, -0.5f, 10, 0x000AFFFF);
+  CPU_reg[2] = Whole(0x00050000);
+  CPU_ADD(Instr(1, 2, 3), 0x000AFFFF, 0x00050000);
+  Check("add with an X between -1 and 0", Near(3, -0.5f, 15));
+  CPU_ADDI(Instr(1, 3, 0) | 0, 0x000AFFFF);
+  Check("addi of 0 to it", Near(3, -0.5f, 10));
+  Put(1, -5.5f, 10, 0x000AFFFA);
+  CPU_ADDI(Instr(1, 3, 0) | 5, 0x000AFFFA);
+  Check("addi 5 to an X of -5.5", Near(3, -0.5f, 10));
+  Put(1, 0.5f, 32766.5f, 0x7FFE0000);
+  CPU_reg[2] = Whole(0x00010000);
+  CPU_ADD(Instr(1, 2, 3), 0x7FFE0000, 0x00010000);
+  Check("add that stays below 32768", Near(3, 0.5f, 32767.5f));
+  Put(1, 5.25f, 0, 5);
+  CPU_ANDI(Instr(1, 3, 0) | 0x7FF, 5);
+  Check("a mask that changes no bit", Near(3, 5.25f, 0));
+  CPU_ANDI(Instr(1, 3, 0) | 0x3, 5);
+  Check("and one that does", Near(3, 1, 0));
+
+  // The depth belongs to the halves that brought it.
+  const auto half = [&](float x, uint32_t value, bool depth, uint32_t addr) {
+    Put(5, x, 0, value);
+    CPU_reg[5].z = 7;
+    CPU_reg[5].flags = depth ? VALID_012 : VALID_01;
+    CPU_SH(Instr(0, 5, 0), static_cast<uint16_t>(value), addr);
+  };
+  const auto depth = [&](uint32_t addr) { return (Mem[(addr & 0x1FFFFF) >> 2].flags & VALID_2) != 0; };
+  Vertex(0.25f, 0.5f);
+  CPU_MFC2(Instr(0, 3, 14), sxy, sxy);
+  CPU_SW(Instr(0, 3, 0), sxy, 0x80001080);
+  half(1.5f, 1, false, 0x80001080);
+  Check("one half without depth over a vertex: the depth stays", depth(0x1080));
+  half(2.5f, 2, false, 0x80001082);
+  Check("both halves: it is gone", !depth(0x1080));
+  half(1.5f, 1, true, 0x80001080);
+  Check("a half with depth brings it back", depth(0x1080));
+  CPU_SW(Instr(0, 3, 0), sxy, 0x80001080);
+  CPU_SB(Instr(0, 5, 0), 0x12, 0x80001083);
+  CPU_LHx((0x21u << 26) | Instr(0, 4, 0), 100, 0x80001080);
+  Check("a byte into the upper half leaves the lower precise", CPU_reg[4].x == 100.25f && (CPU_reg[4].flags & VALID_0) != 0);
+  CPU_LHx((0x21u << 26) | Instr(0, 4, 0), 0x1250, 0x80001082);
+  Check("and the upper is not", (CPU_reg[4].flags & VALID_0) == 0);
+
+  // The vertex cache holds every place the GTE can give, and no other.
+  PGXP_value corner = PGXP_value_zero;
+  if (!vertexCache)
+    vertexCache = static_cast<PGXP_value*>(std::calloc(VERTEX_CACHE_SIZE, sizeof(PGXP_value)));
+  for (int x : {-1024, 1023})
+    for (int y : {-1024, 1023})
+    {
+      corner.x = static_cast<float>(x);
+      corner.y = static_cast<float>(y);
+      PGXP_CacheVertex(static_cast<int16_t>(x), static_cast<int16_t>(y), corner);
+    }
+  bool corners = PGXP_GetCachedVertex(1024, 0) == nullptr && PGXP_GetCachedVertex(0, -1025) == nullptr;
+  for (int x : {-1024, 1023})
+    for (int y : {-1024, 1023})
+      corners &= PGXP_GetCachedVertex(static_cast<short>(x), static_cast<short>(y))->x == x &&
+                 PGXP_GetCachedVertex(static_cast<short>(x), static_cast<short>(y))->y == y;
+  Check("the vertex cache's corners", corners);
+
   std::printf(s_wrong ? "%d wrong\n" : "all as the CPU's\n", s_wrong);
   return s_wrong != 0;
 }

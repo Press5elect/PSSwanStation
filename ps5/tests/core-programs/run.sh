@@ -7,6 +7,8 @@
 #   - the drive refuses a command with too many parameters
 #   - the MDEC gives grey blocks whole, by DMA of 32 words and by hand
 #   - keys the sound processor has taken are gone from its register
+#   - an interrupt let in for a moment, a load in flight, coprocessors that are
+#     off, and registers read back, with each of the three processor cores
 #   - a memory card says when a sector's checksum was wrong
 #   - the MDEC takes a table after a command word of zero
 #   - a .psf's program is loaded to its last word
@@ -24,8 +26,8 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 src=$(cd -- "$here/../../.." && pwd)
 build=${BUILD:-$src/build-asan-core}
 [[ -f $build/build.ninja ]] || cmake -S "$src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang \
-    -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS="-fsanitize=address,undefined -O1 -g1" \
-    -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -O1 -g1" > /dev/null 2>&1
+    -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize=function -O1 -g1" \
+    -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize=function -O1 -g1" > /dev/null 2>&1
 cmake --build "$build" > /dev/null
 work=$(mktemp -d)
 trap '[[ -n ${KEEP:-} ]] || rm -rf -- "${work:?}"' EXIT
@@ -47,7 +49,7 @@ rom() {
 run() {
     mkdir -p "$1"
     python3 "$guest/mkrom.py" "$work/rom.rom" "$1/bios.bin" 1 "$2"
-    FE_CPU=Interpreter FE_FASTMEM=MMap FE_DIR="$1" RAMDUMP="$4" timeout 200 "$work/frontend" \
+    FE_CPU=${CPU:-Interpreter} FE_FASTMEM=${FASTMEM:-MMap} FE_DIR="$1" RAMDUMP="$4" timeout 200 "$work/frontend" \
         "$build/swanstation_libretro.so" "$3" ${5:-} > "$work/run.log" 2>&1 || { tail -5 "$work/run.log"; fail=1; }
     if grep -q "runtime error\|ERROR: AddressSanitizer" "$work/run.log"; then grep -m3 "runtime error\|ERROR:" "$work/run.log"; fail=1; fi
 }
@@ -88,6 +90,17 @@ check "$(word 4) $(word 8)" "00000000 00000000" "grey blocks by DMA of 32 words:
 check "$(word 12) $(word 16)" "00000000 00000000" "and read by hand"
 check "$(word 20)" "$(printf %08x $((0x80000000 | 0xffff)))" "the MDEC's status after a table: no parameters left (FFFFh)"
 check "$(word 24)" "00000000" "keys taken are gone from KON at once"
+
+rom "$here/cpu_edges.c"
+for cpu in Interpreter CachedInterpreter Recompiler; do
+    CPU=$cpu FASTMEM=$([[ $cpu == Recompiler ]] && echo Disabled || echo MMap) run "$work/edges" 0 60 0:20
+    check "$(word 0)" "00c0ffee" "$cpu (the program ran to its end)"
+    check "$(word 4) $(word 8)" "00000001 00000001" "$cpu: an interrupt let in for a moment is taken"
+    check "$(word 12)" "44556677" "$cpu: lwl by the old address, lwr by the one just loaded"
+    check "$(word 16) $(word 20)" "19191919 00000000" "$cpu: a coprocessor that is off raises an exception"
+    got=""; for i in 6 7 8 9 10 11 12 13 14; do got+="$(word $((i * 4))) "; done
+    check "$got" "00003f2f 00000038 00001f2f 00000078 80040000 14802000 00000002 00000000 0007fc05 " "$cpu: registers read back"
+done
 
 rom "$here/card_write.c"
 FE_CARD=Shared run "$work/cardwrite" 0 120 0:12

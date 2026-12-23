@@ -386,6 +386,16 @@ Build 33, after the comparison with console recordings (PC only, nothing of it s
 - Pads, multitap and card answers: `ps5/tests/core-units/pads.cpp`, byte for byte after psx-spx. Not known: what a
   multitap sends to an empty place after 00h was sent there (a plain poll is assumed).
 - Cheat types A8 to AB and others that no description is known of stay "not supported".
+- Vulkan: `ps5/tests/gpu/copies.c` draws into a texture page and copies what was just drawn, at once. With the
+  validation layer's synchronization checks (`VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT`), 96
+  draws or copies too soon before, none after; without the layer the PC shows no fault (its device is the processor).
+  With Accurate Blending the video memory is the software renderer's to the word; without it, 6432 of 524288 words
+  are a step of 1 in 31 off, as before.
+- A lost device (`display::lost`) is tested with `SWANSTATION_LOSE_AT=<frame>` on the PC. Whether the console's driver
+  reports one at all is not known. No resume state is written then.
+- Left alone: the time each drawing command takes (wants a console measurement of this renderer's games), a store that
+  waits for the geometry engine, the idle loop that waits for the picture's end, breakpoints by COP0, the upper halves of
+  I_MASK and timer 0's target, EXPANSION3.
 
 ## Known limits, by how the emulator is built
 

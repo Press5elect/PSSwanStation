@@ -668,8 +668,8 @@ bool CompileBlock(CodeBlock* block, bool allow_flush)
     // if this is a branch, we grab the next instruction (delay slot), and then exit
     is_branch_delay_slot = cbi.is_branch_instruction;
 
-    // is this a non-branchy exit? (e.g. syscall)
-    if (IsExitBlockInstruction(cbi.instruction))
+    // is this a non-branchy exit? (e.g. syscall; or an interrupt let in, which comes before what follows)
+    if (IsExitBlockInstruction(cbi.instruction) || IsInterruptMaskWrite(cbi.instruction))
       break;
 
     /* Code without branches has to end somewhere: a jump into zero-filled RAM runs megabytes of NOPs,

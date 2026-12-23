@@ -8,6 +8,7 @@
 #include "../types.h"
 #include "vulkan_loader.h"
 #include <array>
+#include <atomic>
 #include <functional>
 #include <map>
 #include <memory>
@@ -126,6 +127,10 @@ public:
 
   // Gets the fence that will be signaled when the currently executing command buffer is
   // queued and executed. Do not wait for this fence before the buffer is executed.
+  // The device took no more work, or lost what it had: waits return at once, and nothing is sent.
+  bool IsLost() const { return m_lost; }
+  void SetLost() { m_lost = true; }
+
   uint64_t GetCurrentFenceCounter() const { return m_frame_resources[m_current_frame].fence_counter; }
 
   void SubmitCommandBuffer(VkSemaphore wait_semaphore = VK_NULL_HANDLE, VkSemaphore signal_semaphore = VK_NULL_HANDLE,
@@ -201,6 +206,7 @@ private:
   uint64_t m_next_fence_counter = 1;
   uint64_t m_completed_fence_counter = 0;
   uint32_t m_current_frame;
+  std::atomic<bool> m_lost{false};
 
   bool m_owns_device = false;
   bool m_supports_fragment_shader_interlock = false;

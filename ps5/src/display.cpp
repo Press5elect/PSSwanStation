@@ -111,7 +111,8 @@ struct Picture
 struct Texture
 {
 	Vulkan::Texture texture;
-	Vulkan::StagingTexture staging;
+	// One for each frame that can be under way: the GPU may still read the last picture.
+	Vulkan::StagingTexture staging[Vulkan::Context::NUM_COMMAND_BUFFERS];
 	Picture *set = nullptr;
 	int width = 0, height = 0;
 	bool dynamic = false;
@@ -528,19 +529,28 @@ bool createSwapchain()
 	subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
 	subpass.colorAttachmentCount = 1;
 	subpass.pColorAttachments = &reference;
-	VkSubpassDependency dependency{};
+	VkSubpassDependency dependencies[2] = {};
+	VkSubpassDependency& dependency = dependencies[0];
 	dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
 	dependency.dstSubpass = 0;
 	dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 	dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
 	dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+	// The title's own pictures are read by a shader straight after (passes that
+	// share pipelines have the same dependencies).
+	dependencies[1].srcSubpass = 0;
+	dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+	dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+	dependencies[1].dstStageMask = VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+	dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+	dependencies[1].dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
 	VkRenderPassCreateInfo passInfo{ VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO };
 	passInfo.attachmentCount = 1;
 	passInfo.pAttachments = &attachment;
 	passInfo.subpassCount = 1;
 	passInfo.pSubpasses = &subpass;
-	passInfo.dependencyCount = 1;
-	passInfo.pDependencies = &dependency;
+	passInfo.dependencyCount = 2;
+	passInfo.pDependencies = dependencies;
 	result = vkCreateRenderPass(device, &passInfo, nullptr, &renderPass);
 	if (result != VK_SUCCESS)
 		return fail("vkCreateRenderPass", result);
@@ -772,8 +782,19 @@ void *vkInstance()
 	return instance;
 }
 
+bool lost()
+{
+	return g_vulkan_context != nullptr && g_vulkan_context->IsLost();
+}
+
 bool beginFrame()
 {
+#ifdef SWANSTATION_HOST
+	if (static const char *at = getenv("SWANSTATION_LOSE_AT"); at != nullptr && frameCount() >= strtoull(at, nullptr, 10))
+		g_vulkan_context->SetLost();
+#endif
+	if (lost())
+		return false;
 	// HDR output turned on or off between frames, the GPU idle, so no frame
 	// is shown as the other kind.
 	hdrUpdate();
@@ -830,7 +851,7 @@ void endFrame()
 	present.swapchainCount = 1;
 	present.pSwapchains = &swapchain;
 	present.pImageIndices = &imageIndex;
-	const VkResult result = vkQueuePresentKHR(g_vulkan_context->GetPresentQueue(), &present);
+	const VkResult result = lost() ? VK_SUCCESS : vkQueuePresentKHR(g_vulkan_context->GetPresentQueue(), &present);
 	if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR)
 	{
 		static int said;
@@ -845,6 +866,16 @@ void endFrame()
 
 // ------------------------------------------------------------------ textures
 
+static bool createStaging(Texture *texture, int count, int w, int h)
+{
+	for (int i = 0; i < count; i++)
+	{
+		if (!texture->staging[i].Create(Vulkan::StagingBuffer::Type::Upload, VK_FORMAT_R8G8B8A8_UNORM, w, h))
+			return false;
+	}
+	return true;
+}
+
 Texture *createTexture(int w, int h, const uint8_t *rgba)
 {
 	if (w <= 0 || h <= 0 || rgba == nullptr)
@@ -854,17 +885,18 @@ Texture *createTexture(int w, int h, const uint8_t *rgba)
 	texture->height = h;
 	if (!texture->texture.Create(w, h, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D,
 			VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-			|| !texture->staging.Create(Vulkan::StagingBuffer::Type::Upload, VK_FORMAT_R8G8B8A8_UNORM, w, h))
+			|| !createStaging(texture, 1, w, h))
 	{
 		delete texture;
 		return nullptr;
 	}
 	VkCommandBuffer cmd = g_vulkan_context->GetCurrentCommandBuffer();
 	texture->texture.TransitionToLayout(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-	texture->staging.WriteTexels(0, 0, w, h, rgba, w * 4);
-	texture->staging.CopyToTexture(cmd, 0, 0, texture->texture, 0, 0, 0, 0, w, h);
+	texture->staging[0].WriteTexels(0, 0, w, h, rgba, w * 4);
+	texture->staging[0].CopyToTexture(cmd, 0, 0, texture->texture, 0, 0, 0, 0, w, h);
 	texture->texture.TransitionToLayout(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-	texture->staging.Destroy(true);
+	for (auto& staging : texture->staging)
+		staging.Destroy(true);
 	texture->set = makePicture(texture->texture.GetView(), VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 #if defined(SWANSTATION_HOST)
 	// The frame generation test (ui.cpp) passes pictures from files as the game's.
@@ -883,7 +915,7 @@ Texture *createDynamicTexture(int w, int h)
 	texture->dynamic = true;
 	if (!texture->texture.Create(w, h, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, VK_SAMPLE_COUNT_1_BIT, VK_IMAGE_VIEW_TYPE_2D,
 			VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT)
-			|| !texture->staging.Create(Vulkan::StagingBuffer::Type::Upload, VK_FORMAT_R8G8B8A8_UNORM, w, h))
+			|| !createStaging(texture, (int)std::size(texture->staging), w, h))
 	{
 		delete texture;
 		return nullptr;
@@ -903,8 +935,9 @@ void updateTexture(Texture *texture, const void *pixels, int w, int h, size_t pi
 {
 	if (texture == nullptr || pixels == nullptr || w > texture->width || h > texture->height)
 		return;
-	uint8_t *to = reinterpret_cast<uint8_t *>(texture->staging.GetMappedPointer());
-	const size_t stride = texture->staging.GetMappedStride();
+	Vulkan::StagingTexture& staging = texture->staging[g_vulkan_context->GetCurrentCommandBufferIndex()];
+	uint8_t *to = reinterpret_cast<uint8_t *>(staging.GetMappedPointer());
+	const size_t stride = staging.GetMappedStride();
 	const uint8_t *from = static_cast<const uint8_t *>(pixels);
 	for (int y = 0; y < h; y++)
 	{
@@ -949,7 +982,7 @@ void updateTexture(Texture *texture, const void *pixels, int w, int h, size_t pi
 	}
 	VkCommandBuffer cmd = g_vulkan_context->GetCurrentCommandBuffer();
 	texture->texture.TransitionToLayout(cmd, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
-	texture->staging.CopyToTexture(cmd, 0, 0, texture->texture, 0, 0, 0, 0, w, h);
+	staging.CopyToTexture(cmd, 0, 0, texture->texture, 0, 0, 0, 0, w, h);
 	texture->texture.TransitionToLayout(cmd, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
@@ -959,7 +992,8 @@ void destroyTexture(Texture *texture)
 		return;
 	dynamicViews.erase((void *)texture->set);
 	retire(texture->set);
-	texture->staging.Destroy(true);
+	for (auto& staging : texture->staging)
+		staging.Destroy(true);
 	texture->texture.Destroy(true);
 	delete texture;
 }

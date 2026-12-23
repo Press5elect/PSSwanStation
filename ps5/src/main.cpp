@@ -524,6 +524,13 @@ int main(int argc, char **argv)
 		at[1] = now();
 		if (!display::beginFrame())
 		{
+			// Nothing can be shown any more. The title closes as it always does, the
+			// memory card and settings written, where it would stand still for ever.
+			if (display::lost())
+			{
+				diag::mark("vulkan: the graphics device is lost; closing");
+				break;
+			}
 			usleep(10000);
 			continue;
 		}

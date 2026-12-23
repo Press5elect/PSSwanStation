@@ -152,7 +152,7 @@ void MDEC::SoftReset()
   m_data_in_fifo.Clear();
   m_data_out_fifo.Clear();
   m_state = State::Idle;
-  m_remaining_halfwords = 0;
+  m_remaining_halfwords = 2; // shown as 0 (80040000h); "none" (FFFFh) is only after a command
   m_current_block = 0;
   m_current_coefficient = 64;
   m_current_q_scale = 0;

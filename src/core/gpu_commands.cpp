@@ -220,6 +220,7 @@ bool GPU::HandleClearCacheCommand()
 {
   m_fifo.RemoveOne();
   ClearPaletteCache();
+  m_draw_mode.SetTexturePageChanged(); // drawn into since: its new contents from here on
   AddCommandTicks(1);
   EndCommand();
   return true;
@@ -281,7 +282,8 @@ bool GPU::HandleSetDrawingAreaBottomRightCommand()
   const uint32_t param = FifoPop() & 0x00FFFFFFu;
 
   const uint32_t right = param & VRAM_WIDTH_MASK;
-  const uint32_t bottom = (param >> 10) & VRAM_HEIGHT_MASK;
+  // The field has 10 bits: 512 is below video memory's last line, not its first.
+  const uint32_t bottom = std::min((param >> 10) & UINT32_C(0x3FF), VRAM_HEIGHT_MASK);
   if (m_drawing_area.right != right || m_drawing_area.bottom != bottom)
   {
     FlushRender();

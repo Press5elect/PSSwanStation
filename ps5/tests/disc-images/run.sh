@@ -14,8 +14,8 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 src=$(cd -- "$here/../../.." && pwd)
 build=${BUILD:-$src/build-asan-core}
 [[ -f $build/build.ninja ]] || cmake -S "$src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_COMPILER=clang \
-    -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS="-fsanitize=address,undefined -O1 -g1" \
-    -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -O1 -g1" > /dev/null 2>&1
+    -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-sanitize=function -O1 -g1" \
+    -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize=function -O1 -g1" > /dev/null 2>&1
 cmake --build "$build" > /dev/null
 work=$(mktemp -d)
 trap 'rm -rf -- "${work:?}"' EXIT

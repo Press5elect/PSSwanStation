@@ -4,6 +4,7 @@
 #include "types.h"
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 struct TextureReplacementHash
@@ -103,6 +104,9 @@ public:
   // file listed in index.txt there. False when not wanted or not written.
   bool WriteTexpageFinderCapture(const char* file_name, const void* data, size_t size, const char* index_line);
 
+  // The first disc of the game's set: its pack is used for a later disc without one.
+  void SetFirstDiscID(std::string id);
+
   void Shutdown();
 
 private:
@@ -123,6 +127,8 @@ private:
   void PurgeUnreferencedTexturesFromCache();
 
   std::string m_game_id;
+  std::string m_first_disc_id;
+  std::unordered_set<std::string> m_failed_files; // not read again
 #ifdef SWANSTATION_STANDALONE
   std::string m_source_directories;
 #endif

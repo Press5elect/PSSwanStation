@@ -161,22 +161,23 @@ bool LibretroVulkanHostDisplay::BeginSetDisplayPixels(HostDisplayPixelFormat for
       return false;
   }
 
-  if ((m_upload_staging_texture.GetWidth() < width || m_upload_staging_texture.GetHeight() < height ||
-       m_upload_staging_texture.GetTexelSize() != Vulkan::Util::GetTexelSize(vk_format)) &&
-      !m_upload_staging_texture.Create(Vulkan::StagingBuffer::Type::Upload, vk_format, width, height))
+  Vulkan::StagingTexture& staging = m_upload_staging_textures[g_vulkan_context->GetCurrentCommandBufferIndex()];
+  if ((staging.GetWidth() < width || staging.GetHeight() < height ||
+       staging.GetTexelSize() != Vulkan::Util::GetTexelSize(vk_format)) &&
+      !staging.Create(Vulkan::StagingBuffer::Type::Upload, vk_format, width, height))
     return false;
 
   SetDisplayTexture(&m_display_pixels_texture, format, m_display_pixels_texture.GetWidth(),
                     m_display_pixels_texture.GetHeight(), 0, 0, width, height);
 
-  *out_buffer = m_upload_staging_texture.GetMappedPointer();
-  *out_pitch = m_upload_staging_texture.GetMappedStride();
+  *out_buffer = staging.GetMappedPointer();
+  *out_pitch = staging.GetMappedStride();
   return true;
 }
 
 void LibretroVulkanHostDisplay::EndSetDisplayPixels()
 {
-  m_upload_staging_texture.CopyToTexture(0, 0, m_display_pixels_texture, 0, 0, 0, 0,
+  m_upload_staging_textures[g_vulkan_context->GetCurrentCommandBufferIndex()].CopyToTexture(0, 0, m_display_pixels_texture, 0, 0, 0, 0,
                                          static_cast<uint32_t>(m_display_texture_view_width),
                                          static_cast<uint32_t>(m_display_texture_view_height));
 }
@@ -450,7 +451,8 @@ void LibretroVulkanHostDisplay::DestroyResources()
 
   m_display_pixels_texture.Destroy(false);
   m_readback_staging_texture.Destroy(false);
-  m_upload_staging_texture.Destroy(false);
+  for (Vulkan::StagingTexture& staging : m_upload_staging_textures)
+    staging.Destroy(false);
 
   Vulkan::Util::SafeDestroyPipeline(m_display_pipeline);
   Vulkan::Util::SafeDestroyPipeline(m_cursor_pipeline);
@@ -1766,7 +1768,7 @@ bool GPU_HW_Vulkan::CreateDownsampleResources(uint32_t texture_width, uint32_t t
 
     m_downsample_composite_descriptor_set =
       g_vulkan_context->AllocateGlobalDescriptorSet(m_downsample_composite_descriptor_set_layout);
-    if (m_downsample_composite_descriptor_set_layout == VK_NULL_HANDLE)
+    if (m_downsample_composite_descriptor_set == VK_NULL_HANDLE)
       return false;
 
     dsubuilder.AddCombinedImageSamplerDescriptorWrite(m_downsample_composite_descriptor_set, 1,
@@ -3400,6 +3402,8 @@ void GPU_HW_Vulkan::DrawBatchVertices(BatchRenderMode render_mode, uint32_t base
                      depth_test, static_cast<uint8_t>(render_mode),
                      static_cast<uint8_t>(m_batch.texture_mode),
                      static_cast<uint8_t>(m_batch.transparency_mode), m_batch.dithering, m_batch.interlacing, false);
+  if (pipeline == VK_NULL_HANDLE)
+    return;
 
   vkCmdBindPipeline(cmdbuf, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
   vkCmdDraw(cmdbuf, num_vertices, 1, base_vertex, 0);
@@ -3844,6 +3848,10 @@ void GPU_HW_Vulkan::UpdateDepthBufferFromMaskBit()
   EndRenderPass();
 
   m_vram_texture.TransitionToLayout(cmdbuf, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+  // (The next pass tests what this one wrote.)
+  m_vram_depth_texture.TransitionSubresourcesToLayout(cmdbuf, 0, 1, 0, 1,
+                                                      VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                                                      VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
 
   RestoreGraphicsAPIState();
 }

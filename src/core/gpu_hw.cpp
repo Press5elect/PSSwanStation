@@ -1272,8 +1272,13 @@ void GPU_HW::LoadVertices()
       const uint32_t clip_bottom =
         static_cast<uint32_t>(std::clamp<int32_t>(pos_y + rectangle_height, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
 
-      m_vram_dirty_rect.Include(clip_left, clip_right, clip_top, clip_bottom);
-      MarkTextureBlockTilesDrawn(clip_left, clip_right, clip_top, clip_bottom);
+      // (The time it takes counts a column and a row more than are drawn.)
+      const uint32_t drawn_right = static_cast<uint32_t>(std::clamp<int32_t>(
+                                     pos_x + rectangle_width - 1, m_drawing_area.left, m_drawing_area.right)) + 1u;
+      const uint32_t drawn_bottom = static_cast<uint32_t>(std::clamp<int32_t>(
+                                      pos_y + rectangle_height - 1, m_drawing_area.top, m_drawing_area.bottom)) + 1u;
+      m_vram_dirty_rect.Include(clip_left, drawn_right, clip_top, drawn_bottom);
+      MarkTextureBlockTilesDrawn(clip_left, drawn_right, clip_top, drawn_bottom);
       AddDrawRectangleTicks(clip_right - clip_left, clip_bottom - clip_top, rc.texture_enable, rc.transparency_enable);
 
       if (m_sw_renderer)
@@ -1811,11 +1816,12 @@ void GPU_HW::DispatchRenderCommand()
   const GPUTransparencyMode transparency_mode =
     rc.transparency_enable ? m_draw_mode.mode_reg.transparency_mode : GPUTransparencyMode::Disabled;
   const bool dithering_enable = (!m_true_color && rc.IsDitheringEnabled()) ? m_GPUSTAT.dither_enable : false;
-  // B-F needs a batch a primitive with the blending hardware (two primitives of one batch overlapping would
-  // subtract each from the background, not one after the other); the shader's own blending reads each
-  // pixel in drawing order.
+  // B-F of a texture is drawn in two passes with the blending hardware, which needs a batch a primitive (two
+  // overlapping ones would not come one after the other). Without a texture, and with the shader's own
+  // blending, each pixel is in drawing order.
   if (texture_mode != m_batch.texture_mode || transparency_mode != m_batch.transparency_mode ||
-      (transparency_mode == GPUTransparencyMode::BackgroundMinusForeground && !m_shader_blending) ||
+      (transparency_mode == GPUTransparencyMode::BackgroundMinusForeground && rc.IsTexturingEnabled() &&
+       !m_shader_blending) ||
       dithering_enable != m_batch.dithering)
   {
     FlushRender();

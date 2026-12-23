@@ -230,6 +230,14 @@ bool InstructionHasLoadDelay(const Instruction& instruction)
   }
 }
 
+bool IsInterruptMaskWrite(const Instruction& instruction)
+{
+  return instruction.op == InstructionOp::cop0 && instruction.cop.IsCommonInstruction() &&
+         instruction.cop.CommonOp() == CopCommonInstruction::mtcn &&
+         (static_cast<Cop0Reg>(instruction.r.rd.GetValue()) == Cop0Reg::SR ||
+          static_cast<Cop0Reg>(instruction.r.rd.GetValue()) == Cop0Reg::CAUSE);
+}
+
 bool IsExitBlockInstruction(const Instruction& instruction)
 {
   switch (instruction.op)
@@ -271,7 +279,7 @@ bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode)
     case InstructionOp::swc2:
       return in_user_mode;
 
-      // swc0/lwc0/cop1/cop3 are essentially no-ops
+      // these do nothing, but raise an exception while their coprocessor is off
     case InstructionOp::cop1:
     case InstructionOp::cop3:
     case InstructionOp::lwc0:
@@ -280,7 +288,7 @@ bool CanInstructionTrap(const Instruction& instruction, bool in_user_mode)
     case InstructionOp::swc0:
     case InstructionOp::swc1:
     case InstructionOp::swc3:
-      return false;
+      return true;
 
     case InstructionOp::addi:
     case InstructionOp::lb:

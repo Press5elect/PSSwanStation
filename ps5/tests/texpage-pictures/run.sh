@@ -115,7 +115,7 @@ PY
 # run NAME ENABLE [FILE...]: the game with these pack files; the screen in NAME.png
 # (the disc in $disc_dir)
 # ($extra: more lines of options.cfg, $steps: of the script)
-disc_dir=$games extra= steps=
+disc_dir=$games extra= steps= game_file="Page Test (Europe).cue"
 run()
 {
     local name=$1 enable=$2 root="$work/root-$1"
@@ -133,7 +133,7 @@ run()
     printf '%s' "$extra" >> "$root/data/options.cfg"
     printf '%s900 shot %s\n' "$steps" "$name" > "$root/script.txt"
     SWANSTATION_FRAME_CLOCK=1 SWANSTATION_ROOT="$root" SWANSTATION_SCRIPT="$root/script.txt" \
-        SWANSTATION_FRAMES=920 SWANSTATION_SIZE=1280x720 SWANSTATION_GAME="$disc_dir/Page Test (Europe).cue" \
+        SWANSTATION_FRAMES=920 SWANSTATION_SIZE=1280x720 SWANSTATION_GAME="$disc_dir/$game_file" \
         timeout 300 "$build/swanstation" > "$root/run.log" 2>&1 || true
     [[ -f $root/$name.png ]] || { echo "texpage-pictures: $name took no picture"; tail -20 "$root/psswanstation-boot.log"; exit 1; }
 }
@@ -325,6 +325,23 @@ run x1 true "$good=stripes.png"
 v1=$(stripes x1) v3=$(stripes x3)
 check "at 3x the picture has its detail ($v3)" $((v3 > 20))
 check "at 1x it is averaged ($v1)" $((v1 < 18))
+
+# Preloaded, and a set of discs whose second has no pack of its own.
+extra='swanstation_TextureReplacements_PreloadTextures = "true"'$'\n' run preload true "$good"
+read -r g m left < <(colours preload)
+check "preloaded: the picture is the same ($g green, $m magenta)" $((g > 2000 && m > 2000 && left == 1))
+check "preloaded: said in the log" "$(grep -q "Preloaded 1 of 1 pictures" "$work/root-preload/run.log" "$work/root-preload/psswanstation-boot.log" && echo 1 || echo 0)"
+set_dir="$work/set"
+mkdir -p "$set_dir"
+python3 "$ps5/tools/make-test-disc.py" "$set_dir/one.cue" --serial "$serial" --colour 205030 > /dev/null
+python3 "$ps5/tools/make-test-disc.py" "$set_dir/two.cue" --serial SLES-09999 --colour 205030 --texpage "$set_dir" > /dev/null
+printf 'one.cue\ntwo.cue\n' > "$set_dir/Page Test (Europe).cue.m3u"
+game_file="Page Test (Europe).cue.m3u" disc_dir=$set_dir
+export SWANSTATION_DISC=2
+run second true "$good"
+unset SWANSTATION_DISC
+read -r g m left < <(colours second)
+check "disc 2 of a set has disc 1's pack ($g green, $m magenta)" $((g > 2000 && m > 2000 && left == 1))
 
 [[ $fail == 0 ]] && echo "texpage-pictures: passed"
 exit $fail

@@ -194,7 +194,8 @@ void Texture::OverrideImageLayout(VkImageLayout new_layout)
 
 void Texture::TransitionToLayout(VkCommandBuffer command_buffer, VkImageLayout new_layout)
 {
-  if (m_layout == new_layout)
+  // Staying in GENERAL (video memory between a blending shader and a copy) still has to wait for what was written.
+  if (m_layout == new_layout && new_layout != VK_IMAGE_LAYOUT_GENERAL)
     return;
 
   TransitionSubresourcesToLayout(command_buffer, 0, m_levels, 0, m_layers, m_layout, new_layout);
@@ -357,7 +358,7 @@ void Texture::UpdateFromBuffer(VkCommandBuffer cmdbuf, uint32_t level, uint32_t 
   const VkBufferImageCopy bic = {static_cast<VkDeviceSize>(buffer_offset),
                                  row_length,
                                  height,
-                                 {VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u},
+                                 {VK_IMAGE_ASPECT_COLOR_BIT, level, layer, 1u},
                                  {static_cast<int32_t>(x), static_cast<int32_t>(y), 0},
                                  {width, height, 1u}};
 

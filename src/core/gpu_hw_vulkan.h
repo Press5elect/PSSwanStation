@@ -1,6 +1,7 @@
 #pragma once
 #include "common/dimensional_array.h"
 #include "common/lockfree.h"
+#include "common/vulkan/context.h"
 #include "common/vulkan/staging_texture.h"
 #include "common/vulkan/stream_buffer.h"
 #include "common/vulkan/texture.h"
@@ -79,7 +80,8 @@ private:
   VkSampler m_linear_sampler = VK_NULL_HANDLE;
 
   Vulkan::Texture m_display_pixels_texture;
-  Vulkan::StagingTexture m_upload_staging_texture;
+  // One for each frame that can be under way: the GPU may still read the last picture.
+  std::array<Vulkan::StagingTexture, Vulkan::Context::NUM_COMMAND_BUFFERS> m_upload_staging_textures;
   Vulkan::StagingTexture m_readback_staging_texture;
 
   retro_hw_render_interface_vulkan* m_ri = nullptr;

@@ -289,13 +289,16 @@ void Pad::WriteRegister(uint32_t offset, uint32_t value)
           BeginTransfer();
       }
 
+      // Acknowledge and reset are not kept, and four bits do not exist (psx-spx): what a program reads,
+      // changes and writes back acknowledges nothing new.
+      m_JOY_CTRL.bits &= UINT16_C(0x3F2F);
       UpdateJoyStat();
       return;
     }
 
     case 0x08: // JOY_MODE
     {
-      m_JOY_MODE.bits = static_cast<uint16_t>(value);
+      m_JOY_MODE.bits = static_cast<uint16_t>(value) & UINT16_C(0x013F);
       return;
     }
 

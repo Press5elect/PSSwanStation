@@ -234,10 +234,7 @@ void FilteredSampleFromVRAM(uvec4 texpage, vec2 coords, vec4 uv_limits,
   vec4 F = P(coord,  1,  0); float Fw = F.w; F.w = any(notEqual(F, vec4(0.0))) ? 1.0 : 0.0;
   vec4 G = P(coord, -1,  1); float Gw = G.w; G.w = any(notEqual(G, vec4(0.0))) ? 1.0 : 0.0;
   vec4 H = P(coord,  0,  1); float Hw = H.w; H.w = any(notEqual(H, vec4(0.0))) ? 1.0 : 0.0;
-  // NOTE: the original shadergen uses VECTOR_NEQ(H,..) for the Iw flag,
-  // which is a documented quirk; we preserve it byte-for-byte to keep
-  // the visual output identical.
-  vec4 I = P(coord,  1,  1); float Iw = I.w; I.w = any(notEqual(H, vec4(0.0))) ? 1.0 : 0.0;
+  vec4 I = P(coord,  1,  1); float Iw = I.w; I.w = any(notEqual(I, vec4(0.0))) ? 1.0 : 0.0;
 
   // blendResult mapping: x|y|
   //                      w|z|

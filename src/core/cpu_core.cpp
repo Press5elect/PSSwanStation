@@ -1431,7 +1431,7 @@ restart_instruction:
     }
     break;
 
-      // swc0/lwc0/cop1/cop3 are essentially no-ops
+      // There is nothing behind these; while the coprocessor is switched off, they say so.
     case InstructionOp::cop1:
     case InstructionOp::cop3:
     case InstructionOp::lwc0:
@@ -1441,6 +1441,11 @@ restart_instruction:
     case InstructionOp::swc1:
     case InstructionOp::swc3:
     {
+      if ((g_state.cop0_regs.sr.bits & (UINT32_C(1) << (28 + inst.cop.cop_n))) == 0)
+      {
+        RaiseException(Exception::CpU);
+        return;
+      }
     }
     break;
 
@@ -1681,7 +1686,7 @@ void InterpretUncachedBlock()
     UpdateLoadDelay();
 
     if (g_state.exception_raised || (!branch && in_branch_delay_slot) ||
-        IsExitBlockInstruction(g_state.current_instruction))
+        IsExitBlockInstruction(g_state.current_instruction) || IsInterruptMaskWrite(g_state.current_instruction))
     {
       break;
     }
