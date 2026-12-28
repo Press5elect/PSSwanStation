@@ -1,0 +1,32 @@
+From 7b4e18d09ab85bb3943cc0d46f76cbec35dba9bf Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:50:28 +0000
+Subject: [PATCH] build-radv: PS5 Mesa b13a4c0b3e6 (Mesa main of 2026-12-28;
+ the driver's waits for the GPU)
+
+- Mesa: 3b4757e8c1e with Mesa main 06936322792 (2026-12-28), and three
+  changes from Cemu-PS5 and OGBox (Press5elect): "completed" can't run ahead
+  of the GPU, a wait ends soon after the GPU does, AGC is called from a
+  thread of its own (RADV_PS5_SUBMIT_THREAD=0 calls it in place).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ tools/build-radv.sh | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tools/build-radv.sh b/tools/build-radv.sh
+index 6033a86..6130b9f 100644
+--- a/tools/build-radv.sh
++++ b/tools/build-radv.sh
+@@ -26,7 +26,7 @@ set -euo pipefail
+ 
+ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+ mesa_fork="${PS5_MESA_FORK:-$root/../PS5_Mesa}"
+-mesa_revision=${PS5_MESA_REVISION:-3b4757e8c1e93c70039825970ea4c89c96798744}
++mesa_revision=${PS5_MESA_REVISION:-b13a4c0b3e6a7c7999f6230e21a24d7105b5685d}
+ variant=${1:-debug}
+ sdk="$root/.deps/native/ps5-payload-sdk"
+ source_tree="$root/.deps/work/radv-src"
+-- 
+2.43.0
+

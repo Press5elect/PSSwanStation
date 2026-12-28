@@ -130,9 +130,12 @@ done
 # Crux2 sends it, for PPSA99248): the title's only way out of its sandbox, sent
 # to the ELF loader (USB drives, the disc drive, files kept outside the title
 # folder). Lapy is no longer used (build 28): see ps5/src/ps5/platform_ps5.cpp.
+# It and the notification relay below are built with a start-up code that knows
+# firmware up to 14.42 (ps5/tools/helper-sdk.sh).
 # No debug information, and the build machine's paths mapped away: the ELF
 # is published (release.py refuses a path of the machine it was built on).
-"$PS5_PAYLOAD_SDK/bin/prospero-clang++" -std=c++20 -O2 -Wall -Wextra -Werror -Wl,--build-id=none \
+helper_sdk=$(bash "$ps5/tools/helper-sdk.sh" "$build/helper-sdk")
+PS5_PAYLOAD_SDK="$helper_sdk" "$helper_sdk/bin/prospero-clang++" -std=c++20 -O2 -Wall -Wextra -Werror -Wl,--build-id=none \
     -ffile-prefix-map="$ps5"=ps5 \
     -o "$app/sandbox-elevator.elf" "$ps5/elevator/payload/main.cpp"
 python3 "$ps5/elevator/validate-elevation-helper.py" "$app/sandbox-elevator.elf" >&2
@@ -142,7 +145,7 @@ python3 "$ps5/elevator/validate-elevation-helper.py" "$app/sandbox-elevator.elf"
 # into a copy and sends it to the loader). The loader reads an ELF up to the
 # end of its section table, and the title looks for the marker followed by the
 # whole room: both are checked here.
-"$PS5_PAYLOAD_SDK/bin/prospero-clang" -Wall -Wextra -Werror -O2 -Wl,--build-id=none \
+PS5_PAYLOAD_SDK="$helper_sdk" "$helper_sdk/bin/prospero-clang" -Wall -Wextra -Werror -O2 -Wl,--build-id=none \
     -ffile-prefix-map="$ps5"=ps5 \
     -o "$app/notify-relay.elf" "$ps5/notify-relay/notify_relay.c" -lSceNotification
 "$PS5_PAYLOAD_SDK/bin/prospero-strip" "$app/notify-relay.elf"

@@ -692,8 +692,11 @@ std::string sourceHint(int source)
 	if (source == Usb)
 	{
 		if (!platform::usbAvailable())
-			return "USB drives could not be opened: this needs elfldr listening on port 9021. "
+		{
+			const std::string why = platform::drivesProblem();
+			return !why.empty() ? why : "USB drives could not be opened: this needs elfldr listening on port 9021. "
 					"Restart PSSwanStation once it runs.";
+		}
 		return "Put your games in a folder named psx (or ps1, playstation) at the top of the drive, "
 				"then press Square to scan.";
 	}

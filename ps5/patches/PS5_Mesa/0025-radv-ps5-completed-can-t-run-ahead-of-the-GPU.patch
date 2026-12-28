@@ -1,0 +1,50 @@
+From 8908e1028b0347ae57aca0b149fa2292d0e9a0c2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:50:09 +0000
+Subject: [PATCH] radv/ps5: "completed" can't run ahead of the GPU
+
+radv_ps5_queue_poll read the last submitted sequence first and the marker
+the GPU writes after it. When another thread submitted in between, and the
+GPU was done with that before the marker was read, the marker was ahead of
+the sequence, their 32-bit difference went round, and "completed" became a
+number 2^32 past every submission. It never goes back: from then on each
+fence was signaled as soon as it was submitted, the ring's space was free at
+once, and destroyed memory was given back while the GPU still used it.
+
+It takes a thread that asks while another submits. The marker is read first
+now: a sequence is submitted before the GPU writes it, so the one read after
+the marker is never behind it.
+
+(Cemu-PS5's 0039 and OGBox's 0027, by Press5elect.)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
+index f090cd9513f..12fcecc19de 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
+@@ -69,12 +69,17 @@ radv_ps5_queue_get(void)
+ uint64_t
+ radv_ps5_queue_poll(struct radv_ps5_queue *queue)
+ {
+-   const uint64_t submitted = p_atomic_read(&queue->submitted_seq);
+    /* The marker holds the low 32 bits of the newest sequence the GPU has run.
+     * Its CPU cache line may hold an older value, so it is evicted before the
+     * read, as ps5vk's marker poll does. */
+    radv_ps5_cpu_flush((const void *)queue->marker, sizeof(*queue->marker));
+    const uint32_t marker = *queue->marker;
++   /* Read after the marker: a sequence is submitted before the GPU writes it,
++    * so this one is never behind the marker. Read first, it could be: another
++    * thread submitted and the GPU was done in between, the difference below
++    * went round, and "completed" ran 2^32 ahead for good. No wait waited after
++    * that, and memory the GPU still used was given away. */
++   const uint64_t submitted = p_atomic_read(&queue->submitted_seq);
+    /* The GPU never lags the CPU by 2^32 submissions, so the newest sequence
+     * with these low bits that is not past the submitted one is the one. */
+    const uint64_t completed = submitted - (uint32_t)((uint32_t)submitted - marker);
+-- 
+2.43.0
+

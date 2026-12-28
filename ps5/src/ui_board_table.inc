@@ -72,8 +72,8 @@
 	"Sets how long the graphics driver polls for the GPU to finish before it sleeps. Longer values react sooner "
 	"and keep a CPU core busier.", 0 },
 { "Wait for the GPU: sleeps", Graphics, "Renderer", "GPU Wait Sleep Time (Restart)",
-	"Sets how long the graphics driver sleeps between polls once it has stopped spinning. Shorter values react "
-	"sooner after the GPU finishes.", 0 },
+	"Sets the longest the graphics driver sleeps between polls once it has stopped spinning. Each sleep is a "
+	"sixteenth of the time waited so far, up to this limit; shorter limits react sooner after long waits.", 0 },
 { "swanstation_GPU_PGXP*", Graphics, "Geometry", nullptr, nullptr, -1 },
 { "swanstation_GPU_WidescreenHack", Graphics, "Geometry", nullptr, nullptr, -1 },
 { "picture:widescreen_patch", Graphics, "Geometry", "Use Widescreen Patches",

@@ -18,8 +18,9 @@ deps-src/            the libraries below
 
 | Part | Revision | From |
 | --- | --- | --- |
-| PS5_Mesa | `75238ae4db32` + 23 patches = `3b4757e8c1e9` | PS5_Mesa main of 2026-12-22, Crux2's RADV patches (to its 0024), OGBox's HDR10 framebuffers, Mesa main of 2026-11-20 and 20 later upstream fixes (OGBox's 0025), the video-out open timed (OGBox's 0026), Mesa main `7f2a03c1b5e` (2026-12-22; the folders RADV is built from) |
-| PS5_Vulkan | `7f492b4c6f67` + 8 patches = `391e7fd5c1fc` | Its Mesa pin is the revision above; the payload SDK at `88d6e41` (PS5_PayloadSDK main) |
+| PS5_Mesa | `75238ae4db32` + 27 patches = `b13a4c0b3e6a` | PS5_Mesa main of 2026-12-22, Crux2's RADV patches (to its 0024), OGBox's HDR10 framebuffers, Mesa main of 2026-11-20 and 20 later upstream fixes (OGBox's 0025), the video-out open timed (OGBox's 0026), Mesa main `06936322792` (2026-12-28; the folders RADV is built from), the waits for the GPU and the thread that calls AGC (Cemu-PS5's 0039, 0005, 0031; OGBox's 0027-0029) |
+| PS5_Vulkan | `7f492b4c6f67` + 9 patches = `7b4e18d09ab8` | Its Mesa pin is the revision above; the payload SDK at `88d6e41` (PS5_PayloadSDK main) |
+| PS5_PayloadSDK | `88d6e41ec7ee` + 1 patch, for the two helpers' start-up code only | Firmware 14.23 to 14.42, three faults (upstream's `ca939c8`); `ps5/tools/helper-sdk.sh` makes it, the title keeps the SDK as it is |
 | PS5_VKHomebrewUI | `2188642afbcc` + 1 patch = `b05fe83e74f4` | `ps5/tools/build.sh` checks this revision |
 | libsmb2 | `e2ee5c9` | sahlberg/libsmb2 master (2026-12-23) |
 | libnfs | `b66a925` | sahlberg/libnfs master (2026-12-22) |

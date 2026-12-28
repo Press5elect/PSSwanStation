@@ -72,8 +72,10 @@ def main():
     revision = (sdk / ".ps5-sdk-revision").read_text().strip() if (sdk / ".ps5-sdk-revision").exists() else "unknown"
     parts.append(dict(
         id="platform", name="the PS5 platform layer (libps5platform.a) and the SDK headers, from the payload SDK fork, "
-                            "with musl's regex and dlmalloc",
-        licence="GPL-3.0-or-later; musl's regex MIT; dlmalloc public domain", artifacts=["eboot.bin"],
+                            "with musl's regex and dlmalloc; the start-up code of the two helpers, from the same "
+                            "source with ps5/patches/PS5_PayloadSDK (ps5/tools/helper-sdk.sh)",
+        licence="GPL-3.0-or-later; musl's regex MIT; dlmalloc public domain",
+        artifacts=["eboot.bin", "sandbox-elevator.elf", "notify-relay.elf"],
         source=dict(kind="git", remote="https://github.com/mihawk-99/PS5_PayloadSDK", revision=revision, dirty=False)))
     provenance = vulkan / ".deps/native/radv-release/PROVENANCE.txt"
     text = provenance.read_text() if provenance.exists() else ""

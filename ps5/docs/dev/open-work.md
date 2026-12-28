@@ -25,6 +25,32 @@ title's file did. Not told by the log: whether films, sound and timing are as th
 pictures read before they are needed (the preload holds 48 of 342), and libsmb2 after `e2ee5c9` (it changes
 how guests sign in: `3ac94fa`, `e6a87a6`; left out of build 33, as what ran is what is released).
 
+From build 34, checked on the PC only:
+
+- The driver's waits (RADV `b13a4c0b3e6a`; `ps5/tests/driver-waits`): `radv_ps5_queue_poll` read the submitted
+  sequence before the GPU's marker, so "completed" could go 2^32 ahead and stay there. The old function does
+  so in the test at once, the new one not in 20 million polls beside a submitting thread. By the test's own
+  clock a wait of 3 ms ends 0.1 ms after the GPU and not 0.5, one of 8 ms 0.27 and not 0.5; from 16 ms on it is as
+  it was. On the console: no flicker or lost device, the "wait" and "present" times of the statistics
+  against build 33's, no more slow frames.
+- AGC called from a thread of its own ("RADV submit" in the boot log's `tuning: thread started`): the title ran
+  on the driver's PC model in six sets of options with it and without, the same pictures, and 900000
+  submissions with fences from two threads. OGBox's test build with it ran on a console. On the console: the
+  "present" time against build 33's; if it is no better, it comes out again.
+- Mesa main `06936322792`: with the console's GPU identity, six sets of options gave the same packets and
+  register values as build 33's driver but for shader addresses.
+- The helpers on firmware 14.20 to 14.42 (`ps5/tests/helpers`: build 33's start-up code fails there, the new
+  one knows all 30 versions). On such a console: `sandbox: the elevator gave the console's root`, USB drives
+  listed, an unlock's notification. On 12.x and 13.x: the same lines as before. The rebuilt helper of OGBox,
+  with the same start-up code changes, answered on firmware 12.40.
+- From 14.00 the console loads the title and its modules at random addresses (kstuff-ng up to 1.06 leaves it
+  so). Read for it: nothing here asks for a fixed address; the recompiler's code is placed near the title
+  wherever that is, and calls beyond 2 GiB go through a register (as every PC run does, with address
+  randomisation). The boot log's `console: ... the title at ..., libc.prx at ...` tells it.
+- Read in Cemu-PS5 and left out: 0036 (a render pass's dependency on itself: no pass here has one), 0037
+  (geometry shaders: none here), 0038 (the recording worker submits: no
+  measurement here asks for it), 0033-0035 (reads past buffers, for Cemu's games).
+
 From build 33, checked on the PC only but for what is said above:
 
 - The faults found by reading the whole code (CHANGELOG, "Fixed after reading the whole code"). To see on

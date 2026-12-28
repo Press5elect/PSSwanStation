@@ -1,0 +1,245 @@
+From b13a4c0b3e6a7c7999f6230e21a24d7105b5685d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:50:09 +0000
+Subject: [PATCH] radv/ps5: AGC is called from a thread of its own
+
+sceAgcDriverSubmitDcb holds its caller in the system software: 27 to 31% of
+an emulator's rendering thread at 12 to 15 submissions a picture, 1 to 18%
+of another's (their profiles on the console, 2026-12-24 and 2026-12-27). A
+submission is still planned, numbered and copied into the ring where it is
+made; a util_queue with one worker then hands it to AGC, in order. The clock
+read, the tessellation factor ring and the off-chip parameter wait for the
+queue first. RADV_PS5_SUBMIT_THREAD=0 calls AGC in place.
+
+(Cemu-PS5's 0031 and OGBox's 0029, by Press5elect.)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/amd/vulkan/winsys/ps5/radv_ps5_cs.c       | 111 +++++++++++++++++-
+ src/amd/vulkan/winsys/ps5/radv_ps5_platform.c |   5 +-
+ src/amd/vulkan/winsys/ps5/radv_ps5_platform.h |   2 +-
+ src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c   |   1 +
+ src/amd/vulkan/winsys/ps5/radv_ps5_winsys.h   |   3 +
+ 5 files changed, 115 insertions(+), 7 deletions(-)
+
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_cs.c b/src/amd/vulkan/winsys/ps5/radv_ps5_cs.c
+index ed016c6e496..11ac9be0afc 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_cs.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_cs.c
+@@ -13,7 +13,9 @@
+ 
+ #include "util/os_time.h"
+ #include "util/u_atomic.h"
++#include "util/u_debug.h"
+ #include "util/u_math.h"
++#include "util/u_queue.h"
+ #include "sid.h"
+ 
+ /* Command streams. The console faults a PM4 INDIRECT_BUFFER into title memory
+@@ -327,6 +329,106 @@ radv_ps5_cs_annotate(struct ac_cmdbuf *cs, const char *marker)
+ 
+ /* ------------------------------------------------------------- submission */
+ 
++/* AGC is called from a queue with one worker (Mesa's util_queue), in the
++ * order of the sequence numbers. The call holds its caller in the system
++ * software: 27 to 31% of an emulator's rendering thread at 12 to 15
++ * submissions a picture (its profile on the console, 2026-12-24).
++ *
++ * What a submission promises does not depend on when AGC gets it: its words
++ * are already in the ring, its number is taken, and the ring space, fences and
++ * destroyed buffers all wait for the marker, which the GPU writes only after
++ * the words have run. Anything else told to AGC waits for the queue first
++ * (radv_ps5_agc_queue_finish). RADV_PS5_SUBMIT_THREAD=0 calls AGC in place. */
++#define RADV_PS5_AGC_QUEUE_JOBS 64
++
++struct radv_ps5_agc_job {
++   uint32_t *words;
++   uint32_t count;
++   volatile uint32_t *marker;
++   uint32_t marker_value;
++};
++
++#ifdef RADV_PS5
++extern void ps5_title_thread_named(const char *name) __attribute__((weak));
++#endif
++
++static struct util_queue radv_ps5_agc_queue;
++static bool radv_ps5_agc_queue_runs;
++static once_flag radv_ps5_agc_queue_once = ONCE_FLAG_INIT;
++/* Taken in turn under the submit lock. The queue holds at most its size, one
++ * more is being run and one is being added, so a slot is free again before its
++ * turn comes. */
++static struct radv_ps5_agc_job radv_ps5_agc_jobs[RADV_PS5_AGC_QUEUE_JOBS + 2];
++static unsigned radv_ps5_agc_next_job;
++/* The worker outlives a device: it names itself to the title again for each
++ * one, as the threads a device starts do. */
++static uint32_t radv_ps5_agc_worker_unnamed = 1;
++/* The first error AGC gave on the worker: the device is lost. */
++static int radv_ps5_agc_error;
++
++static void
++radv_ps5_agc_job_run(void *data, void *gdata, int thread_index)
++{
++   const struct radv_ps5_agc_job *const job = data;
++   (void)gdata;
++   (void)thread_index;
++#ifdef RADV_PS5
++   if (p_atomic_xchg(&radv_ps5_agc_worker_unnamed, 0) && ps5_title_thread_named)
++      ps5_title_thread_named("RADV submit");
++#endif
++   if (p_atomic_read(&radv_ps5_agc_error))
++      return;
++   const int result = radv_ps5_submit(job->words, job->count, job->marker, job->marker_value);
++   if (result != 0) {
++      fprintf(stderr, "radv/ps5: sceAgcDriverSubmitDcb failed: 0x%08x (submission %u)\n", (unsigned)result,
++              job->marker_value);
++      p_atomic_set(&radv_ps5_agc_error, result);
++   }
++}
++
++static void
++radv_ps5_agc_queue_start(void)
++{
++   if (!debug_get_bool_option("RADV_PS5_SUBMIT_THREAD", true))
++      return;
++   radv_ps5_agc_queue_runs = util_queue_init(&radv_ps5_agc_queue, "radv_agc", RADV_PS5_AGC_QUEUE_JOBS, 1, 0, NULL);
++   if (!radv_ps5_agc_queue_runs)
++      fprintf(stderr, "radv/ps5: no submit thread could be started: submissions are made in place\n");
++}
++
++void
++radv_ps5_agc_queue_new_device(void)
++{
++   p_atomic_set(&radv_ps5_agc_worker_unnamed, 1);
++}
++
++/* With the submit lock held. 0, or the error AGC gave (for this submission or,
++ * from the worker, an earlier one). */
++static int
++radv_ps5_agc_queue_add(uint32_t *words, uint32_t count, volatile uint32_t *marker, uint32_t marker_value)
++{
++   call_once(&radv_ps5_agc_queue_once, radv_ps5_agc_queue_start);
++   if (!radv_ps5_agc_queue_runs) {
++      const int result = radv_ps5_submit(words, count, marker, marker_value);
++      if (result != 0)
++         fprintf(stderr, "radv/ps5: sceAgcDriverSubmitDcb failed: 0x%08x\n", (unsigned)result);
++      return result;
++   }
++   struct radv_ps5_agc_job *const job = &radv_ps5_agc_jobs[radv_ps5_agc_next_job];
++   radv_ps5_agc_next_job = (radv_ps5_agc_next_job + 1) % ARRAY_SIZE(radv_ps5_agc_jobs);
++   *job = (struct radv_ps5_agc_job){words, count, marker, marker_value};
++   util_queue_add_job(&radv_ps5_agc_queue, job, NULL, radv_ps5_agc_job_run, NULL, 0);
++   return p_atomic_read(&radv_ps5_agc_error);
++}
++
++/* AGC has everything submitted so far. With the submit lock held. */
++static void
++radv_ps5_agc_queue_finish(void)
++{
++   if (radv_ps5_agc_queue_runs)
++      util_queue_finish(&radv_ps5_agc_queue);
++}
++
+ /* The completion packet: one RELEASE_MEM of CACHE_FLUSH_AND_INV_TS_EVENT
+  * (event 20, index 5) that flushes the colour and depth caches, writes back and
+  * invalidates L2 and the vector caches (the GCR actions 0x30c), and only then
+@@ -373,6 +475,7 @@ radv_ps5_read_gpu_clock(void)
+    const uint64_t va = (uint64_t)(uintptr_t)value;
+ 
+    simple_mtx_lock(&queue->submit_lock);
++   radv_ps5_agc_queue_finish();
+    *value = UINT64_MAX;
+    radv_ps5_cpu_flush((const void *)value, sizeof(*value));
+    words[0] = PKT3(PKT3_RELEASE_MEM, 6, 0);
+@@ -570,6 +673,7 @@ radv_ps5_cs_submit(struct radeon_winsys_ctx *rctx, const struct radv_winsys_subm
+     * it, after the GPU has finished with the one it held. */
+    if (ctx->tess_factor_ring_va && (ctx->tess_factor_ring_va != queue->tess_factor_ring_va ||
+                                     ctx->tess_factor_ring_size != queue->tess_factor_ring_size)) {
++      radv_ps5_agc_queue_finish();
+       radv_ps5_queue_wait_seq(queue, queue->submitted_seq, OS_TIMEOUT_INFINITE);
+       const int set = radv_ps5_set_tess_factor_ring(ctx->tess_factor_ring_va, ctx->tess_factor_ring_size);
+       if (set != 0)
+@@ -581,6 +685,7 @@ radv_ps5_cs_submit(struct radeon_winsys_ctx *rctx, const struct radv_winsys_subm
+    /* The off-chip ring RADV allocated holds as many workgroups as its
+     * OFFCHIP_BUFFERING names; AGC starts with its own. */
+    if (ctx->tess_factor_ring_va && !queue->hs_offchip_param_set) {
++      radv_ps5_agc_queue_finish();
+       const uint32_t param = ctx->ws->info.hs_offchip_param;
+       const int set = radv_ps5_set_hs_offchip_param(G_03093C_OFFCHIP_GRANULARITY_GFX103(param),
+                                                     G_03093C_OFFCHIP_BUFFERING_GFX103(param));
+@@ -682,15 +787,13 @@ radv_ps5_cs_submit(struct radeon_winsys_ctx *rctx, const struct radv_winsys_subm
+    for (unsigned i = 0; i < parts && submitted == 0; i++) {
+       const uint32_t start = *util_dynarray_element(&starts, uint32_t, i);
+       const uint32_t end = i + 1 < parts ? *util_dynarray_element(&starts, uint32_t, i + 1) : count;
+-      submitted = radv_ps5_submit(words + start, end - start, queue->marker, (uint32_t)seq);
++      submitted = radv_ps5_agc_queue_add(words + start, end - start, queue->marker, (uint32_t)seq);
+    }
+    util_dynarray_fini(&starts);
+    radv_ps5_note_submission(count, copy_start - claim_start, copy_end - copy_start);
+    simple_mtx_unlock(&queue->submit_lock);
+-   if (submitted != 0) {
+-      fprintf(stderr, "radv/ps5: sceAgcDriverSubmitDcb failed: 0x%08x\n", (unsigned)submitted);
++   if (submitted != 0)
+       return VK_ERROR_DEVICE_LOST;
+-   }
+    ctx->queue_used[submit->ip_type][submit->queue_index] = true;
+    radv_ps5_sync_signal_seq(signal_count, signals, seq);
+    return VK_SUCCESS;
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
+index e4a3b708935..9a412a892d5 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.c
+@@ -993,8 +993,9 @@ radv_ps5_submit(uint32_t *words, uint32_t count, volatile uint32_t *marker, uint
+    };
+    int32_t result = sceAgcDriverSubmitDcb(&description);
+    const uint64_t submitted = os_time_get_nano();
+-   radv_ps5_submit_ns[0] += flushed - started;
+-   radv_ps5_submit_ns[1] += submitted - flushed;
++   /* Another thread may be taking the totals. */
++   p_atomic_add(&radv_ps5_submit_ns[0], flushed - started);
++   p_atomic_add(&radv_ps5_submit_ns[1], submitted - flushed);
+    if (result != 0)
+       return result;
+    call_once(&radv_ps5_kick_once, radv_ps5_kick_start);
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.h b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.h
+index 1a4fd039297..1f3638714bd 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_platform.h
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_platform.h
+@@ -127,7 +127,7 @@ int radv_ps5_submit(uint32_t *words, uint32_t count, volatile uint32_t *marker,
+ 
+ /* The nanoseconds radv_ps5_submit spent since the last call, in the cache
+  * flush, in sceAgcDriverSubmitDcb and in sceAgcSuspendPoint (called with the
+- * submit lock held, as radv_ps5_submit is). */
++ * submit lock held). */
+ void radv_ps5_submit_times(uint64_t times[3]);
+ /* The tessellation factor ring the GPU uses from the next submission on (AGC
+  * owns its registers); 0 or the system software's error. */
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
+index 625b4772d31..3df1e49a8a2 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.c
+@@ -694,6 +694,7 @@ radv_ps5_winsys_create(const struct radeon_info *info, struct radeon_winsys **wi
+       return VK_ERROR_OUT_OF_HOST_MEMORY;
+    memcpy(&ws->info, info, sizeof(ws->info));
+    ws->queue = queue;
++   radv_ps5_agc_queue_new_device();
+    fprintf(stderr, "radv/ps5: GFX10.1 hardware workarounds %s (RADV_PS5_GFX101_WORKAROUNDS)\n",
+            info->compiler_info.has_gfx101_hazards ? "on" : "off");
+    if (radv_ps5_top_down())
+diff --git a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.h b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.h
+index 9df18d237cf..9826945f36e 100644
+--- a/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.h
++++ b/src/amd/vulkan/winsys/ps5/radv_ps5_winsys.h
+@@ -162,6 +162,9 @@ struct radv_ps5_ctx {
+    uint32_t tess_factor_ring_size;
+ };
+ 
++/* A device starts: the submit thread names itself to the title again. */
++void radv_ps5_agc_queue_new_device(void);
++
+ /* Completion: the sequence the GPU has run up to, read from the marker. */
+ uint64_t radv_ps5_queue_poll(struct radv_ps5_queue *queue);
+ /* Waits until the GPU has run seq, or until abs_timeout_ns (os_time_get_nano's
+-- 
+2.43.0
+

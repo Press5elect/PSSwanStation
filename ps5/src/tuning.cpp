@@ -278,7 +278,7 @@ void applyDriverSettings()
 		setenv("PS5_VIDEOOUT_VRR", "1", 1);
 		diag::mark("display: variable refresh is asked for (Display output)");
 	}
-	diag::mark("tuning: the graphics driver %s; the GPU wait spins %d us, then sleeps %d us between checks; "
+	diag::mark("tuning: the graphics driver %s; the GPU wait spins %d us, then sleeps up to %d us between checks; "
 			"sound and controls %s", f.gpuOwnCore ? "records on its own thread, on a core of its own" : f.driverThread ? "records on its own thread" : "records on the frame's thread",
 			spin, sleep, f.threadPriorities ? "run before the emulator" : "at the emulator's priority");
 }

@@ -1,6 +1,32 @@
 PSSwanStation - what changed
 ============================
 
+Build 34
+  Added
+  - Firmware 14.20 to 14.42: PSSwanStation can leave its sandbox there (USB
+    drives, the disc drive, Data Location, folders of your choice, USB
+    controllers), and RetroAchievements' unlocks can show as the console's
+    own notifications. The two helpers that do it knew firmware up to 14.10
+    and ended at once on a newer one.
+  - When the helper does not answer, the message and the boot log say which
+    firmware it knows. The boot log's second line has the console's software
+    and where the title was loaded.
+  Fixed
+  - The graphics driver could take the GPU for finished for good when one
+    thread asked while another handed work over. No wait waited any more
+    after that, and memory the GPU still read was used again: a shattered or
+    flickering picture, or a crash, until the title was closed.
+  Changed
+  - The graphics driver wakes sooner after the GPU has finished: a long wait
+    ended up to a millisecond late.
+  - The driver hands its work to the console from a thread of its own, so the
+    emulator does not wait for the system software.
+  - "GPU Wait Sleep Time" is the longest sleep now: a sleep is a sixteenth
+    of the time waited so far, up to it.
+  - The graphics driver is Mesa's development version of 28 December 2026.
+  Checked on the PC. None of it has run on a console yet, and no console
+  with firmware 14 was at hand.
+
 Build 33
   Fixed
   - Polygons and lines that a game places past the left or upper end of the

@@ -1,0 +1,78 @@
+From: Press5elect
+Subject: [PATCH] crt: firmware 14.23 to 14.42, and three faults, for the two helpers
+
+A payload's start-up code ends it before main() on a firmware it does not know, and the title waits for an
+answer that never comes. From upstream (https://github.com/ps5-payload-dev/sdk, GPL-3.0-or-later, Copyright (C)
+John Törnblom and its contributors), what came to crt/ after this fork's merge:
+  6dfb63e, d981b98, dfcd88c   the kernel's addresses on 14.23, 14.40 and 14.42 (Echo Stretch)
+  1af8c2c, d7782fc            kernel_proc_copyin and _copyout: no write past the end of the buffer
+  c733146                     no freed entry is read when the libraries are closed
+The SDK installs the start-up code of release v0.45 ready made, which stops at 14.10; this fork's source has
+14.20 and 14.22 too. ps5/tools/helper-sdk.sh makes crt1.o from the source with this patch (as Cemu-PS5 and
+OGBox do, by Press5elect). The title has its own start-up code.
+---
+diff -ru a/crt/kernel.c b/crt/kernel.c
+--- a/crt/kernel.c
++++ b/crt/kernel.c
+@@ -568,6 +568,9 @@
+   case 0x14100000:
+   case 0x14200000:
+   case 0x14220000:
++  case 0x14230000:
++  case 0x14400000:
++  case 0x14420000:
+     KERNEL_ADDRESS_TEXT_BASE        = KERNEL_ADDRESS_DATA_BASE - 0x0CE0000;
+     KERNEL_ADDRESS_ALLPROC          = KERNEL_ADDRESS_DATA_BASE + 0x28D9EA0;
+     KERNEL_ADDRESS_SECURITY_FLAGS   = KERNEL_ADDRESS_DATA_BASE + 0x0DA4064;
+diff -ru a/crt/kernel_procio.c b/crt/kernel_procio.c
+--- a/crt/kernel_procio.c
++++ b/crt/kernel_procio.c
+@@ -104,8 +104,8 @@
+       return -1;
+     }
+ 
+-    if(plen > len) {
+-      plen = len;
++    if(plen > len - i) {
++      plen = len - i;
+     }
+ 
+     if(kernel_copyin(((unsigned char*)buf) + i,
+@@ -134,8 +134,8 @@
+       return -1;
+     }
+ 
+-    if(plen > len) {
+-      plen = len;
++    if(plen > len - i) {
++      plen = len - i;
+     }
+ 
+     if(kernel_copyout(KERNEL_ADDRESS_DMAP_BASE + paddr,
+diff -ru a/crt/rtld.c b/crt/rtld.c
+--- a/crt/rtld.c
++++ b/crt/rtld.c
+@@ -356,9 +356,13 @@
+ 
+     if(it->prev) {
+       it->prev->next = it->next;
++    } else {
++      ctx->children.head = it->next;
+     }
+     if(it->next) {
+       it->next->prev = it->prev;
++    } else {
++      ctx->children.tail = it->prev;
+     }
+ 
+     free(it);
+@@ -490,7 +494,8 @@
+     return 0;
+   }
+ 
+-  for(rtld_lib_seq_t* it=ctx->children.tail; it; it=it->prev) {
++  for(rtld_lib_seq_t* it=ctx->children.tail, *prev; it; it=prev) {
++    prev = it->prev;
+     if((err=__rtld_lib_close(it->lib))) {
+       return err;
+     }

@@ -1,0 +1,843 @@
+From b529df5a6fc9f687e095f314d2d921ff0bcae2be Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 12:50:09 +0000
+Subject: [PATCH] Mesa main 06936322792 (2026-12-28): the parts RADV is built
+ from
+
+Mesa main from 7f2a03c1b5e to 06936322792 merged over the tree before this
+commit, in the folders and build files that commit names (and
+src/meson.build, where gfxstream went). In RADV: more environment options
+read safely, a missing terminator in radv_queue_disable_options, a static
+logic op copied only when logic ops can be on; the rest is NIR's.
+
+Two conflicts: meson.build's PS5 switches stand beside what main removed,
+and the VRS file is read only on a GPU that has VRS (GC 10.1.3 has none).
+
+Mesa's licences apply (MIT).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ meson.build                                   | 41 ++++++-------------
+ meson.options                                 |  5 +--
+ src/amd/vulkan/radv_cmd_buffer.c              | 15 ++++++-
+ src/amd/vulkan/radv_device.c                  | 11 +++--
+ src/amd/vulkan/radv_instance.c                |  1 +
+ src/amd/vulkan/tools/radv_debug_hang.c        |  3 +-
+ src/amd/vulkan/tools/radv_spm.c               |  2 +-
+ src/compiler/nir/nir.h                        | 12 ++++++
+ src/compiler/nir/nir_deref.c                  |  8 ++--
+ src/compiler/nir/nir_deref.h                  |  2 +
+ src/compiler/nir/nir_divergence_analysis.c    | 12 +++++-
+ src/compiler/nir/nir_intrinsics.py            | 32 +++++++++++----
+ src/compiler/nir/nir_lower_system_values.c    |  7 +++-
+ src/compiler/nir/nir_lower_vec_to_regs.c      |  9 +---
+ src/compiler/nir/nir_lower_workgroup_size.c   | 31 ++++++--------
+ src/compiler/nir/nir_opt_intrinsics.c         | 19 +++++++++
+ .../nir/nir_opt_load_store_vectorize.c        | 11 +----
+ src/compiler/nir/nir_opt_shrink_vectors.c     |  8 +---
+ src/compiler/nir/nir_print.c                  |  8 ----
+ src/compiler/nir/nir_validate.c               | 30 ++++++++++++++
+ src/compiler/rust/nir.rs                      |  6 +++
+ src/meson.build                               | 11 ++---
+ src/util/perf/gpuvis_trace_utils.h            |  3 +-
+ src/util/register_allocate.c                  |  9 +++-
+ src/vulkan/runtime/vk_graphics_state.c        |  9 +++-
+ src/vulkan/runtime/vk_meta_blit_resolve.c     |  1 -
+ 26 files changed, 188 insertions(+), 118 deletions(-)
+
+diff --git a/meson.build b/meson.build
+index 2403be34813..9c713d8e509 100644
+--- a/meson.build
++++ b/meson.build
+@@ -310,7 +310,7 @@ elif _vulkan_drivers.contains('all')
+    _vulkan_drivers = ['amd', 'intel', 'intel_hasvk', 'swrast',
+                       'freedreno', 'panfrost', 'virtio', 'broadcom',
+                       'imagination', 'microsoft-experimental',
+-                      'nouveau', 'asahi', 'gfxstream', 'kosmickrisp']
++                      'nouveau', 'asahi', 'kosmickrisp']
+ endif
+ 
+ with_intel_vk = _vulkan_drivers.contains('intel')
+@@ -326,7 +326,6 @@ with_imagination_srv = get_option('imagination-srv')
+ with_microsoft_vk = _vulkan_drivers.contains('microsoft-experimental')
+ with_nouveau_vk = _vulkan_drivers.contains('nouveau')
+ with_asahi_vk = _vulkan_drivers.contains('asahi')
+-with_gfxstream_vk = _vulkan_drivers.contains('gfxstream')
+ with_kosmickrisp_vk = _vulkan_drivers.contains('kosmickrisp')
+ with_any_vk = _vulkan_drivers.length() != 0
+ 
+@@ -540,27 +539,6 @@ if with_radv_ps5
+   pre_args += '-DRADV_PS5'
+ endif
+ 
+-with_gfxstream_emulated_android = with_gfxstream_vk and with_platform_android and host_machine.system() == 'linux'
+-if with_gfxstream_emulated_android
+-  # When building the android_stub with a non-Bionic sysroot/target, we to have
+-  # define macros that are typically in <sys/cdefs.h> when using a Bionic
+-  # sysroot
+-  pre_args += '-D__INTRODUCED_IN(api_level)='
+-
+-  # We don't want to build Vulkan common code when running the emulated
+-  # gfxstream Android platform.  This causes issues when building in
+-  # tandem with host Lavapipe.
+-  #
+-  # TODO(gfxstream-devs@): Modifying the user-provided platform can be removed
+-  # when Cuttlefish moves it's host library builds off Soong, and on to Github.
+-  # For now, add basic sanity checks before modifying user arguments.
+-  if _platforms.contains('android') and _platforms.length() != 1
+-    error('You cannot enable platform "android" at the same time as another platform')
+-  endif
+-  _platforms = []
+-  with_platform_android = false
+-endif
+-
+ with_glx = get_option('glx')
+ if with_glx == 'auto'
+   if not with_opengl
+@@ -662,6 +640,13 @@ foreach platform : _platforms
+   pre_args += '-DHAVE_@0@_PLATFORM'.format(platform.to_upper())
+ endforeach
+ 
++# Build the glapi table helpers that wrap a dispatch table of another OpenGL library:
++# _glapi_create_table_from_handle() and _glapi_table_patch().
++with_glapi_gentable = with_dri and ['apple', 'windows'].contains(with_dri_platform)
++if with_glapi_gentable
++  pre_args += '-DHAVE_GLAPI_GENTABLE'
++endif
++
+ if with_platform_android and get_option('platform-sdk-version') >= 29
+   # By default the NDK compiler, at least, emits emutls references instead of
+   # ELF TLS, even when building targeting newer API levels.  Make it actually do
+@@ -983,14 +968,11 @@ if with_gallium_rusticl
+   endif
+ endif
+ 
+-with_virtgpu_kumquat = get_option('virtgpu_kumquat') and with_gfxstream_vk
+-
+ with_any_rust = [
+   with_gallium_rusticl,
+   with_nouveau_vk,
+   with_panfrost_rust,
+   with_tools.contains('etnaviv'),
+-  with_virtgpu_kumquat,
+   with_gallium_earthqaic,
+ ].contains(true)
+ 
+@@ -1169,7 +1151,7 @@ endif
+ pre_args += '-DGLAPI_EXPORT_PROTO_ENTRY_POINTS=@0@'.format(with_glapi_export_proto_entry_points.to_int())
+ 
+ with_android_stub = get_option('android-stub')
+-need_android_stub = with_platform_android or with_gfxstream_emulated_android
++need_android_stub = with_platform_android
+ if with_android_stub and not need_android_stub
+   error('`-D android-stub=true` makes no sense without `-D platforms=android` or emulated Android')
+ endif
+@@ -2454,7 +2436,7 @@ if with_platform_x11
+   endif
+   if with_glx == 'dri'
+     dep_glproto = dependency('glproto', version : dep_glproto_version)
+-    if with_dri_platform == 'drm' or with_dri_platform == 'pseudo-drm'
++    if with_dri_platform in ['drm', 'pseudo-drm', 'apple']
+       if with_glx_direct
+         dep_xxf86vm = dependency('xxf86vm')
+       endif
+@@ -2709,6 +2691,9 @@ if with_glx == 'dri'
+       gl_priv_reqs += 'xxf86vm'
+     endif
+   endif
++  if with_dri_platform == 'apple' and with_glx_direct
++    gl_priv_reqs += 'xxf86vm'
++  endif
+ endif
+ if dep_libdrm.found()
+   gl_priv_reqs += 'libdrm >= 2.4.75'
+diff --git a/meson.options b/meson.options
+index de32984ba34..228ff7a5b43 100644
+--- a/meson.options
++++ b/meson.options
+@@ -194,9 +194,8 @@ option(
+   value : ['auto'],
+   choices : ['auto', 'amd', 'broadcom', 'freedreno', 'intel', 'intel_hasvk',
+              'panfrost', 'swrast', 'virtio', 'imagination',
+-             'microsoft-experimental', 'nouveau', 'asahi', 'gfxstream',
++             'microsoft-experimental', 'nouveau', 'asahi',
+              'kosmickrisp', 'all'],
+-  deprecated : ['gfxstream'],
+   description : 'List of vulkan drivers to build. If this is set to auto ' +
+                 'all drivers applicable to the target OS/architecture ' +
+                 'will be built'
+@@ -919,7 +918,7 @@ option(
+   type : 'boolean',
+   value : false,
+   deprecated : true,
+-  description : 'Build virtgpu_kumquat (only useful with gfxstream currently)'
++  description : 'Does nothing, left here for a while to avoid build breakages.'
+ )
+ 
+ option(
+diff --git a/src/amd/vulkan/radv_cmd_buffer.c b/src/amd/vulkan/radv_cmd_buffer.c
+index 470afb9f5d8..f6d7f939ebb 100644
+--- a/src/amd/vulkan/radv_cmd_buffer.c
++++ b/src/amd/vulkan/radv_cmd_buffer.c
+@@ -19227,8 +19227,12 @@ radv_init_streamout_state(struct radv_cmd_buffer *cmd_buffer)
+     *
+     * The buffer must be initialized to 0 and the address must be aligned to 64
+     * because it's faster when the atomic doesn't straddle a 64B block boundary.
++    *
++    * Align the address to the cache line to make sure access to adjacent suballocations
++    * doesn't cache it when we expect the cache to be clean.
+     */
+-   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, MAX_SO_BUFFERS * 8, 64, &so->state_va))
++   if (!radv_cmd_buffer_vram_suballoc(cmd_buffer, align(MAX_SO_BUFFERS * 8, pdev->info.tcc_cache_line_size),
++                                      pdev->info.tcc_cache_line_size, &so->state_va))
+       return;
+ 
+    /* GE must be idle when GE_GS_ORDERED_ID is written. */
+@@ -19430,8 +19434,9 @@ radv_CmdEndTransformFeedback2EXT(VkCommandBuffer commandBuffer, uint32_t firstCo
+        * written.
+        */
+       cmd_buffer->state.flush_bits |= AC_BARRIER_SYNC_VS;
++      /* Shaders update the streamout state with atomics in L2, COPY_DATA reads it from memory. */
+       if (pdev->info.cp_sdma_ge_use_system_memory_scope)
+-         cmd_buffer->state.flush_bits |= AC_BARRIER_INV_L2;
++         cmd_buffer->state.flush_bits |= AC_BARRIER_WB_L2;
+ 
+       radv_emit_cache_flush(cmd_buffer, false);
+    } else {
+@@ -19490,6 +19495,12 @@ radv_CmdEndTransformFeedback2EXT(VkCommandBuffer commandBuffer, uint32_t firstCo
+ 
+    assert(cs->b->cdw <= cdw_max);
+ 
++   /* The CP writes the counter buffers without going through L2. */
++   if (needs_pfp_sync_me && pdev->info.cp_sdma_ge_use_system_memory_scope) {
++      cmd_buffer->state.flush_bits |= AC_BARRIER_INV_L2;
++      radv_emit_cache_flush(cmd_buffer, false);
++   }
++
+    if (needs_pfp_sync_me && pdev->info.has_load_ctx_reg_pkt) {
+       /* Make sure that PFP waits for ME to avoid a race condition because the data is written by
+        * STRMOUT_BUFFER_UPDATE/COPY_DATA in ME, but LOAD_CONTEXT_REG_INDEX loads the value from
+diff --git a/src/amd/vulkan/radv_device.c b/src/amd/vulkan/radv_device.c
+index 4199a5719ff..212d13f267b 100644
+--- a/src/amd/vulkan/radv_device.c
++++ b/src/amd/vulkan/radv_device.c
+@@ -55,7 +55,7 @@
+ static bool
+ radv_trap_handler_enabled()
+ {
+-   return !!os_get_option("RADV_TRAP_HANDLER");
++   return debug_get_bool_option("RADV_TRAP_HANDLER", false);
+ }
+ 
+ VKAPI_ATTR VkResult VKAPI_CALL
+@@ -375,7 +375,7 @@ radv_parse_vrs_rates(const char *str)
+ static const char *
+ radv_get_force_vrs_config_file(void)
+ {
+-   return os_get_option("RADV_FORCE_VRS_CONFIG_FILE");
++   return os_get_option_secure("RADV_FORCE_VRS_CONFIG_FILE");
+ }
+ 
+ static enum radv_force_vrs
+@@ -1655,11 +1655,10 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
+     * RADV_FORCE_VRS is mainly for testing.
+     */
+    if (pdev->info.gfx_level >= GFX10_3 && pdev->info.has_vrs) {
+-      if (pdev->info.gfx_level == GFX10_3 && !pdev->info.has_dedicated_vram &&
+-          os_get_option("RADV_FORCE_VRS_CONFIG_FILE")) {
+-         const char *file = radv_get_force_vrs_config_file();
++      const char *vrs_config_file = radv_get_force_vrs_config_file();
+ 
+-         device->force_vrs = radv_parse_force_vrs_config_file(file);
++      if (pdev->info.gfx_level == GFX10_3 && !pdev->info.has_dedicated_vram && vrs_config_file) {
++         device->force_vrs = radv_parse_force_vrs_config_file(vrs_config_file);
+ 
+          if (radv_device_init_notifier(device)) {
+             device->force_vrs_enabled = true;
+diff --git a/src/amd/vulkan/radv_instance.c b/src/amd/vulkan/radv_instance.c
+index 6917d0c794f..a540e4fdf50 100644
+--- a/src/amd/vulkan/radv_instance.c
++++ b/src/amd/vulkan/radv_instance.c
+@@ -175,6 +175,7 @@ static const struct debug_control radv_queue_disable_options[] = {
+    {"venc", RADV_QUEUE_DISABLE_VIDEO_ENC},
+    {"transfer", RADV_QUEUE_DISABLE_TRANSFER},
+    {"sparse", RADV_QUEUE_DISABLE_SPARSE},
++   {NULL, 0},
+ };
+ // clang-format on
+ 
+diff --git a/src/amd/vulkan/tools/radv_debug_hang.c b/src/amd/vulkan/tools/radv_debug_hang.c
+index ed9e44b5b04..be443c87a64 100644
+--- a/src/amd/vulkan/tools/radv_debug_hang.c
++++ b/src/amd/vulkan/tools/radv_debug_hang.c
+@@ -857,6 +857,7 @@ static char *
+ radv_create_dump_dir()
+ {
+ #ifndef _WIN32
++   const char *home = os_get_option_secure("HOME");
+    char dump_dir[256], buf_time[128];
+    struct tm *timep, result;
+    time_t raw_time;
+@@ -865,7 +866,7 @@ radv_create_dump_dir()
+    timep = os_localtime(&raw_time, &result);
+    strftime(buf_time, sizeof(buf_time), "%Y.%m.%d_%H.%M.%S", timep);
+ 
+-   snprintf(dump_dir, sizeof(dump_dir), "%s/" RADV_DUMP_DIR "_%d_%s", debug_get_option("HOME", "."), getpid(),
++   snprintf(dump_dir, sizeof(dump_dir), "%s/" RADV_DUMP_DIR "_%d_%s", home ? home : ".", getpid(),
+             buf_time);
+    if (mkdir(dump_dir, 0774) && errno != EEXIST) {
+       fprintf(stderr, "radv: can't create directory '%s' (%i).\n", dump_dir, errno);
+diff --git a/src/amd/vulkan/tools/radv_spm.c b/src/amd/vulkan/tools/radv_spm.c
+index 8d9628fd2ee..c0ebd622e67 100644
+--- a/src/amd/vulkan/tools/radv_spm.c
++++ b/src/amd/vulkan/tools/radv_spm.c
+@@ -95,7 +95,7 @@ radv_spm_init(struct radv_device *device)
+    }
+ 
+    /* Optional user config: RADV_SPM_COUNTERS_CONFIG=/path/to/file. */
+-   const char *config_path = getenv("RADV_SPM_COUNTERS_CONFIG");
++   const char *config_path = os_get_option_secure("RADV_SPM_COUNTERS_CONFIG");
+    if (config_path && config_path[0]) {
+       if (!ac_spm_user_config_load(config_path, pc, &device->spm_user_config))
+          return false;
+diff --git a/src/compiler/nir/nir.h b/src/compiler/nir/nir.h
+index 5a1e51a4b08..abf8ab1c6e2 100644
+--- a/src/compiler/nir/nir.h
++++ b/src/compiler/nir/nir.h
+@@ -1252,6 +1252,17 @@ nir_def_only_used_by_if(const nir_def *def)
+    return true;
+ }
+ 
++static inline bool
++nir_def_only_used_by_instr(const nir_def *def, const nir_instr *instr)
++{
++   nir_foreach_use_including_if(src, def) {
++      if (nir_src_is_if(src) || nir_src_use_instr(src) != instr)
++         return false;
++   }
++
++   return true;
++}
++
+ static inline nir_src
+ nir_src_for_ssa(nir_def *def)
+ {
+@@ -6460,6 +6471,7 @@ typedef struct nir_lower_compute_system_values_options {
+    bool lower_local_invocation_index : 1;
+    bool lower_cs_local_id_to_index : 1;
+    bool lower_workgroup_id_to_index : 1;
++   bool lower_global_invocation_id : 1;
+    bool global_id_is_32bit : 1;
+    /* At shader execution time, check if WorkGroupId should be 1D
+     * and compute it quickly. Fall back to slow computation if not.
+diff --git a/src/compiler/nir/nir_deref.c b/src/compiler/nir/nir_deref.c
+index d2aae0e0bb4..ab886261371 100644
+--- a/src/compiler/nir/nir_deref.c
++++ b/src/compiler/nir/nir_deref.c
+@@ -498,8 +498,8 @@ nir_fixup_deref_types(nir_shader *shader)
+                                        NULL);
+ }
+ 
+-static bool
+-modes_may_alias(nir_variable_mode a, nir_variable_mode b)
++bool
++nir_modes_may_alias(nir_variable_mode a, nir_variable_mode b)
+ {
+    /* Generic pointers can alias with SSBOs */
+    if ((a & (nir_var_mem_ssbo | nir_var_mem_global)) &&
+@@ -644,7 +644,7 @@ nir_deref_compare_result
+ nir_compare_deref_paths(nir_deref_path *a_path,
+                         nir_deref_path *b_path)
+ {
+-   if (!modes_may_alias(b_path->path[0]->modes, a_path->path[0]->modes))
++   if (!nir_modes_may_alias(b_path->path[0]->modes, a_path->path[0]->modes))
+       return nir_derefs_do_not_alias;
+ 
+    if (a_path->path[0]->deref_type != b_path->path[0]->deref_type)
+@@ -656,7 +656,7 @@ nir_compare_deref_paths(nir_deref_path *a_path,
+       const nir_variable *b_var = b_path->path[0]->var;
+ 
+       /* If we got here, the two variables must have the same mode.  The
+-       * only way modes_may_alias() can return true for two different modes
++       * only way nir_modes_may_alias() can return true for two different modes
+        * is if one is global and the other ssbo.  However, Global variables
+        * only exist in OpenCL and SSBOs don't exist there.  No API allows
+        * both for variables.
+diff --git a/src/compiler/nir/nir_deref.h b/src/compiler/nir/nir_deref.h
+index 290dc3c98bb..20d393f75b3 100644
+--- a/src/compiler/nir/nir_deref.h
++++ b/src/compiler/nir/nir_deref.h
+@@ -74,6 +74,8 @@ nir_deref_compare_result nir_compare_derefs_and_paths(void *mem_ctx,
+                                                       nir_deref_and_path *a,
+                                                       nir_deref_and_path *b);
+ 
++bool nir_modes_may_alias(nir_variable_mode a, nir_variable_mode b);
++
+ #ifdef __cplusplus
+ } /* extern "C" */
+ #endif
+diff --git a/src/compiler/nir/nir_divergence_analysis.c b/src/compiler/nir/nir_divergence_analysis.c
+index fc559f494df..5952f2d8123 100644
+--- a/src/compiler/nir/nir_divergence_analysis.c
++++ b/src/compiler/nir/nir_divergence_analysis.c
+@@ -987,11 +987,16 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
+    }
+ 
+    case nir_intrinsic_shuffle:
+-   case nir_intrinsic_shuffle_intel:
+       is_divergent = src_divergent(instr->src[0], state) &&
+                      src_divergent(instr->src[1], state);
+       break;
+ 
++   case nir_intrinsic_shuffle_intel:
++      is_divergent = src_divergent(instr->src[1], state) &&
++                     (nir_src_num_components(instr->src[0]) > 1 ||
++                      src_divergent(instr->src[0], state));
++      break;
++
+    case nir_intrinsic_load_param:
+       is_divergent =
+          !state->impl->function->params[nir_intrinsic_param_idx(instr)].is_uniform;
+@@ -1174,7 +1179,10 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
+    case nir_intrinsic_cmat_muladd_amd:
+    case nir_intrinsic_cmat_muladd_pan:
+    case nir_intrinsic_dpas_intel:
+-   case nir_intrinsic_convert_cmat_intel:
++   case nir_intrinsic_slice_pack_intel:
++   case nir_intrinsic_slice_unpack_intel:
++   case nir_intrinsic_slice_to_vnni_intel:
++   case nir_intrinsic_slice_from_vnni_intel:
+    case nir_intrinsic_load_coverage_mask_intel:
+    case nir_intrinsic_gather_lanes_intel:
+    case nir_intrinsic_replicate_intel:
+diff --git a/src/compiler/nir/nir_intrinsics.py b/src/compiler/nir/nir_intrinsics.py
+index d327c65ceb6..e23a5fe3e93 100644
+--- a/src/compiler/nir/nir_intrinsics.py
++++ b/src/compiler/nir/nir_intrinsics.py
+@@ -379,10 +379,6 @@ index("unsigned", "submat_b")
+ index("unsigned", "systolic_depth")
+ index("unsigned", "repeat_count")
+ 
+-# For Intel convert_cmat_intel intrinsic.
+-index("struct glsl_cmat_description", "dst_cmat_desc", size = 2)
+-index("struct glsl_cmat_description", "src_cmat_desc", size = 2)
+-
+ # For an AGX tilebuffer intrinsics, whether the coordinates are implicit or
+ # explicit. Implicit coordinates are used in fragment shaders, explicit
+ # coordinates in compute.
+@@ -2892,8 +2888,10 @@ intrinsic("load_reloc_const_intel", dest_comp=1, bit_sizes=[32],
+ intrinsic("store_render_target_intel", [1, 4, 4, 1, 1, 1, 1], indices=[TARGET], bit_sizes=[64, 32, 32, 32, 32, 32, 32])
+ 
+ # Shuffle with an offset in bytes instead of a lane index.
++# With a multi-component payload, the offset assumes components are laid out
++# sequentially across the subgroup.
+ # src[] = { payload, lane offset in bytes }
+-intrinsic("shuffle_intel", src_comp=[1, 1], dest_comp=0, bit_sizes=src0, flags=SUBGROUP_FLAGS)
++intrinsic("shuffle_intel", src_comp=[-1, 1], dest_comp=1, bit_sizes=src0, flags=SUBGROUP_FLAGS)
+ 
+ # NIR has vec16 but not vec32. Therefore, Jay's subgroup lowering uses opaque
+ # convergent "handles" representing a convergent SIMD-width vector (vec32 for
+@@ -3141,9 +3139,27 @@ intrinsic("dpas_intel", dest_comp=0, src_comp=[0, -1, -1],
+           indices=[DEST_BASE_TYPE, SRC_BASE_TYPE, SATURATE, SYSTOLIC_DEPTH, REPEAT_COUNT],
+           flags=[CAN_ELIMINATE])
+ 
+-intrinsic("convert_cmat_intel", dest_comp=0, src_comp=[-1],
+-          indices=[DST_CMAT_DESC, SRC_CMAT_DESC],
+-          flags=[CAN_ELIMINATE])
++# Repack component-major subgroup elements between packed 32-bit words
++# and vectors of 8/16-bit elements.  For subgroup size S and packing P,
++# unpacked[c][lane] = packed[(c*S + lane)/P][(c*S + lane)%P].
++# slice_pack_intel packs a P-component vector into one 32-bit dword;
++# slice_unpack_intel performs the inverse mapping.  The API subgroup size must
++# match the dispatch width.  Inactive source lanes are undefined.
++intrinsic("slice_pack_intel", dest_comp=1, src_comp=[0],
++          bit_sizes=[32], flags=SUBGROUP_FLAGS)
++intrinsic("slice_unpack_intel", dest_comp=0, src_comp=[1],
++          bit_sizes=[8, 16], flags=SUBGROUP_FLAGS)
++
++# 16-bit VNNI register relayout for Intel cooperative matrix B slices.
++# src0 and src1 supply the 32-bit source slice components, CLUSTER_SIZE is
++# the B-slice column width, and OFFSET0/OFFSET1 give the source byte offsets
++# within src0/src1.  The API subgroup size must match the dispatch width.
++intrinsic("slice_to_vnni_intel", dest_comp=1, src_comp=[1, 1],
++          bit_sizes=[32], indices=[CLUSTER_SIZE, OFFSET0, OFFSET1],
++          flags=SUBGROUP_FLAGS)
++intrinsic("slice_from_vnni_intel", dest_comp=1, src_comp=[1, 1],
++          bit_sizes=[32], indices=[CLUSTER_SIZE, OFFSET0, OFFSET1],
++          flags=SUBGROUP_FLAGS)
+ 
+ # Counter intrinsic for divergent barrier workaround.
+ #
+diff --git a/src/compiler/nir/nir_lower_system_values.c b/src/compiler/nir/nir_lower_system_values.c
+index 6dbc0acc732..b31f74ac938 100644
+--- a/src/compiler/nir/nir_lower_system_values.c
++++ b/src/compiler/nir/nir_lower_system_values.c
+@@ -648,6 +648,10 @@ lower_compute_system_value_instr(nir_builder *b,
+       return NULL;
+ 
+    case nir_intrinsic_load_local_invocation_index:
++      /* The caller wants the id from the index, so the index stays. */
++      if (options && options->lower_cs_local_id_to_index)
++         return NULL;
++
+       /* If lower_cs_local_index_to_id is true, then we replace
+        * local_invocation_index with a formula based on local_invocation_id.
+        */
+@@ -699,7 +703,8 @@ lower_compute_system_value_instr(nir_builder *b,
+       }
+ 
+    case nir_intrinsic_load_global_invocation_id: {
+-      if (!b->shader->options->has_cs_global_id) {
++      if (!b->shader->options->has_cs_global_id ||
++          (options && options->lower_global_invocation_id)) {
+          nir_def *group_size = nir_load_workgroup_size(b);
+          nir_def *group_id = nir_load_workgroup_id(b);
+          nir_def *base_group_id = nir_load_base_workgroup_id(b, bit_size);
+diff --git a/src/compiler/nir/nir_lower_vec_to_regs.c b/src/compiler/nir/nir_lower_vec_to_regs.c
+index 8290aad34a1..6aabe507240 100644
+--- a/src/compiler/nir/nir_lower_vec_to_regs.c
++++ b/src/compiler/nir/nir_lower_vec_to_regs.c
+@@ -77,13 +77,8 @@ try_coalesce(nir_builder *b, nir_def *reg, nir_alu_instr *vec,
+    /* If we are going to do a reswizzle, then the vecN operation must be the
+     * only use of the source value.
+     */
+-   nir_foreach_use_including_if(src, vec->src[start_idx].src.ssa) {
+-      if (nir_src_is_if(src))
+-         return 0;
+-
+-      if (nir_src_use_instr(src) != &vec->instr)
+-         return 0;
+-   }
++   if (!nir_def_only_used_by_instr(vec->src[start_idx].src.ssa, &vec->instr))
++      return 0;
+ 
+    nir_alu_instr *src_alu = nir_src_as_alu(vec->src[start_idx].src);
+    if (!src_alu)
+diff --git a/src/compiler/nir/nir_lower_workgroup_size.c b/src/compiler/nir/nir_lower_workgroup_size.c
+index efcbb0ba4f0..1182d64c391 100644
+--- a/src/compiler/nir/nir_lower_workgroup_size.c
++++ b/src/compiler/nir/nir_lower_workgroup_size.c
+@@ -1103,7 +1103,8 @@ nlwgs_lower_shader(nir_shader *shader, uint32_t factor, const uint32_t target_wg
+  *
+  * Only applicable to shader stages that use workgroups.
+  * Creates local variables, lower them with nir_lower_vars_to_ssa.
+- * Always flattens workgroup size to 1D.
++ * Flattens workgroup size to 1D, unless the shader is already at the
++ * target workgroup size.
+  * Does not change subgroup size.
+  * Does not support variable workgroup size.
+  *
+@@ -1115,36 +1116,28 @@ nir_lower_workgroup_size(nir_shader *shader, const uint32_t target_wg_size)
+    assert(mesa_shader_stage_uses_workgroup(shader->info.stage));
+    assert(!shader->info.workgroup_size_variable);
+ 
++   /* Check if shader is already at the target workgroup size. */
++   const uint32_t orig_wg_size = nlwgs_calc_1d_size(shader->info.workgroup_size);
++   assert(orig_wg_size >= target_wg_size);
++   if (orig_wg_size == target_wg_size)
++      return nir_no_progress(nir_shader_get_entrypoint(shader));
++
+    /* Eliminate local invocation ID and only rely on index.  This allows us to
+     * set the real workgroup size in 1D and we won't have to deal with the 3D
+     * intrinsics.
+     *
+     * If the caller really needs 3D invocation ID, it will need to lower it
+     * back later.
++    *
++    * A global invocation ID of the hardware counts the real workgroups,
++    * so compute it from the workgroup ID and the local invocation ID.
+     */
+    nir_lower_compute_system_values_options nlcsv_options = {
+       .lower_cs_local_id_to_index = true,
++      .lower_global_invocation_id = true,
+    };
+    bool progress = nir_lower_compute_system_values(shader, &nlcsv_options);
+ 
+-   /* Check if shader is already at the target workgroup size.
+-    *
+-    * The call to nir_lower_compute_system_values() above already cleans up
+-    * metadata for us so we don't need to bother here.
+-    */
+-   if (shader->info.workgroup_size[0] == target_wg_size &&
+-       shader->info.workgroup_size[1] == 1 &&
+-       shader->info.workgroup_size[2] == 1)
+-      return progress;
+-
+-   const uint32_t orig_wg_size = nlwgs_calc_1d_size(shader->info.workgroup_size);
+-   assert(orig_wg_size >= target_wg_size);
+-   if (orig_wg_size == target_wg_size) {
+-      /* Flatten it to 1D, regardless of whether or not we need lowering */
+-      nlwgs_adjust_workgroup_size(shader, target_wg_size);
+-      return true;
+-   }
+-
+    /* Calculate factor, ie. number of logical subgroups per real subgroup. */
+    const uint32_t factor = DIV_ROUND_UP(orig_wg_size, target_wg_size);
+    assert(factor > 1);
+diff --git a/src/compiler/nir/nir_opt_intrinsics.c b/src/compiler/nir/nir_opt_intrinsics.c
+index 3ac6c4d5937..34cf794afff 100644
+--- a/src/compiler/nir/nir_opt_intrinsics.c
++++ b/src/compiler/nir/nir_opt_intrinsics.c
+@@ -736,6 +736,25 @@ opt_intrinsics_intrin(nir_builder *b, nir_intrinsic_instr *intrin)
+       progress |= try_opt_atomic_exchange_to_store(b, intrin);
+       progress |= try_opt_atomic_to_load(b, intrin);
+       return progress;
++   case nir_intrinsic_slice_pack_intel:
++   case nir_intrinsic_slice_unpack_intel: {
++      nir_intrinsic_op inverse =
++         intrin->intrinsic == nir_intrinsic_slice_pack_intel
++            ? nir_intrinsic_slice_unpack_intel
++            : nir_intrinsic_slice_pack_intel;
++      nir_intrinsic_instr *prev = nir_src_as_intrinsic(intrin->src[0]);
++      if (!prev || prev->intrinsic != inverse ||
++          prev->instr.block != intrin->instr.block)
++         return false;
++
++      nir_def *orig = prev->src[0].ssa;
++      if (orig->num_components != intrin->def.num_components ||
++          orig->bit_size != intrin->def.bit_size)
++         return false;
++
++      nir_def_replace(&intrin->def, orig);
++      return true;
++   }
+    default:
+       return false;
+    }
+diff --git a/src/compiler/nir/nir_opt_load_store_vectorize.c b/src/compiler/nir/nir_opt_load_store_vectorize.c
+index 61ceec42213..457a7711a76 100644
+--- a/src/compiler/nir/nir_opt_load_store_vectorize.c
++++ b/src/compiler/nir/nir_opt_load_store_vectorize.c
+@@ -720,15 +720,6 @@ mode_to_index(nir_variable_mode mode)
+    return ffs(mode) - 1;
+ }
+ 
+-static nir_variable_mode
+-aliasing_modes(nir_variable_mode modes)
+-{
+-   /* Global and SSBO can alias */
+-   if (modes & (nir_var_mem_ssbo | nir_var_mem_global))
+-      modes |= nir_var_mem_ssbo | nir_var_mem_global;
+-   return modes;
+-}
+-
+ static void
+ calc_alignment(struct entry *entry)
+ {
+@@ -1970,7 +1961,7 @@ process_block(nir_function_impl *impl, struct vectorize_ctx *ctx, nir_block *blo
+          mode = nir_intrinsic_memory_modes(intrin);
+       else if (!mode)
+          mode = nir_src_as_deref(intrin->src[info->deref_src])->modes;
+-      if (!(mode & aliasing_modes(ctx->options->modes)))
++      if (!nir_modes_may_alias(mode, ctx->options->modes))
+          continue;
+       unsigned mode_index = mode_to_index(mode);
+ 
+diff --git a/src/compiler/nir/nir_opt_shrink_vectors.c b/src/compiler/nir/nir_opt_shrink_vectors.c
+index c074db8e6e0..3353617627d 100644
+--- a/src/compiler/nir/nir_opt_shrink_vectors.c
++++ b/src/compiler/nir/nir_opt_shrink_vectors.c
+@@ -519,12 +519,8 @@ opt_shrink_vectors_phi(nir_builder *b, nir_phi_instr *instr)
+       /* We don't mark the channels used if the only reader is the original phi.
+        * This can happen in the case of loops.
+        */
+-      nir_foreach_use_including_if(alu_use_src, alu_def) {
+-         if (nir_src_is_if(alu_use_src) || nir_src_use_instr(alu_use_src) != &instr->instr) {
+-            mask |= src_read_mask;
+-            break;
+-         }
+-      }
++      if (!nir_def_only_used_by_instr(alu_def, &instr->instr))
++         mask |= src_read_mask;
+ 
+       /* However, even if the instruction only points back at the phi, we still
+        * need to check that the swizzles are trivial.
+diff --git a/src/compiler/nir/nir_print.c b/src/compiler/nir/nir_print.c
+index c70e5ffdd8f..3675b5d953c 100644
+--- a/src/compiler/nir/nir_print.c
++++ b/src/compiler/nir/nir_print.c
+@@ -1813,14 +1813,6 @@ print_intrinsic_instr(nir_intrinsic_instr *instr, print_state *state)
+          print_cmat_description(nir_intrinsic_cmat_desc(instr), state);
+          break;
+ 
+-      case NIR_INTRINSIC_DST_CMAT_DESC:
+-         print_cmat_description(nir_intrinsic_dst_cmat_desc(instr), state);
+-         break;
+-
+-      case NIR_INTRINSIC_SRC_CMAT_DESC:
+-         print_cmat_description(nir_intrinsic_src_cmat_desc(instr), state);
+-         break;
+-
+       case NIR_INTRINSIC_CMAT_SIGNED_MASK: {
+          fprintf(fp, "cmat_signed=");
+          unsigned int mask = nir_intrinsic_cmat_signed_mask(instr);
+diff --git a/src/compiler/nir/nir_validate.c b/src/compiler/nir/nir_validate.c
+index daaefafdcc4..b739dd2edfa 100644
+--- a/src/compiler/nir/nir_validate.c
++++ b/src/compiler/nir/nir_validate.c
+@@ -596,6 +596,36 @@ validate_intrinsic_instr(nir_intrinsic_instr *instr, validate_state *state)
+       0,
+    };
+    switch (instr->intrinsic) {
++   case nir_intrinsic_slice_pack_intel: {
++      const unsigned src_bits = nir_src_bit_size(instr->src[0]);
++      validate_assert(state, instr->def.bit_size == 32);
++      validate_assert(state, src_bits == 8 || src_bits == 16);
++      validate_assert(state, nir_src_num_components(instr->src[0]) * src_bits == 32);
++      break;
++   }
++
++   case nir_intrinsic_slice_unpack_intel: {
++      const unsigned dst_bits = instr->def.bit_size;
++      validate_assert(state, nir_src_bit_size(instr->src[0]) == 32);
++      validate_assert(state, dst_bits == 8 || dst_bits == 16);
++      validate_assert(state, instr->def.num_components * dst_bits == 32);
++      break;
++   }
++
++   case nir_intrinsic_slice_to_vnni_intel:
++   case nir_intrinsic_slice_from_vnni_intel: {
++      const unsigned cluster_size = nir_intrinsic_cluster_size(instr);
++      const unsigned off0 = nir_intrinsic_offset0(instr);
++      const unsigned off1 = nir_intrinsic_offset1(instr);
++      validate_assert(state, instr->def.bit_size == 32);
++      validate_assert(state, nir_src_bit_size(instr->src[0]) == 32);
++      validate_assert(state, nir_src_bit_size(instr->src[1]) == 32);
++      validate_assert(state, cluster_size == 8 || cluster_size == 16);
++      validate_assert(state, off0 % 2 == 0 && off0 <= UINT8_MAX);
++      validate_assert(state, off1 % 2 == 0 && off1 <= UINT8_MAX);
++      break;
++   }
++
+    case nir_intrinsic_decl_reg:
+       assert(state->block == nir_start_block(state->impl));
+       break;
+diff --git a/src/compiler/rust/nir.rs b/src/compiler/rust/nir.rs
+index 4ec36b72ba5..f9365839479 100644
+--- a/src/compiler/rust/nir.rs
++++ b/src/compiler/rust/nir.rs
+@@ -128,6 +128,12 @@ impl nir_def {
+     pub fn all_uses_are_fsat(&self) -> bool {
+         unsafe { nir_def_all_uses_are_fsat(self as *const _) }
+     }
++
++    pub fn only_used_by_instr(&self, instr: &nir_instr) -> bool {
++        unsafe {
++            nir_def_only_used_by_instr(self as *const _, instr as *const _)
++        }
++    }
+ }
+ 
+ pub trait AsDef {
+diff --git a/src/meson.build b/src/meson.build
+index a0115028f36..07fd02e009d 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -110,13 +110,6 @@ endif
+ if with_any_nouveau
+   subdir('nouveau')
+ endif
+-if with_gfxstream_vk
+-  dep_virtgpu_kumquat_ffi = null_dep
+-  if with_virtgpu_kumquat
+-    subdir('virtio/magma-gpu-rs/ffi/virtgpu_kumquat_ffi')
+-  endif
+-  subdir('gfxstream')
+-endif
+ if with_gallium_asahi or with_asahi_vk or with_tools.contains('asahi')
+   subdir('asahi')
+ endif
+@@ -142,6 +135,10 @@ if with_gallium and (with_glx != 'disabled' or with_egl)
+     subdir('mesa/state_tracker/tests')
+   endif
+ endif
++if with_dri_platform == 'apple'
++  subdir('apple')
++endif
++
+ if with_glx == 'dri'
+   subdir('glx')
+ endif
+diff --git a/src/util/perf/gpuvis_trace_utils.h b/src/util/perf/gpuvis_trace_utils.h
+index 5ebf9777ca9..5f5601d553e 100644
+--- a/src/util/perf/gpuvis_trace_utils.h
++++ b/src/util/perf/gpuvis_trace_utils.h
+@@ -644,12 +644,13 @@ GPUVIS_EXTERN int gpuvis_trigger_capture_and_keep_tracing( char *filename, size_
+ 
+     if ( gpuvis_tracing_on() )
+     {
++        struct tm tm_buf;
+         char datetime[ 128 ];
+         char cmd[ PATH_MAX ];
+         char exebuf[ PATH_MAX ];
+         const char *exename = NULL;
+         time_t t = time( NULL );
+-        struct tm *tmp = localtime( &t );
++        struct tm *tmp = localtime_r( &t, &tm_buf );
+ 
+         strftime( datetime, sizeof( datetime ), "%Y-%m-%d_%H-%M-%S", tmp );
+         datetime[ sizeof( datetime ) - 1 ] = 0;
+diff --git a/src/util/register_allocate.c b/src/util/register_allocate.c
+index fdea4bc78e7..44ea86bee27 100644
+--- a/src/util/register_allocate.c
++++ b/src/util/register_allocate.c
+@@ -76,6 +76,8 @@
+ #include "blob.h"
+ #include "ralloc.h"
+ #include "util/bitset.h"
++#include "util/log.h"
++#include "util/os_misc.h"
+ #include "u_math.h"
+ #include "register_allocate.h"
+ #include "register_allocate_internal.h"
+@@ -587,9 +589,14 @@ ra_realloc_interference_graph(struct ra_graph *g, unsigned int alloc)
+    alloc = align(alloc, BITSET_WORDBITS);
+    g->nodes = rerzalloc(g, g->nodes, struct ra_node, g->alloc, alloc);
+    g->nodes_extra = rerzalloc(g, g->nodes_extra, struct ra_node_extra, g->alloc, alloc);
++   uint64_t requested_word_count = BITSET_WORDS(ra_get_num_adjacency_bits(alloc));
++   if (requested_word_count > UINT_MAX) {
++      mesa_loge("%s\n", "ra failed: adjacency graph too big\n");
++      os_abort();
++   }
+    g->adjacency = rerzalloc(g, g->adjacency, BITSET_WORD,
+                             BITSET_WORDS(ra_get_num_adjacency_bits(g->alloc)),
+-                            BITSET_WORDS(ra_get_num_adjacency_bits(alloc)));
++                            requested_word_count);
+ 
+    /* Initialize new nodes. */
+    for (unsigned i = g->alloc; i < alloc; i++) {
+diff --git a/src/vulkan/runtime/vk_graphics_state.c b/src/vulkan/runtime/vk_graphics_state.c
+index 9ec4eb69db0..2b7c19f59b1 100644
+--- a/src/vulkan/runtime/vk_graphics_state.c
++++ b/src/vulkan/runtime/vk_graphics_state.c
+@@ -1023,8 +1023,13 @@ vk_color_blend_state_init(struct vk_color_blend_state *cb,
+    if (!cb_info)
+       return;
+ 
+-   cb->logic_op_enable = cb_info->logicOpEnable;
+-   cb->logic_op = cb_info->logicOp;
++   if (!IS_DYNAMIC(CB_LOGIC_OP_ENABLE))
++      cb->logic_op_enable = cb_info->logicOpEnable;
++
++   if (!IS_DYNAMIC(CB_LOGIC_OP) &&
++       (cb->logic_op_enable || IS_DYNAMIC(CB_LOGIC_OP_ENABLE)) &&
++       (uint32_t)cb_info->logicOp <= VK_LOGIC_OP_SET)
++      cb->logic_op = cb_info->logicOp;
+ 
+    assert(cb_info->attachmentCount <= MESA_VK_MAX_COLOR_ATTACHMENTS);
+    cb->attachment_count = cb_info->attachmentCount;
+diff --git a/src/vulkan/runtime/vk_meta_blit_resolve.c b/src/vulkan/runtime/vk_meta_blit_resolve.c
+index 474412f91c0..354ee5d7ccf 100644
+--- a/src/vulkan/runtime/vk_meta_blit_resolve.c
++++ b/src/vulkan/runtime/vk_meta_blit_resolve.c
+@@ -107,7 +107,6 @@ compute_off_scale(uint32_t src_level_size,
+    }
+ 
+    double src_region_size = (double)src1 - (double)src0;
+-   assert(src_region_size != 0);
+ 
+    double dst_region_size = (double)*dst1_out - (double)*dst0_out;
+    assert(dst_region_size > 0);
+-- 
+2.43.0
+

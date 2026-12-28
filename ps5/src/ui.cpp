@@ -2777,8 +2777,8 @@ void frontendItems(int kind, std::vector<Item>& items)
 				[](int i) { options::frontend().gpuWaitSpin = i; }));
 		items.push_back(choice("Wait for the GPU: sleeps", f.gpuWaitSleep,
 				{ "1000 \xc2\xb5s (the driver's)", "500 \xc2\xb5s", "250 \xc2\xb5s", "100 \xc2\xb5s" },
-				"How long the graphics driver sleeps between checks once it has stopped checking. Shorter wakes "
-				"up to that much sooner after the GPU finishes. Used from the next start of PSSwanStation.",
+				"The longest the graphics driver sleeps between checks once it has stopped checking. A sleep is a "
+				"sixteenth of the time waited so far, up to this: a shorter limit wakes sooner after long waits. Used from the next start of PSSwanStation.",
 				[](int i) { options::frontend().gpuWaitSleep = i; }));
 		items.push_back(toggle("Measure the game in the boot log", &f.measure,
 				"Every five seconds of play, a line in " + shownRoot() + "psswanstation-boot.log: the speed, "

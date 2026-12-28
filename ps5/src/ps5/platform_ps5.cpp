@@ -43,6 +43,7 @@
 #if __has_include(<ps5platform/heap.h>)
 #include <ps5platform/heap.h>
 #endif
+#include <ps5platform/kernel.h>
 #include <string>
 #include <sys/stat.h>
 #include <thread>
@@ -67,6 +68,9 @@ int sceKernelAvailableDirectMemorySize(int64_t searchStart, int64_t searchEnd, s
 extern "C"
 {
 int sceKernelConvertUtcToLocaltime(int64_t utc, int64_t *local, void *zone, uint64_t *summerTime);
+int sceKernelGetModuleList(int32_t *handles, size_t capacity, size_t *count);
+int sceKernelGetModuleInfo(int32_t handle, void *info);
+extern const char __executable_start[];		// the title's first byte (the linker's)
 }
 
 namespace fe::diag
@@ -332,6 +336,43 @@ std::string usbDataDir()
 	return folder;
 }
 
+// Where libc.prx was loaded: the first segment's address in the console's
+// record of the module (its size, 256 bytes of name, then the segments); 0
+// when it is not told.
+unsigned long long libcAt()
+{
+	int32_t handles[256] = {};
+	size_t count = 0;
+	if (sceKernelGetModuleList(handles, std::size(handles), &count) != 0)
+		return 0;
+	for (size_t i = 0; i < count && i < std::size(handles); i++)
+	{
+		alignas(8) unsigned char info[0x160] = {};
+		const uint64_t size = sizeof(info);
+		memcpy(info, &size, sizeof(size));
+		if (sceKernelGetModuleInfo(handles[i], info) != 0 || strncmp((const char *)info + 8, "libc.", 5) != 0)
+			continue;
+		uint64_t address = 0;
+		memcpy(&address, info + 8 + 256, sizeof(address));
+		return address;
+	}
+	return 0;
+}
+
+// The console's software, as it gives it to a title (homebrew enablers make
+// it a version of their own choice), and where the title is. Up to firmware
+// 13 that is the same place at every start; from 14.00 on it is another each
+// time, unless the enabler prevents it.
+void tellConsole()
+{
+	ps5_kernel_sw_version version = {};
+	version.size = sizeof(version);
+	const bool told = sceKernelGetSystemSwVersion(&version) == 0;
+	diag::mark("console: system software %.*s (as told to the title); the title at %#llx, libc.prx at %#llx",
+			told ? (int)sizeof(version.text) : 7, told ? version.text : "unknown",
+			(unsigned long long)(uintptr_t)__executable_start, libcAt());
+}
+
 bool shadersKept = false;
 
 bool driverKeepsShaders()
@@ -343,6 +384,7 @@ void earlyInit()
 {
 	diag::installCrashHandler();
 	diag::mark("main: %s started (build %d)", AppName, BuildNumber);
+	tellConsole();
 
 	// The options decide whether the sandbox is left; they are read from the
 	// title's folder, which the sandbox shows as /app0.
@@ -396,11 +438,15 @@ void earlyInit()
 			else
 				drivesWhy = "PSSwanStation could not leave its sandbox (status " + std::to_string((unsigned)rooted)
 						+ "), which it needs to see USB drives. It needs the ELF loader listening on port 9021; start "
-						"that, then start PSSwanStation again.";
+						"that, then start PSSwanStation again."
+						+ (rooted == elevation::Status::transport_error ? " If the loader runs: the sandbox elevator "
+						"knows firmware up to 14.42, and does not start on a newer one." : "");
 			diag::mark("sandbox: the elevator %s (status %u); /dev %s a disc drive",
 					rooted == elevation::Status::ok ? "gave the console's root, its references traded"
 					: rootGiven ? "gave the console's root the old way (its own root was not the console's: this "
 							"title's exit releases two references to the root it never took)"
+							: rooted == elevation::Status::transport_error ? "did not answer (no ELF loader on port 9021, or a "
+							"firmware it does not know: it knows 1.00 to 14.42)"
 							: "did not answer yes",
 					(unsigned)rooted, devHasDrives() ? "shows" : "shows no");
 		}
