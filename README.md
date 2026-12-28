@@ -11,13 +11,13 @@ PSSwanStation brings **SwanStation** — the libretro fork of DuckStation — to
 
 | | |
 |---|---|
-| Latest release checked | **Build 33 — 23 December 2026** |
+| Latest release checked | **Build 34 — 28 December 2026** |
 | PS5 title ID | `PPSA99248` |
 | Development branch | `ps5-port` |
 | Platform | Jailbroken / homebrew-enabled PlayStation 5 |
 | Graphics API | Vulkan (RADV) |
 
-> **Status:** PSSwanStation is a work in progress. The Build 33 test build passed the author's console test, but individual features introduced in recent builds are not all verified on hardware. The release notes identify the items that still need console testing.
+> **Status:** PSSwanStation is a work in progress. Build 34 was checked on a PC only: neither its changes to the graphics driver nor its support for firmware 14.20 to 14.42 have run on a console yet. The last build tested on the author's console is Build 33. The release notes identify the items that still need console testing.
 
 ---
 

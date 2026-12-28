@@ -47,6 +47,11 @@ From build 34, checked on the PC only:
   so). Read for it: nothing here asks for a fixed address; the recompiler's code is placed near the title
   wherever that is, and calls beyond 2 GiB go through a register (as every PC run does, with address
   randomisation). The boot log's `console: ... the title at ..., libc.prx at ...` tells it.
+- libsmb2 stays at `e2ee5c9` (2026-12-22). Newer (`0419ccc`, 2026-12-27) changes what a missing password
+  means: an empty one is tried, where the guest's first way to sign in (`smb.cpp`, "SMB 3, no password")
+  needs an anonymous session, which is asked for with `SMB2_SEC_NONE` there. To be taken with that change
+  and a guest's share tried on the console. Its fixes (leaks after replies with a warning, no SIGPIPE,
+  AES-128 offered first, an ECHO outside the session) mend nothing reported here.
 - Read in Cemu-PS5 and left out: 0036 (a render pass's dependency on itself: no pass here has one), 0037
   (geometry shaders: none here), 0038 (the recording worker submits: no
   measurement here asks for it), 0033-0035 (reads past buffers, for Cemu's games).

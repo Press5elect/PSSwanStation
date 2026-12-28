@@ -23,13 +23,13 @@ deps-src/            the libraries below
 | PS5_PayloadSDK | `88d6e41ec7ee` + 1 patch, for the two helpers' start-up code only | Firmware 14.23 to 14.42, three faults (upstream's `ca939c8`); `ps5/tools/helper-sdk.sh` makes it, the title keeps the SDK as it is |
 | PS5_VKHomebrewUI | `2188642afbcc` + 1 patch = `b05fe83e74f4` | `ps5/tools/build.sh` checks this revision |
 | libsmb2 | `e2ee5c9` | sahlberg/libsmb2 master (2026-12-23) |
-| libnfs | `b66a925` | sahlberg/libnfs master (2026-12-22) |
+| libnfs | `f81044a` | sahlberg/libnfs master (2026-12-26) |
 | rcheevos | `v12.5.0` | RetroAchievements/rcheevos |
 | glslang | `16.7.0` | KhronosGroup/glslang (the in-title compiler for shader presets) |
 | mbedTLS | `v3.6.8`, folder `mbedtls-3.6.8`, with submodules | Mbed-TLS/mbedtls (3.6 LTS; 4.x changes the API) |
 | FFmpeg | `n9.1`, folder `ffmpeg-n9.1` | github.com/FFmpeg/FFmpeg |
-| slang-shaders | `3f4b8a3`, master | libretro/slang-shaders (crt-guest-advanced) |
-| libretro-database | `f673228`, master, sparse: `metadat/developer metadat/redump "cht/Sony - PlayStation"` (cone mode keeps `metadat/`'s own files, where the PS1 details list is since 2026-11-07) | libretro/libretro-database |
+| slang-shaders | `16d0b66`, master | libretro/slang-shaders (crt-guest-advanced) |
+| libretro-database | `a5a2ece`, master, sparse: `metadat/developer metadat/redump "cht/Sony - PlayStation"` (cone mode keeps `metadat/`'s own files, where the PS1 details list is since 2026-11-07) | libretro/libretro-database |
 
 When a pin moves, change this table, `ps5/patches/README.md` and the CHANGELOG in the same commit.
 

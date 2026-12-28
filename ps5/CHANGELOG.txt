@@ -23,7 +23,8 @@ Build 34
     emulator does not wait for the system software.
   - "GPU Wait Sleep Time" is the longest sleep now: a sleep is a sixteenth
     of the time waited so far, up to it.
-  - The graphics driver is Mesa's development version of 28 December 2026.
+  - The graphics driver is Mesa's development version of 28 December 2026,
+    libnfs is of 26 December and the game and cheat database of 28 December.
   Checked on the PC. None of it has run on a console yet, and no console
   with firmware 14 was at hand.
 
